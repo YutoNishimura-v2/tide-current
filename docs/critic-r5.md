@@ -89,3 +89,17 @@
 - **合格条件（機械検証）**:
   - Node のソース検査で、`FishingSpotPicker` が `.searchable(` を備え、`TideCurrentApp.swift` 内の重複する `MSILPredictionCredit()` / `tideAttribution(` 呼び出しが整理されていること。
   - 釣り場 JSON 検査で全地点の `id` 一意性・座標妥当性・最寄り気象庁地点マッピングが全件通ること。
+
+## 対応
+
+1. **直した**（`Sources/TideCurrent/TideCurrentApp.swift:245`、`Sources/TideCurrent/TideCurrentApp.swift:443`、`Sources/TideDomain/DaylightTide.swift:9`）。今日の潮名と日の出・日の入を表示し、有料プランでは30日先まで選べる。潮流は東京湾20地点。転流・潮止まりカウントダウンは現在時刻に連動する。
+2. **直した**（`Sources/TideCurrent/Subscriptions.swift:142`、`Resources/TideCurrent.storekit:53`、`docs/app-store/metadata.ja.json:5`）。東京湾20地点の潮流・通知と追加40地点の潮汐を明記した。ローカルの料金は月額350円・年額4,000円。本番料金は App Store Connect での設定確認が必要。
+3. **直した**（`Sources/TideCurrent/CurrentMapScreen.swift:16`、`Sources/TideCurrent/CurrentMapScreen.swift:202`、`Sources/TideCurrent/CurrentMapScreen.swift:248`、`Sources/TideCurrent/DemoBayMap.swift:53`）。当日は日本時間の現在時刻で開き、選択釣り場と異なる基準点を両方の地図に表示する。別日の次の満干潮は0時を基準に探す（`checks/tide-table.test.mjs:160`）。
+4. **次回**。無料のお気に入り・釣果入力と、無料・有料のウィジェットデータおよび契約終了時の切替を一緒に検証する。
+5. **直した**（`Sources/TideCurrent/TideCurrentApp.swift:636`、`Sources/TideCurrent/TideCurrentApp.swift:762`）。潮位の最高・最低と満干潮、毎時の流向と流速を読み上げ、文字サイズに合わせて列幅を広げる。
+6. **見送り**（アイコン候補の決定と、実データ・実 MapKit で撮影するための Xcode が必要）。
+7. **次回**。検索・表示整理とともに、追加地点の座標と気象庁の推算地点との対応を検証する。
+
+着地レビューで指摘されたサンプル潮見表の取得は、値がない場合も扱える形に修正した（`Sources/TideCurrent/TideCurrentApp.swift:122`）。毎時潮流を取得中にリレーの分間上限に達した場合は、指定の待ち時間の後に一度だけ再試行する（`Sources/TideDomain/MSILCurrentClient.swift:302`）。失敗時は取得済みの予測を使い、読み込めなかったことを表示する（`Sources/TideCurrent/TideCurrentApp.swift:600`）。
+
+Windows では Node で計算とソースを検査した。iOS のビルド、ピン同士の重なり、最大文字サイズ、VoiceOver の確認は macOS の環境が必要。

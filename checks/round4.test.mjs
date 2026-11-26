@@ -183,7 +183,7 @@ test('CurrentSection uses the current-hour now batch and avoids duplicate tide n
   assert.match(app, /CurrentSection\(batch: visibleNowCurrent,/);
   assert.match(app, /nowBatch = \.init\(predictions: Array\(all\.dropFirst\(ScreenshotDemo\.hour\)\.prefix\(3\)\), isSample: true\)/);
   assert.match(app, /let result = try await client\.current[\s\S]+?nowBatch = result\s+batch = result/);
-  assert.match(app, /if let fullDay = try\? await client\.hourly[\s\S]+?batch = fullDay\s+\}/);
+  assert.match(app, /let fullDay = try await client\.hourly\(in: area, day: day\)\s*guard !Task\.isCancelled, id == requestID else \{ return \}\s*batch = fullDay/);
 
   const currentSection = app.match(/private struct CurrentSection: View \{([\s\S]+?)\n\}/)?.[1];
   assert.ok(currentSection);

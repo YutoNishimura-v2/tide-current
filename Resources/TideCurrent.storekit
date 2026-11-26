@@ -35,14 +35,14 @@
           },
           "localizations": [
             {
-              "description": "年額プラン（仮の値）",
-              "displayName": "年額プラン（仮の値）",
+              "description": "年額プラン",
+              "displayName": "年額プラン",
               "locale": "ja"
             }
           ],
           "productID": "io.github.yutonishimura-v2.tidecurrent.pro.yearly",
           "recurringSubscriptionPeriod": "P1Y",
-          "referenceName": "年額プラン（仮の値）",
+          "referenceName": "年額プラン",
           "subscriptionGroupID": "100000001",
           "type": "RecurringSubscription",
           "winBackOffers": []
@@ -50,21 +50,21 @@
         {
           "adHocOffers": [],
           "codeOffers": [],
-          "displayPrice": "500",
+          "displayPrice": "350",
           "familyShareable": false,
           "groupNumber": 1,
           "internalID": "100000002",
           "introductoryOffer": null,
           "localizations": [
             {
-              "description": "月額プラン（仮の値）",
-              "displayName": "月額プラン（仮の値）",
+              "description": "月額プラン",
+              "displayName": "月額プラン",
               "locale": "ja"
             }
           ],
           "productID": "io.github.yutonishimura-v2.tidecurrent.pro.monthly",
           "recurringSubscriptionPeriod": "P1M",
-          "referenceName": "月額プラン（仮の値）",
+          "referenceName": "月額プラン",
           "subscriptionGroupID": "100000001",
           "type": "RecurringSubscription",
           "winBackOffers": []

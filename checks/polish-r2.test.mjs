@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { readFishingSpots, readProFishingSpots } from '../test/helpers/no-real-root.mjs';
+import { readFishingSpots, readProFishingSpots, readStoreKitConfig } from '../test/helpers/no-real-root.mjs';
 import { cachedCurrentEvents, notificationPlan, widgetTimeline } from './paid-features.mjs';
 import { currentMapMarks, nearestCurrentPoint, parseTideTable } from './tide-table.mjs';
 
@@ -19,6 +19,41 @@ const updates = swiftSource('TideCurrent', 'PaidUpdates');
 const tideClient = swiftSource('TideDomain', 'MSILTideClient');
 const tideTable = swiftSource('TideDomain', 'TideTable');
 
+test('the home tide getter safely checks the optional demo table before showing it', () => {
+  const getter = app.match(/private var activeTideTable: TideTable\? \{[\s\S]+?\n    \}/)[0];
+  assert.match(getter, /ScreenshotDemo\.enabled && table\?\.day == selectedDay \? table : nil/);
+  assert.doesNotMatch(getter, /[^?]table\.day == selectedDay/);
+});
+
+test('future dates stay in the paid plan across the picker, forecasts and store listing', () => {
+  assert.match(app, /forecastDate: Date \{\s*guard subscriptions\.plan == \.pro else \{ return today \}/);
+  assert.match(app, /func loadSelectedCurrent[\s\S]+?guard subscriptions\.plan == \.pro, day != self\.day/);
+  assert.match(app, /var forecastDayPicker[\s\S]+?if subscriptions\.plan == \.pro \{\s*DatePicker/);
+  assert.match(app, /Button\("先の日付を有料プランで見る"\) \{ showsPaywall = true \}/);
+  assert.match(paywall, /Label\("日付を選べる潮見表"/);
+  const metadata = JSON.parse(readFileSync(new URL('../docs/app-store/metadata.ja.json', import.meta.url), 'utf8'));
+  assert.match(metadata.description, /有料プランでは、日付を選んで潮汐を確認できます/);
+});
+
+test('relay transport retries the per-minute limit once and leaves the daily cap as an error', () => {
+  const transport = client.slice(client.indexOf('enum MSILTransport'));
+  assert.match(client, /func fill[\s\S]+?client\.responseData\(for: request, retryClientRateLimit: true\)/);
+  assert.match(client, /func fetchSlot[\s\S]+?responseData\(for: request\)/);
+  assert.match(transport, /retryClientRateLimit: Bool = false/);
+  assert.match(transport, /var \(data, response\) = try await session\.data\(for: request, delegate: RejectRedirects\(\)\)/);
+  assert.match(transport, /if retryClientRateLimit, let delay = clientRateLimitDelay\(data: data, response: response\) \{\s*try await Task\.sleep\(for: \.seconds\(delay\)\)\s*\(data, response\) = try await session\.data\(for: request, delegate: RejectRedirects\(\)\)/);
+  assert.equal([...transport.matchAll(/session\.data\(/g)].length, 2);
+  assert.match(transport, /http\.statusCode == 429,[\s\S]+?\.code == "CLIENT_RATE_LIMIT",[\s\S]+?value\(forHTTPHeaderField: "Retry-After"\)[\s\S]+?\(1\.\.\.60\)\.contains\(seconds\)/);
+  assert.doesNotMatch(transport, /DAILY_CAP/);
+});
+
+test('home keeps the current slots and reports a failed hourly forecast instead of hiding the error', () => {
+  const load = app.match(/private func loadCurrent[\s\S]+?\n    \}/)[0];
+  assert.match(load, /let fullDay = try await client\.hourly\(in: area, day: day\)/);
+  assert.match(load, /tomorrowSeries[\s\S]+?\(try await client\.hourly\(in: area, day: tomorrow\)\)\.predictions/);
+  assert.match(load, /catch \{[\s\S]+?if currentSpotID != spot\.id \|\| batch == nil \{[\s\S]+?currentIssue = PredictionIssue\(error\)/);
+});
+
 test('location denied keeps the reason above the spot list picker', () => {
   assert.match(app, /if let locationReason \{[^\n]+\n\s+NavigationLink \{\s+FishingSpotPicker/);
   assert.match(app, /case \.denied: locationReason = "[^"]+釣り場を選んでください"/);
@@ -28,7 +63,7 @@ test('an offline current map keeps the selected arrows on the local outline and 
   assert.match(map, /let issue = isOffline \? PredictionIssue\.offline : current\?\.issue/);
   assert.match(map, /PredictionNotice\(issue: issue, topic: "潮流マップ", savedAt: current\?\.batch\?\.savedAt\) \{ retry \+= 1 \}/);
   assert.match(map, /if let prediction, !prediction\.points\.isEmpty \{\s*mapReading\(prediction, useOutline: issue != nil\)[\s\S]+?else if issue != nil \{[\s\S]+?CurrentMapPreview\(\)/);
-  assert.match(map, /if useOutline \|\| ScreenshotDemo\.enabled \{\s*CurrentMapOutline\(points: prediction\.points\)/);
+  assert.match(map, /if useOutline \|\| ScreenshotDemo\.enabled \{\s*CurrentMapOutline\(points: prediction\.points, fishingSpot: fishingSpot, currentReference: point\?\.location\)/);
   assert.match(map, /try await Self\.client\.hourly[\s\S]+?catch \{[\s\S]+?Self\.client\.cachedMap\(in: area, day: day\)[\s\S]+?savedAt: cached\.savedAt/);
   assert.match(map, /private var loadKey: String \{ "[^\n]*\\\(retry\)" \}/);
   assert.match(map, /\.task\(id: plan == \.pro \? loadKey : nil\) \{\s*isPlaying = false\s*if plan == \.pro, let area \{ await load\(day: day, area: area\) \}/);
@@ -129,7 +164,7 @@ test('the grid point picked on the home screen drives both map readings and turn
   assert.equal(currentMapMarks(selected, predictions).find(mark => mark.isTurn).hour, 11);
   assert.match(app, /let spot = chosenSpot\.flatMap[\s\S]+?Picker\("予測地点", selection: Binding\(get: \{ spot \}, set: \{ chosenSpot = \$0 \}\)\)[\s\S]+?CurrentMapScreen\(subscriptions: subscriptions, referenceSpot: spot, fishingSpot: fishingSpot/);
   assert.match(map, /currentReference: MSILCurrent\.Location\? \{ referenceSpot \?\? fishingSpot\?\.location \}/);
-  assert.match(map, /mapReading\([^\n]+\n\s*if let point = currentReference\.flatMap\(\{ MSILCurrent\.nearestPoint\(to: \$0, in: prediction\.points\)/);
+  assert.match(map, /mapReading\([^\n]+\n\s*let point = currentReference\.flatMap \{ MSILCurrent\.nearestPoint\(to: \$0, in: prediction\.points\)/);
   assert.match(map, /hourControls\(marks: marks\(for: batch\)\)/);
   assert.match(map, /func marks\(for batch:[\s\S]+?batch\.predictions\.count == CurrentMapDay\.hours\.count[\s\S]+?let reference = currentReference \?\?[\s\S]+?CurrentMapDay\.marks\(for: reference, predictions: batch\.predictions\)/);
 });
@@ -160,12 +195,12 @@ test('failed disk writes leave fetched current predictions usable without a save
 test('the bundled current-map preview is rendered before both the upgrade button and the price section', () => {
   assert.match(map, /else if plan == \.free \{\s*CurrentMapPreview\(\)\s*Button\("有料プランで見る"\)/);
   assert.match(map, /struct CurrentMapPreview[\s\S]+?tokyoBaySample\(\)[\s\S]+?Text\("表示例・東京湾 [^"]+"\)[\s\S]+?CurrentMapOutline\(points: prediction\.points\)/);
-  assert.match(paywall, /struct Paywall[\s\S]+?Form \{\s*Section \{\s*CurrentMapPreview\(\)[\s\S]+?Section\("契約期間と料金"\)/);
+  assert.match(paywall, /struct Paywall[\s\S]+?Form \{\s*Section \{[^}]*CurrentMapPreview\(\)[\s\S]+?Section\("契約期間と料金"\)/);
 });
 
 test('live and offline map arrows expose an individual Japanese direction and speed, including slack', () => {
   assert.match(map, /Annotation\([\s\S]+?mapArrow\(point\)/);
-  assert.match(map, /DemoBayMap\(points: points,[^\n]+\{ point in\s*mapArrow\(point\)/);
+  assert.match(map, /DemoBayMap\(points: points, region: CurrentMapScreen\.region,\s*fishingSpot: fishingSpot, currentReference: currentReference\) \{ point in\s*mapArrow\(point\)/);
   assert.match(map, /private func mapArrow[\s\S]+?\.accessibilityElement\(children: \.ignore\)\s*\.accessibilityLabel\(currentArrowLabel\(point\)\)/);
   assert.doesNotMatch(map, /func currentArrow\(/);
   assert.match(app, /func currentArrowLabel[\s\S]+?"北"[\s\S]+?"西北西"[\s\S]+?if point\.speedKt == 0 \{ return "流れなし、0 ノット" \}[\s\S]+?return "\\\(directions\[index\]\)へ \\\(speed\) ノット"/);
@@ -187,4 +222,130 @@ test('the widget credits each provider whose predictions are shown and decodes o
   assert.match(widget, /let tides = data\.today\(at: entry\.date\) \?\? \[\]\s*let turn = data\.nextTurn\(at: entry\.date\)[\s\S]+?predictionCredit\(tides: tides, hasTurn: turn != nil\)/);
   assert.match(widget, /let hasMSIL = hasTurn \|\| tides\.contains \{ \$0\.isJMA == false \}\s*let hasJMA = tides\.contains \{ \$0\.isJMA == true \}\s*let hasLegacyTides = tides\.contains \{ \$0\.isJMA == nil \}/);
   assert.match(widget, /hasMSIL \? "海上保安庁・海しるAPI" : nil,\s*hasJMA \? "気象庁（加工）" : nil,\s*hasLegacyTides \? "潮汐の出典はアプリ参照" : nil[\s\S]+?Text\("\\\(sources\)（表示の保証なし）"\)/);
+});
+
+// Round 5 checks. Mirror the Swift astronomical equations for the Node-only runner.
+function daylightTide(day, latitude, longitude) {
+  const noon = Date.parse(day + 'T12:00:00+09:00');
+  const year = Number(day.slice(0, 4));
+  const yearStart = Date.UTC(year, 0, 1);
+  const yearLength = (Date.UTC(year + 1, 0, 1) - yearStart) / 86_400_000;
+  const radians = degrees => degrees * Math.PI / 180;
+  const { cos, sin, acos } = Math;
+  const days = noon / 86_400_000 - 10_957.5;
+  const elongation = 297.850 + 12.190749 * days;
+  const lunarAnomaly = radians(134.963 + 13.064993 * days);
+  const solarAnomaly = radians(357.529 + 0.985600 * days);
+  const twiceElongation = radians(2 * elongation);
+  const phase = elongation + 6.289 * sin(lunarAnomaly)
+    + 1.274 * sin(twiceElongation - lunarAnomaly) + 0.658 * sin(twiceElongation)
+    + 0.214 * sin(2 * lunarAnomaly) - 2.101 * sin(solarAnomaly);
+  const degrees = (phase % 360 + 360) % 360;
+  const names = [[0, '大潮'], [24, '中潮'], [72, '小潮'], [108, '長潮'], [120, '若潮'],
+    [132, '中潮'], [156, '大潮'], [204, '中潮'], [252, '小潮'], [288, '長潮'],
+    [300, '若潮'], [312, '中潮'], [336, '大潮']];
+  const tideName = names.findLast(([start]) => degrees >= start)[1];
+
+  const dayIndex = Math.floor((noon - yearStart) / 86_400_000);
+  const angle = 2 * Math.PI * dayIndex / yearLength;
+  const equation = 229.18 * (0.000075 + 0.001868 * cos(angle) - 0.032077 * sin(angle)
+    - 0.014615 * cos(2 * angle) - 0.040849 * sin(2 * angle));
+  const declination = 0.006918 - 0.399912 * cos(angle) + 0.070257 * sin(angle)
+    - 0.006758 * cos(2 * angle) + 0.000907 * sin(2 * angle)
+    - 0.002697 * cos(3 * angle) + 0.00148 * sin(3 * angle);
+  const lat = radians(latitude);
+  const hourCosine = (cos(radians(90.833)) - sin(lat) * sin(declination))
+    / (cos(lat) * cos(declination));
+  const solarNoon = 720 - 4 * longitude - equation + 9 * 60;
+  const offset = acos(hourCosine) * 720 / Math.PI;
+  return { tideName, sunrise: Math.round(solarNoon - offset), sunset: Math.round(solarNoon + offset) };
+}
+
+test('round 5: Tokyo Bay days show the approximate lunar tide and daylight in Japanese time', () => {
+  const atSpot = day => daylightTide(day, 35.6169, 139.8364);
+  assert.equal(atSpot('2026-11-09').tideName, '大潮');
+  assert.equal(atSpot('2026-11-17').tideName, '小潮');
+  assert.equal(atSpot('2026-11-24').tideName, '大潮');
+  assert.equal(atSpot('2026-12-01').tideName, '小潮');
+  for (const day of ['2026-01-15', '2026-03-20', '2026-06-21', '2028-02-29']) {
+    const { sunrise, sunset } = atSpot(day);
+    assert.ok(sunrise >= 4 * 60 && sunrise <= 7 * 60 + 30, day);
+    assert.ok(sunset >= 16 * 60 && sunset <= 19 * 60 + 30, day);
+  }
+  assert.ok(atSpot('2026-06-21').sunrise < atSpot('2026-01-15').sunrise);
+  assert.ok(atSpot('2026-06-21').sunset > atSpot('2026-01-15').sunset);
+  const math = swiftSource('TideDomain', 'DaylightTide');
+  assert.match(math, /PaidPredictions\.calendar[\s\S]+solarNoon = 720 - 4 \* location\.longitude - equation \+ 9 \* 60/);
+  assert.match(math, /case \.\.<24, 156\.\.<204, 336\.\.\.: return "大潮"\s*case 72\.\.<108, 252\.\.<288: return "小潮"/);
+});
+
+test('round 5: choosing a date drives both forecast sources and the chart while the countdown follows now', () => {
+  assert.match(app, /@State private var selectedDate: Date\?/);
+  assert.match(app, /selectedDay: String \{ PaidPredictions\.day\(forecastDate\) \}/);
+  assert.match(app, /DatePicker\("予測日（日本時間）", selection: Binding\(\s*get: \{ forecastDate \},\s*set: \{ selectedDate = \$0 \}/);
+  assert.match(app, /forecastRange: ClosedRange<Date> \{ today\.\.\.today\.addingTimeInterval\(30 \* 86_400\) \}/);
+  assert.match(app, /var tideKey: String \{ "[^\n]+\\\(selectedDay\)" \}/);
+  assert.match(app, /\.task\(id: scenePhase == \.active \? "\\\(tideKey\)-\\\(tideRetry\)" : nil\)[\s\S]+loadTides\(for: spot, day: selectedDay\)[\s\S]+loadSelectedCurrent\(for: spot, day: selectedDay\)/);
+  assert.match(app, /UnifiedTideCurrentSection\(\s*spot: spot,\s*day: selectedDay,\s*isToday: isToday,[\s\S]+?currentBatch: forecastCurrent/);
+  assert.match(app, /DaylightTide\(date: forecastDate, location: spot\.location\)\s*Text\("\\\(daylight\.tideName\)（目安）"\)/);
+  assert.match(app, /Text\("日の出 \\\(daylight\.sunriseMinute/);
+  assert.match(app, /Text\("日の入 \\\(daylight\.sunsetMinute/);
+  const countdown = app.match(/private func nextCountdown[\s\S]+?\n    \}/)[0];
+  assert.match(countdown, /visibleCurrent[\s\S]+at: now/);
+  assert.doesNotMatch(countdown, /selectedDay|forecastCurrent/);
+});
+
+test('round 5: the paid benefits lead the preview and match the listing and catalog', () => {
+  const scope = '伊勢湾・瀬戸内海・九州・沖縄の追加40地点の潮汐';
+  const description = JSON.parse(readFileSync(new URL('../docs/app-store/metadata.ja.json', import.meta.url), 'utf8')).description;
+  assert.match(paywall, /struct Paywall[\s\S]+?Section \{\s*Text\("東京湾の転流を、潮流マップと30分前通知でつかむ"\)[^}]+CurrentMapPreview\(\)/);
+  assert.ok(paywall.includes(scope) && description.includes(scope));
+  assert.match(paywall, /東京湾20地点限定の潮流マップと転流・潮止まり通知/);
+  assert.match(description, /潮流マップと転流・潮止まり通知は東京湾20地点限定/);
+  assert.equal(JSON.parse(readProFishingSpots()).flatMap(group => group.spots).length, 40);
+  assert.equal(JSON.parse(readFishingSpots()).flatMap(group => group.spots).length, 20);
+  assert.doesNotMatch(paywall, /仮の値/);
+  assert.match(paywall, /yearly\.price < monthly\.price \* 12[\s\S]+?yearly\.price \/ 12/);
+});
+
+test('the local Japan StoreKit price includes a discounted annual plan and a 14-day trial', () => {
+  const configuration = readStoreKitConfig();
+  const config = JSON.parse(configuration);
+  const [group] = config.subscriptionGroups;
+  const byPeriod = new Map(group.subscriptions.map(product => [product.recurringSubscriptionPeriod, product]));
+  const yearly = byPeriod.get('P1Y');
+  const monthly = byPeriod.get('P1M');
+  assert.equal(config.settings._storefront, 'JPN');
+  assert.equal(group.subscriptions.length, 2);
+  assert.equal(Number(yearly.displayPrice), 4000);
+  assert.equal(Number(monthly.displayPrice), 350);
+  assert.ok(Number(yearly.displayPrice) / 12 < Number(monthly.displayPrice));
+  assert.doesNotMatch(configuration, /仮の値/);
+  assert.ok(paywall.includes('previewPrice: Decimal { self == .yearly ? ' +
+    yearly.displayPrice + ' : ' + monthly.displayPrice + ' }'));
+  assert.equal(yearly.introductoryOffer.paymentMode, 'free');
+  assert.equal(yearly.introductoryOffer.subscriptionPeriod, 'P2W');
+  assert.equal(yearly.introductoryOffer.numberOfPeriods, 1);
+  assert.equal(monthly.introductoryOffer, null);
+});
+
+test('round 5: the map opens at the Japanese hour and shows tide and pins for the chosen day and spot', () => {
+  assert.match(map, /@State private var hour = PaidPredictions\.calendar\.component\(\.hour, from: ScreenshotDemo\.referenceTime\)/);
+  assert.match(map, /\.onChange\(of: day\)[\s\S]+?hour = day == PaidPredictions\.day\(now\) \? Self\.calendar\.component\(\.hour, from: now\) : 0/);
+  assert.doesNotMatch(map, /referenceMinute:\s*-1/);
+  assert.match(map, /let minute = day == PaidPredictions\.day\(now\) \? \(parts\.hour \?\? 0\) \* 60 \+ \(parts\.minute \?\? 0\) : 0\s*TideSections\(table: table, referenceMinute: minute/);
+  assert.match(map, /let point = currentReference\.flatMap \{ MSILCurrent\.nearestPoint\(to: \$0, in: prediction\.points\) \}\s*\?\? prediction\.points\.first[\s\S]+?liveMap\(points: prediction\.points, currentReference: point\?\.location\)/);
+  const live = map.match(/private func liveMap[\s\S]+?\n    \}/)[0];
+  assert.match(live, /currentReference != fishingSpot\?\.location[\s\S]+?Annotation\("潮流の基準点"/);
+  assert.match(live, /if let fishingSpot \{\s*Annotation\(fishingSpot\.name, coordinate: mapCoordinate\(fishingSpot\.location\)/);
+  const demo = swiftSource('TideCurrent', 'DemoBayMap');
+  assert.match(demo, /currentReference != fishingSpot\?\.location[\s\S]+?pin\(at: currentReference/);
+  assert.match(demo, /if let fishingSpot \{\s*pin\(at: fishingSpot\.location, title: fishingSpot\.name/);
+});
+
+test('round 5: the shared chart and hourly strip expose tide values and current direction to VoiceOver', () => {
+  const section = app.match(/private struct UnifiedTideCurrentSection: View \{[\s\S]+?\n\}/)[0];
+  assert.match(section, /@ScaledMetric\(relativeTo: \.caption2\) private var slotWidth/);
+  assert.match(section, /func tideCurve[\s\S]+?"最高 [\s\S]+?"最低 [\s\S]+?"満潮" : "干潮"[\s\S]+?\.accessibilityValue\(\(extremes \+ turns\)/);
+  assert.match(section, /var hourlyStrip[\s\S]+?currentArrowLabel\(\$0\.point\)[\s\S]+?\.minimumScaleFactor\(0\.7\)[\s\S]+?\.accessibilityLabel\("\\\(hour\)時、\\\(speed\)、\\\(tide\)\\\(turn\)\\\(slack\)"/);
 });

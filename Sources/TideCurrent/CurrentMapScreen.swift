@@ -13,7 +13,7 @@ struct CurrentMapScreen: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var date = ScreenshotDemo.referenceTime
-    @State private var hour = ScreenshotDemo.enabled ? ScreenshotDemo.hour : 0
+    @State private var hour = PaidPredictions.calendar.component(.hour, from: ScreenshotDemo.referenceTime)
     @State private var isPlaying = false
     @State private var showsUpgrade = false
     @State private var result: DayResult?
@@ -147,6 +147,10 @@ struct CurrentMapScreen: View {
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { isPlaying = false }
         }
+        .onChange(of: day) { _, _ in
+            let now = ScreenshotDemo.referenceTime
+            hour = day == PaidPredictions.day(now) ? Self.calendar.component(.hour, from: now) : 0
+        }
         .onDisappear { isPlaying = false }
         .sheet(isPresented: $showsUpgrade) { Paywall(subscriptions: subscriptions) }
     }
@@ -155,7 +159,6 @@ struct CurrentMapScreen: View {
     private func load(day: String, area: MSILCurrentArea) async {
         isPlaying = false
         if result?.day != day {
-            hour = ScreenshotDemo.enabled ? ScreenshotDemo.hour : 0
             result = nil
         }
         do {
@@ -194,7 +197,9 @@ struct CurrentMapScreen: View {
         if let tideResult, tideResult.day == day, tideResult.spotID == spot.id {
             if let table = tideResult.table {
                 DisclosureGroup("\(spot.name)の潮汐") {
-                    let minute = ScreenshotDemo.enabled ? ScreenshotDemo.hour * 60 : -1
+                    let now = ScreenshotDemo.referenceTime
+                    let parts = Self.calendar.dateComponents([.hour, .minute], from: now)
+                    let minute = day == PaidPredictions.day(now) ? (parts.hour ?? 0) * 60 + (parts.minute ?? 0) : 0
                     TideSections(table: table, referenceMinute: minute, isSample: ScreenshotDemo.enabled,
                                  followingDay: nil)
                 }
@@ -210,8 +215,9 @@ struct CurrentMapScreen: View {
 
     @ViewBuilder
     private func mapReading(_ prediction: MSILCurrent.Prediction, useOutline: Bool) -> some View {
-        if let point = currentReference.flatMap({ MSILCurrent.nearestPoint(to: $0, in: prediction.points) })
-            ?? prediction.points.first {
+        let point = currentReference.flatMap { MSILCurrent.nearestPoint(to: $0, in: prediction.points) }
+            ?? prediction.points.first
+        if let point {
             Label {
                 Text(currentArrowLabel(point))
             } icon: {
@@ -221,9 +227,9 @@ struct CurrentMapScreen: View {
         }
         Group {
             if useOutline || ScreenshotDemo.enabled {
-                CurrentMapOutline(points: prediction.points)
+                CurrentMapOutline(points: prediction.points, fishingSpot: fishingSpot, currentReference: point?.location)
             } else {
-                liveMap(points: prediction.points)
+                liveMap(points: prediction.points, currentReference: point?.location)
             }
         }
         .frame(height: 320)
@@ -239,13 +245,23 @@ struct CurrentMapScreen: View {
         return (try? CurrentMapDay.marks(for: reference, predictions: batch.predictions)) ?? []
     }
 
-    private func liveMap(points: [MSILCurrent.Point]) -> some View {
+    private func liveMap(points: [MSILCurrent.Point], currentReference: MSILCurrent.Location?) -> some View {
         Map(initialPosition: .region(Self.region), interactionModes: [.pan, .zoom]) {
             ForEach(points.indices, id: \.self) { index in
                 let point = points[index]
                 Annotation("", coordinate: .init(latitude: point.location.latitude, longitude: point.location.longitude),
                            anchor: .center) {
                     mapArrow(point)
+                }
+            }
+            if let currentReference, currentReference != fishingSpot?.location {
+                Annotation("潮流の基準点", coordinate: mapCoordinate(currentReference), anchor: .bottom) {
+                    CurrentMapPin(title: "潮流の基準点", symbol: "scope")
+                }
+            }
+            if let fishingSpot {
+                Annotation(fishingSpot.name, coordinate: mapCoordinate(fishingSpot.location), anchor: .bottom) {
+                    CurrentMapPin(title: fishingSpot.name, symbol: "mappin.circle.fill")
                 }
             }
         }
@@ -425,12 +441,19 @@ struct CurrentMapPreview: View {
 
 private struct CurrentMapOutline: View {
     let points: [MSILCurrent.Point]
+    var fishingSpot: MSILTide.Spot? = nil
+    var currentReference: MSILCurrent.Location? = nil
 
     var body: some View {
-        DemoBayMap(points: points, region: CurrentMapScreen.region) { point in
+        DemoBayMap(points: points, region: CurrentMapScreen.region,
+                   fishingSpot: fishingSpot, currentReference: currentReference) { point in
             mapArrow(point)
         }
     }
+}
+
+func mapCoordinate(_ location: MSILCurrent.Location) -> CLLocationCoordinate2D {
+    .init(latitude: location.latitude, longitude: location.longitude)
 }
 
 private func mapArrow(_ point: MSILCurrent.Point) -> some View {

@@ -36,6 +36,9 @@ private struct TideScreen: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var currentTime = Date.now
+    @State private var selectedDate: Date?
+    @State private var selectedCurrent: (key: String, batch: MSILCurrentClient.Batch?, issue: PredictionIssue?)?
+    @State private var selectedCurrentRequestID = UUID()
     @State private var isScreenVisible = false
     @State private var nowBatch: MSILCurrentClient.Batch? = nil
     @State private var batch: MSILCurrentClient.Batch? = nil
@@ -77,6 +80,15 @@ private struct TideScreen: View {
     }
 
     private var day: String { PaidPredictions.day(now) }
+    private var today: Date { PaidPredictions.calendar.startOfDay(for: now) }
+    // Stay within the relay's 31-day hourly limit through the last slot of the selected day.
+    private var forecastRange: ClosedRange<Date> { today...today.addingTimeInterval(30 * 86_400) }
+    private var forecastDate: Date {
+        guard subscriptions.plan == .pro else { return today }
+        return max(today, selectedDate ?? today)
+    }
+    private var selectedDay: String { PaidPredictions.day(forecastDate) }
+    private var isToday: Bool { selectedDay == day }
 
     private var minute: Int {
         let calendar = PaidPredictions.calendar
@@ -104,10 +116,10 @@ private struct TideScreen: View {
     }
 
     private var activeTideTable: TideTable? {
-        if loadedSpotID == spot?.id, let current = tideTables.first(where: { $0.day == day }) {
+        if loadedSpotID == spot?.id, let current = tideTables.first(where: { $0.day == selectedDay }) {
             return current
         }
-        return ScreenshotDemo.enabled ? table : nil
+        return ScreenshotDemo.enabled && table?.day == selectedDay ? table : nil
     }
 
     private var followingTideTable: TideTable? {
@@ -116,7 +128,7 @@ private struct TideScreen: View {
     }
 
     private var activeTideMinute: Int {
-        ScreenshotDemo.enabled ? ScreenshotDemo.hour * 60 : minute
+        isToday ? minute : 0
     }
 
     private var tideSections: TideSections? {
@@ -128,7 +140,12 @@ private struct TideScreen: View {
         return nil
     }
 
-    private var tideKey: String { "\(spot?.id ?? "")-\(day)" }
+    private var tideKey: String { "\(spot?.id ?? "")-\(selectedDay)" }
+
+    private var forecastCurrent: MSILCurrentClient.Batch? {
+        if isToday { return visibleCurrent }
+        return selectedCurrent?.key == tideKey ? selectedCurrent?.batch : nil
+    }
 
     private var supportedCurrentArea: MSILCurrentArea? {
         spot.flatMap { PaidUpdates.currentArea(for: $0) }
@@ -224,16 +241,41 @@ private struct TideScreen: View {
                         }
                     }
 
+                    Section {
+                        forecastDayPicker
+                        let daylight = DaylightTide(date: forecastDate, location: spot.location)
+                        Text("\(daylight.tideName)（目安）")
+                            .font(.headline)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(.quaternary, in: Capsule())
+                            .accessibilityLabel("潮名 \(daylight.tideName)（目安）")
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 16) { daylightTimes(daylight) }
+                            VStack(alignment: .leading, spacing: 4) { daylightTimes(daylight) }
+                        }
+                    }
+
                     UnifiedTideCurrentSection(
                         spot: spot,
-                        day: day,
+                        day: selectedDay,
+                        isToday: isToday,
                         referenceMinute: activeTideMinute,
                         tideTable: activeTideTable,
                         isSampleTide: ScreenshotDemo.enabled && loadedSpotID != spot.id,
-                        currentBatch: visibleCurrent,
-                        currentRows: currentRows(for: spot, batch: visibleCurrent),
+                        currentBatch: forecastCurrent,
+                        currentRows: currentRows(for: spot, batch: forecastCurrent),
                         currentSupported: supportedCurrentArea != nil
                     )
+                    if !isToday, supportedCurrentArea != nil {
+                        if selectedCurrent?.key != tideKey {
+                            ProgressView("選択日の潮流を読み込み中")
+                        } else if let issue = isOffline ? PredictionIssue.offline : selectedCurrent?.issue {
+                            PredictionNotice(issue: issue, topic: "選択日の潮流", savedAt: forecastCurrent?.savedAt) {
+                                tideRetry += 1
+                            }
+                        }
+                    }
 
                     CurrentSection(batch: visibleNowCurrent, issue: currentSpotID == spot.id ? currentIssue : nil,
                                    now: now,
@@ -335,9 +377,10 @@ private struct TideScreen: View {
             .refreshable {
                 guard !ScreenshotDemo.enabled, let spot else { return }
                 async let currents: Void = loadCurrent(for: spot)
-                async let tides: Void = loadTides(for: spot, day: day)
+                async let tides: Void = loadTides(for: spot, day: selectedDay)
+                async let forecast: Void = loadSelectedCurrent(for: spot, day: selectedDay)
                 async let paid = paidUpdates.refresh(subscriptions: subscriptions)
-                _ = await (currents, tides, paid)
+                _ = await (currents, tides, forecast, paid)
             }
         }
         .sheet(isPresented: $showsPaywall) { Paywall(subscriptions: subscriptions) }
@@ -388,8 +431,40 @@ private struct TideScreen: View {
             _ = await paidUpdates.refresh(subscriptions: subscriptions)
         }
         .task(id: scenePhase == .active ? "\(tideKey)-\(tideRetry)" : nil) {
-            if scenePhase == .active { await loadTides(for: spot, day: day) }
+            if scenePhase == .active {
+                async let tides: Void = loadTides(for: spot, day: selectedDay)
+                async let forecast: Void = loadSelectedCurrent(for: spot, day: selectedDay)
+                _ = await (tides, forecast)
+            }
         }
+    }
+
+    @ViewBuilder
+    private var forecastDayPicker: some View {
+        if subscriptions.plan == .pro {
+            DatePicker("予測日（日本時間）", selection: Binding(
+                get: { forecastDate },
+                set: { selectedDate = $0 }
+            ), in: forecastRange, displayedComponents: .date)
+            .environment(\.calendar, PaidPredictions.calendar)
+            .environment(\.timeZone, PaidPredictions.calendar.timeZone)
+            .environment(\.locale, Locale(identifier: "ja_JP"))
+            .frame(minHeight: 44)
+            .disabled(ScreenshotDemo.enabled)
+        } else {
+            Button("先の日付を有料プランで見る") { showsPaywall = true }
+                .frame(minHeight: 44)
+        }
+    }
+
+    @ViewBuilder
+    private func daylightTimes(_ daylight: DaylightTide) -> some View {
+        Text("日の出 \(daylight.sunriseMinute.map(daylightClock) ?? "—")")
+        Text("日の入 \(daylight.sunsetMinute.map(daylightClock) ?? "—")")
+    }
+
+    private func daylightClock(_ minute: Int) -> String {
+        String(format: "%02d:%02d", minute / 60, minute % 60)
     }
 
     @ViewBuilder
@@ -439,13 +514,13 @@ private struct TideScreen: View {
         do {
             let forecast = try await client.forecast(for: spot, day: day, allowCached: false)
             try Task.checkCancellation()
-            guard id == tideRequestID else { return }
+            guard id == tideRequestID, tideKey == predictionID else { return }
             tideTables = forecast.tables.filter { !$0.isEmpty }
             loadedSpotID = spot.id
             let empty = forecast.tables.first?.isEmpty ?? true
             tideStatus = (predictionID, empty ? .empty : nil, empty ? nil : forecast.savedAt)
         } catch {
-            guard !Task.isCancelled, id == tideRequestID else { return }
+            guard !Task.isCancelled, id == tideRequestID, tideKey == predictionID else { return }
             var savedAt = tideStatus.flatMap { $0.key == predictionID ? $0.savedAt : nil }
             if loadedSpotID != spot.id || !tideTables.contains(where: { $0.day == day }) {
                 let cached = client.cachedForecast(for: spot, day: day)
@@ -454,6 +529,28 @@ private struct TideScreen: View {
                 savedAt = cached.savedAt
             }
             tideStatus = (predictionID, PredictionIssue(error), savedAt)
+        }
+    }
+
+    @MainActor
+    private func loadSelectedCurrent(for spot: MSILTide.Spot?, day: String) async {
+        guard subscriptions.plan == .pro, day != self.day, !ScreenshotDemo.enabled, let spot,
+              let area = PaidUpdates.currentArea(for: spot) else { return }
+        let key = "\(spot.id)-\(day)"
+        let id = UUID()
+        selectedCurrentRequestID = id
+        let client = MSILCurrentClient()
+        do {
+            let result = try await client.hourly(in: area, day: day)
+            guard !Task.isCancelled, id == selectedCurrentRequestID, tideKey == key else { return }
+            selectedCurrent = (key, result, nil)
+        } catch {
+            let cached = await client.cachedMap(in: area, day: day)
+            guard !Task.isCancelled, id == selectedCurrentRequestID, tideKey == key else { return }
+            let batch = cached.map {
+                MSILCurrentClient.Batch(predictions: $0.predictions, isSample: false, savedAt: $0.savedAt)
+            }
+            selectedCurrent = (key, batch, PredictionIssue(error))
         }
     }
 
@@ -469,6 +566,9 @@ private struct TideScreen: View {
         }
         let id = UUID()
         requestID = id
+        let now = self.now
+        let day = PaidPredictions.day(now)
+        let tomorrow = PaidPredictions.day(now.addingTimeInterval(86_400))
         isLoadingHourlyCurrent = true
         defer { if id == requestID { isLoadingHourlyCurrent = false } }
         let client = MSILCurrentClient()
@@ -482,18 +582,16 @@ private struct TideScreen: View {
             currentSpotID = spot.id
             currentIssue = nil
 
-            if let fullDay = try? await client.hourly(in: area, day: day) {
-                guard !Task.isCancelled, id == requestID else { return }
-                batch = fullDay
-            }
-            let tomorrow = PaidPredictions.day(now.addingTimeInterval(86_400))
+            let fullDay = try await client.hourly(in: area, day: day)
+            guard !Task.isCancelled, id == requestID else { return }
+            batch = fullDay
             let cachedTomorrow = await client.cachedHourly(in: area, day: tomorrow)
             let reference = currentReferenceLocation(for: spot, batch: batch)
             let tomorrowSeries = if !cachedTomorrow.isEmpty {
                 cachedTomorrow
             } else if PaidPredictions.nextCurrentCountdown(for: reference, spotID: spot.id, spotName: spot.name,
                                                          predictions: batch?.predictions ?? [], at: now) == nil {
-                (try? await client.hourly(in: area, day: tomorrow))?.predictions ?? []
+                (try await client.hourly(in: area, day: tomorrow)).predictions
             } else {
                 [MSILCurrent.Prediction]()
             }
@@ -502,7 +600,6 @@ private struct TideScreen: View {
         } catch {
             guard !Task.isCancelled, id == requestID else { return }
             let cached = await client.cachedCurrent(in: area)
-            let tomorrow = PaidPredictions.day(now.addingTimeInterval(86_400))
             let cachedTomorrow = await client.cachedHourly(in: area, day: tomorrow)
             guard !Task.isCancelled, id == requestID else { return }
             if currentSpotID != spot.id || batch == nil {
@@ -528,6 +625,7 @@ private struct TideScreen: View {
 private struct UnifiedTideCurrentSection: View {
     let spot: MSILTide.Spot
     let day: String
+    let isToday: Bool
     let referenceMinute: Int
     let tideTable: TideTable?
     let isSampleTide: Bool
@@ -535,7 +633,8 @@ private struct UnifiedTideCurrentSection: View {
     let currentRows: [MSILCurrent.Reading]
     let currentSupported: Bool
 
-    private let slotWidth: CGFloat = 48
+    @ScaledMetric(relativeTo: .caption2) private var slotWidth: CGFloat = 48
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private var totalWidth: CGFloat { slotWidth * 24 }
     private var currentHour: Int { max(0, min(23, referenceMinute / 60)) }
     private var nowHour: Double { Double(max(0, min(1439, referenceMinute))) / 60.0 }
@@ -571,6 +670,9 @@ private struct UnifiedTideCurrentSection: View {
                     .onChange(of: spot.id) { _, _ in
                         proxy.scrollTo(currentHour, anchor: .center)
                     }
+                    .onChange(of: day) { _, _ in
+                        proxy.scrollTo(currentHour, anchor: .center)
+                    }
                 }
                 Text("↗ 上げ潮　↘ 下げ潮")
                     .font(.caption2)
@@ -599,13 +701,22 @@ private struct UnifiedTideCurrentSection: View {
     }
 
     private func tideCurve(for table: TideTable) -> some View {
-        let heights = table.hourly.map(\.heightCm) + table.dailyHighLow(on: table.day).map(\.heightCm)
+        let events = table.dailyHighLow(on: table.day)
+        let readings = table.hourly.map { (minute: $0.minute, height: $0.heightCm) }
+            + events.map { (minute: $0.minute, height: $0.heightCm) }
+        let heights = readings.map { $0.height }
         let minValue = heights.min() ?? 0
         let maxValue = heights.max() ?? 100
         let span = max(20, maxValue - minValue)
         let yMin = minValue - span * 0.28
         let yMax = maxValue + span * 0.32
-        let events = table.dailyHighLow(on: table.day)
+        let highest = readings.max { $0.height < $1.height }
+        let lowest = readings.min { $0.height < $1.height }
+        let extremes = [
+            highest.map { "最高 \(spokenTide($0.minute, $0.height))" },
+            lowest.map { "最低 \(spokenTide($0.minute, $0.height))" }
+        ].compactMap { $0 }
+        let turns = events.map { "\($0.kind == .high ? "満潮" : "干潮") \(spokenTide($0.minute, $0.heightCm))" }
 
         return Chart {
             ForEach(table.hourly, id: \.minute) { reading in
@@ -624,19 +735,22 @@ private struct UnifiedTideCurrentSection: View {
                           y: .value("潮位", event.heightCm))
                     .foregroundStyle(event.kind == .high ? Color.blue : Color.teal)
                     .annotation(position: event.kind == .high ? .top : .bottom, spacing: 2) {
-                        Text("\(clock(event.minute)) \(Int(event.heightCm.rounded()))cm")
-                            .font(.caption2.monospacedDigit())
-                            .fixedSize()
+                        if !dynamicTypeSize.isAccessibilitySize {
+                            Text("\(clock(event.minute)) \(Int(event.heightCm.rounded()))cm")
+                                .font(.caption2.monospacedDigit())
+                        }
                     }
             }
-            RuleMark(x: .value("現在", nowHour))
-                .foregroundStyle(Color.red)
-                .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 2]))
-                .annotation(position: .top, spacing: 2) {
-                    Text("現在")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Color.red)
-                }
+            if isToday {
+                RuleMark(x: .value("現在", nowHour))
+                    .foregroundStyle(Color.red)
+                    .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 2]))
+                    .annotation(position: .top, spacing: 2) {
+                        Text("現在")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Color.red)
+                    }
+            }
         }
         .chartXScale(domain: -0.5...23.5)
         .chartYScale(domain: yMin...yMax)
@@ -645,14 +759,19 @@ private struct UnifiedTideCurrentSection: View {
         .frame(width: totalWidth, height: 170)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("1時間ごとの潮位曲線")
+        .accessibilityValue((extremes + turns).joined(separator: "、"))
     }
 
     private var hourlyStrip: some View {
         HStack(spacing: 0) {
             ForEach(0..<24, id: \.self) { hour in
-                let isNow = hour == currentHour
+                let isNow = isToday && hour == currentHour
                 let row = currentSupported ? reading(for: hour) : nil
                 let height = tideHeight(for: hour)
+                let speed = row.map { currentArrowLabel($0.point) } ?? "潮流データなし"
+                let tide = height.map { "潮位 \(Int($0.rounded()))センチ" } ?? "潮位データなし"
+                let turn = row?.isTurn == true ? "、転流" : ""
+                let slack = row?.isSlack == true ? "、潮止まり" : ""
                 VStack(spacing: 4) {
                     Text(String(format: "%02d時", hour))
                         .font(.caption2.monospacedDigit())
@@ -684,17 +803,24 @@ private struct UnifiedTideCurrentSection: View {
                         Text("—").font(.caption2).foregroundStyle(.secondary)
                     }
                 }
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .frame(width: slotWidth)
                 .padding(.vertical, 6)
                 .background(isNow ? Color.red.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
                 .id(hour)
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(hour)時、\(speed)、\(tide)\(turn)\(slack)")
             }
         }
     }
 
     private func clock(_ minute: Int) -> String {
         String(format: "%02d:%02d", minute / 60, minute % 60)
+    }
+
+    private func spokenTide(_ minute: Int, _ height: Double) -> String {
+        "\(minute / 60)時\(minute % 60)分、\(Int(height.rounded()))センチ"
     }
 }
 

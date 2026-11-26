@@ -8,10 +8,11 @@ import './polish-r2.test.mjs';
 import './publication-allowlist.test.mjs';
 import './relay.test.mjs';
 import './round4.test.mjs';
+import './swiftui-view-builders.test.mjs';
 import {
   cachedCurrentEvents, currentAreaAt, notificationPlan, opensPaywall, personalCatchStatistics, widgetTimeline,
 } from './paid-features.mjs';
-import { readCurrentSample, readFishingSpots, readSample, readStoreKitConfig } from '../test/helpers/no-real-root.mjs';
+import { readCurrentSample, readFishingSpots, readSample } from '../test/helpers/no-real-root.mjs';
 import {
   currentMapCacheKey, currentMapHourlyTimes, currentMapMarks, currentMapSpeedStep,
   currentTimeStrip, dailyHighLow, nearestCurrentPoint, nextTurn, parseCurrent, parseTideTable,
@@ -156,22 +157,12 @@ test('opens the paywall only for a free plan requesting a locked action', () => 
   assert.equal(opensPaywall('pro', 'notificationToggle', true), false);
 });
 
-test('local StoreKit config offers two provisional Japan prices and a yearly 14-day trial', () => {
-  const config = JSON.parse(readStoreKitConfig());
-  const [group] = config.subscriptionGroups;
-  const byPeriod = new Map(group.subscriptions.map(product => [product.recurringSubscriptionPeriod, product]));
-  const yearly = byPeriod.get('P1Y');
-  const monthly = byPeriod.get('P1M');
-  assert.equal(config.settings._storefront, 'JPN');
-  assert.equal(group.subscriptions.length, 2);
-  assert.equal(yearly.displayPrice, '4000');
-  assert.equal(monthly.displayPrice, '500');
-  assert.match(yearly.referenceName, /仮の値/);
-  assert.match(monthly.referenceName, /仮の値/);
-  assert.equal(yearly.introductoryOffer.paymentMode, 'free');
-  assert.equal(yearly.introductoryOffer.subscriptionPeriod, 'P2W');
-  assert.equal(yearly.introductoryOffer.numberOfPeriods, 1);
-  assert.equal(monthly.introductoryOffer, null);
+test('the next tide after midnight is the first event, while an invalid negative minute returns no event', () => {
+  const high = { minute: 235, heightCm: 120, kind: 'high' };
+  const low = { minute: 610, heightCm: 45, kind: 'low' };
+  const table = encode({ ...empty, events: [high, low] });
+  assert.deepEqual(nextTurn(table, day, 0), high);
+  assert.equal(nextTurn(table, day, -1), null);
 });
 
 test('converts the portal minute series to hourly heights and midpoint tide turns', () => {

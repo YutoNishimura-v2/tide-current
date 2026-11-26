@@ -134,8 +134,9 @@ public struct MSILCurrentClient: Sendable {
         return try FetchedSlot(prediction: .init(time: time, points: MSILCurrent.parse(data)), data: data)
     }
 
-    private func responseData(for request: URLRequest) async throws -> Data {
-        try await MSILTransport.responseData(for: request, session: session)
+    private func responseData(for request: URLRequest, retryClientRateLimit: Bool = false) async throws -> Data {
+        try await MSILTransport.responseData(for: request, session: session,
+                                             retryClientRateLimit: retryClientRateLimit)
     }
 
     private actor HourlyCache {
@@ -231,7 +232,7 @@ public struct MSILCurrentClient: Sendable {
                 try await withThrowingTaskGroup(of: (MSILCurrent.Prediction, Data).self) { group in
                     for (time, request) in chunk {
                         group.addTask {
-                            let data = try await client.responseData(for: request)
+                            let data = try await client.responseData(for: request, retryClientRateLimit: true)
                             let points = try MSILCurrent.parse(data)
                             return (.init(time: time, points: points), data)
                         }
@@ -297,8 +298,13 @@ enum MSILTransport {
         let code: String
     }
 
-    static func responseData(for request: URLRequest, session: URLSession) async throws -> Data {
-        let (data, response) = try await session.data(for: request, delegate: RejectRedirects())
+    static func responseData(for request: URLRequest, session: URLSession,
+                             retryClientRateLimit: Bool = false) async throws -> Data {
+        var (data, response) = try await session.data(for: request, delegate: RejectRedirects())
+        if retryClientRateLimit, let delay = clientRateLimitDelay(data: data, response: response) {
+            try await Task.sleep(for: .seconds(delay))
+            (data, response) = try await session.data(for: request, delegate: RejectRedirects())
+        }
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             if (response as? HTTPURLResponse)?.statusCode == 502, data.count <= 1024,
                (try? JSONDecoder().decode(Failure.self, from: data))?.code == "UPSTREAM_UNAVAILABLE" {
@@ -307,6 +313,14 @@ enum MSILTransport {
             throw MSILCurrentClient.LoadError.unsuccessfulResponse
         }
         return data
+    }
+
+    private static func clientRateLimitDelay(data: Data, response: URLResponse) -> Int? {
+        guard let http = response as? HTTPURLResponse, http.statusCode == 429, data.count <= 1024,
+              (try? JSONDecoder().decode(Failure.self, from: data))?.code == "CLIENT_RATE_LIMIT",
+              let header = http.value(forHTTPHeaderField: "Retry-After"),
+              let seconds = Int(header), (1...60).contains(seconds) else { return nil }
+        return seconds
     }
 
     private final class RejectRedirects: NSObject, URLSessionTaskDelegate {

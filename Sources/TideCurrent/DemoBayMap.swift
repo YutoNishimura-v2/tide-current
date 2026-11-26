@@ -7,6 +7,8 @@ import TideDomain
 struct DemoBayMap<Arrow: View>: View {
     let points: [MSILCurrent.Point]
     let region: MKCoordinateRegion
+    let fishingSpot: MSILTide.Spot?
+    let currentReference: MSILCurrent.Location?
     @ViewBuilder let arrow: (MSILCurrent.Point) -> Arrow
 
     private static var shoreline: [CLLocationCoordinate2D] {
@@ -44,14 +46,41 @@ struct DemoBayMap<Arrow: View>: View {
                 .padding(12)
                 .background(.background, in: RoundedRectangle(cornerRadius: 8))
                 .padding(8)
+                if let currentReference, currentReference != fishingSpot?.location {
+                    pin(at: currentReference, title: "潮流の基準点", symbol: "scope", in: size)
+                }
+                if let fishingSpot {
+                    pin(at: fishingSpot.location, title: fishingSpot.name, symbol: "mappin.circle.fill", in: size)
+                }
             }
         }
         .background(.background)
+    }
+
+    private func pin(at location: MSILCurrent.Location, title: String, symbol: String, in size: CGSize) -> some View {
+        let point = position(mapCoordinate(location), in: size)
+        return CurrentMapPin(title: title, symbol: symbol)
+            .position(x: point.x, y: point.y - CurrentMapPin.size / 2)
     }
 
     private func position(_ coordinate: CLLocationCoordinate2D, in size: CGSize) -> CGPoint {
         let x = (coordinate.longitude - region.center.longitude) / region.span.longitudeDelta + 0.5
         let y = (region.center.latitude - coordinate.latitude) / region.span.latitudeDelta + 0.5
         return CGPoint(x: size.width * CGFloat(x), y: size.height * CGFloat(y))
+    }
+}
+
+struct CurrentMapPin: View {
+    static let size: CGFloat = 28
+    let title: String
+    let symbol: String
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 19, weight: .semibold))
+            .foregroundStyle(.primary)
+            .frame(width: Self.size, height: Self.size)
+            .background(.background, in: Circle())
+            .accessibilityLabel(title)
     }
 }

@@ -32,7 +32,7 @@ enum SubscriptionOption: String, CaseIterable, Identifiable {
     }
 
     var title: String { self == .yearly ? "年額" : "月額" }
-    var placeholder: String { self == .yearly ? "¥4,000（仮の値）" : "¥500（仮の値）" }
+    var previewPrice: Decimal { self == .yearly ? 4000 : 350 }
 }
 
 @MainActor
@@ -139,11 +139,15 @@ struct Paywall: View {
         NavigationStack {
             Form {
                 Section {
+                    Text("東京湾の転流を、潮流マップと30分前通知でつかむ")
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
                     CurrentMapPreview()
                 }
                 Section {
-                    Label("日付・時間を選べる東京湾の潮流マップ", systemImage: "map")
-                    Label("東京湾の転流・潮止まり通知", systemImage: "bell")
+                    Label("日付を選べる潮見表", systemImage: "calendar")
+                    Label("東京湾20地点限定の潮流マップと転流・潮止まり通知", systemImage: "map")
+                    Label("伊勢湾・瀬戸内海・九州・沖縄の追加40地点の潮汐", systemImage: "water.waves")
                     Label("釣果の集計とCSV書き出し", systemImage: "chart.bar")
                 } header: {
                     Text("有料プランでできること")
@@ -155,6 +159,9 @@ struct Paywall: View {
                         }
                     }
                     .pickerStyle(.inline)
+                    if let annualSavings {
+                        Text(annualSavings).font(.footnote).foregroundStyle(.secondary)
+                    }
                     if selectedProduct != nil || ScreenshotDemo.enabled {
                         Text(trialShown
                              ? "対象の方は14日間無料。その後は\(price(selection))で毎年自動更新。"
@@ -193,15 +200,25 @@ struct Paywall: View {
 
     private func price(_ option: SubscriptionOption) -> String {
         guard let product = products.first(where: { $0.id == option.id }) else {
-            if ScreenshotDemo.enabled { return option.placeholder }
+            if ScreenshotDemo.enabled {
+                return option.previewPrice.formatted(.currency(code: "JPY").locale(Locale(identifier: "ja_JP")))
+            }
             return loading ? "取得中" : "取得できません"
         }
-        #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-local-storekit") {
-            return product.displayPrice + "（仮の値）"
-        }
-        #endif
         return product.displayPrice
+    }
+
+    private var annualSavings: String? {
+        if ScreenshotDemo.enabled {
+            let equivalent = (SubscriptionOption.yearly.previewPrice / 12)
+                .formatted(.currency(code: "JPY").locale(Locale(identifier: "ja_JP")))
+            return "年額は月あたり約\(equivalent)（月額プランより割安）"
+        }
+        guard let yearly = products.first(where: { $0.id == SubscriptionOption.yearly.id }),
+              let monthly = products.first(where: { $0.id == SubscriptionOption.monthly.id }),
+              yearly.price < monthly.price * 12 else { return nil }
+        let equivalent = (yearly.price / 12).formatted(yearly.priceFormatStyle)
+        return "年額は月あたり約\(equivalent)（月額プランより割安）"
     }
 
     @MainActor
