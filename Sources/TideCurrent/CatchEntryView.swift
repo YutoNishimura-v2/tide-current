@@ -1,0 +1,337 @@
+import CoreTransferable
+import Foundation
+import ImageIO
+import MapKit
+import PhotosUI
+import SwiftData
+import SwiftUI
+import TideDomain
+import UniformTypeIdentifiers
+
+struct CatchEntryView: View {
+    let table: TideTable?
+    @ObservedObject var subscriptions: Subscriptions
+    let preferredSpot: MSILTide.Spot?
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var context
+    @State private var date = ScreenshotDemo.referenceTime
+    @State private var spot: Spot?
+    @State private var pin: MSILCurrent.Location?
+    @State private var mapCenter = CurrentMapScreen.region.center
+    @State private var species = "アジ"
+    @State private var customSpecies = ""
+    @State private var size = ""
+    @State private var count = "1"
+    @State private var note = ""
+    @State private var photoItem: PhotosPickerItem?
+    @State private var processedPhotoItem: PhotosPickerItem?
+    @State private var photo: Data?
+    @State private var message: String?
+    @State private var saving = false
+    @State private var savedWithoutTide = false
+
+    private enum Spot: Hashable {
+        case fixed(Int), selectedFishingSpot, pin
+    }
+
+    private static let client = MSILCurrentClient()
+    private static let locations = (try? client.tokyoBaySample())?
+        .predictions.first?.points.map(\.location) ?? []
+    private static let commonSpecies = ["アジ", "サバ", "イワシ", "シーバス", "クロダイ", "カサゴ", "キス", "メバル"]
+
+    static let calendar = PaidPredictions.calendar
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("いつ・どこで") {
+                    DatePicker("釣った日時", selection: $date, in: ...ScreenshotDemo.referenceTime)
+                    Picker("釣り場", selection: $spot) {
+                        Text("選ぶ").tag(nil as Spot?)
+                        if let preferredSpot, subscriptions.plan == .pro {
+                            Text(preferredSpot.name).tag(Optional(Spot.selectedFishingSpot))
+                        }
+                        ForEach(Self.locations.indices, id: \.self) { index in
+                            Text(coordinates(Self.locations[index])).tag(Optional(Spot.fixed(index)))
+                        }
+                        Text("地図で選ぶ").tag(Optional(Spot.pin))
+                    }
+                    .pickerStyle(.menu)
+                    if spot == .pin { pinMap }
+                }
+
+                Section("釣れた魚") {
+                    Picker("魚種", selection: $species) {
+                        ForEach(Self.commonSpecies, id: \.self) { Text($0).tag($0) }
+                        Text("その他").tag("")
+                    }
+                    .pickerStyle(.menu)
+                    if species.isEmpty { TextField("魚種を入力", text: $customSpecies) }
+                    LabeledContent("サイズ（cm）") {
+                        TextField("cm", text: $size).keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .accessibilityLabel("サイズ（センチメートル）")
+                    }
+                    LabeledContent("匹数") {
+                        TextField("匹数", text: $count).keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .accessibilityLabel("匹数")
+                    }
+                }
+                Section("写真・メモ（任意）") {
+                    PhotosPicker(selection: $photoItem, matching: .images) {
+                        Text(photo == nil ? "写真を選ぶ（任意）" : "写真を変更").frame(minHeight: 44)
+                    }
+                    if photoItem != processedPhotoItem { ProgressView("写真を読み込み中") }
+                    if photo != nil {
+                        Button("写真を外す") {
+                            photoItem = nil
+                            processedPhotoItem = nil
+                            photo = nil
+                        }
+                        .frame(minHeight: 44)
+                    }
+                    TextField("メモ（任意）", text: $note, axis: .vertical).lineLimit(1...4)
+                }
+            }
+            .disabled(saving || savedWithoutTide)
+            .environment(\.calendar, Self.calendar)
+            .environment(\.timeZone, Self.calendar.timeZone)
+            .environment(\.locale, Locale(identifier: "ja_JP"))
+            .navigationTitle("釣果を記録")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("閉じる") { dismiss() }.disabled(saving)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if saving {
+                        ProgressView().accessibilityLabel("保存中")
+                    } else {
+                        Button("保存") { Task { await save() } }
+                            .accessibilityIdentifier("catch-save")
+                            .disabled(savedWithoutTide || photoItem != processedPhotoItem)
+                    }
+                }
+            }
+        }
+        .onAppear {
+            if subscriptions.plan == .pro, preferredSpot != nil, spot == nil {
+                spot = .selectedFishingSpot
+            } else if Self.locations.isEmpty, spot == nil {
+                spot = .pin
+            }
+        }
+        .onChange(of: subscriptions.plan) { _, plan in
+            if plan != .pro, spot == .selectedFishingSpot { spot = nil }
+        }
+        .interactiveDismissDisabled(saving)
+        .task(id: photoItem) { await loadPhoto(photoItem) }
+        .alert("釣果の記録", isPresented: Binding(
+            get: { message != nil }, set: { if !$0 { message = nil } }
+        )) {
+            Button("閉じる", role: .cancel) {
+                if savedWithoutTide { dismiss() }
+            }
+        } message: {
+            Text(message ?? "")
+        }
+    }
+
+    private var pinMap: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let pin {
+                Text(coordinates(pin))
+            } else {
+                Text("地図をタップして釣り場にピンを置く")
+            }
+            MapReader { proxy in
+                Map(initialPosition: .region(CurrentMapScreen.region)) {
+                    if let pin {
+                        Marker("釣り場", coordinate: .init(latitude: pin.latitude, longitude: pin.longitude))
+                    }
+                }
+                .onTapGesture { point in
+                    if let coordinate = proxy.convert(point, from: .local) {
+                        pin = .init(latitude: coordinate.latitude, longitude: coordinate.longitude)
+                    }
+                }
+                .onMapCameraChange(frequency: .onEnd) { change in
+                    mapCenter = change.region.center
+                }
+            }
+            .frame(height: 220)
+            .onAppear { mapCenter = CurrentMapScreen.region.center }
+            Button("地図の中心にピンを置く") {
+                pin = .init(latitude: mapCenter.latitude, longitude: mapCenter.longitude)
+            }
+            .frame(minHeight: 44)
+        }
+    }
+
+    private func coordinates(_ location: MSILCurrent.Location) -> String {
+        String(format: "%.4f°, %.4f°", location.latitude, location.longitude)
+    }
+
+    @MainActor
+    private func loadPhoto(_ item: PhotosPickerItem?) async {
+        guard let item else { return }
+        do {
+            guard let imported = try await item.loadTransferable(type: CatchPhoto.self) else {
+                throw CatchPhoto.ImportError.invalidImage
+            }
+            guard !Task.isCancelled, item == photoItem else { return }
+            photo = imported.data
+        } catch {
+            guard !Task.isCancelled, item == photoItem else { return }
+            photoItem = nil
+            processedPhotoItem = nil
+            message = "写真を読み込めません。写真を選び直してください"
+            return
+        }
+        processedPhotoItem = item
+    }
+
+    @MainActor
+    private func save() async {
+        guard !saving, !savedWithoutTide, photoItem == processedPhotoItem else { return }
+        let location: MSILCurrent.Location?
+        switch spot {
+        case .some(.fixed(let index)):
+            location = Self.locations.indices.contains(index) ? Self.locations[index] : nil
+        case .some(.selectedFishingSpot):
+            location = subscriptions.plan == .pro ? preferredSpot?.location : nil
+        case .some(.pin):
+            location = pin
+        case nil:
+            location = nil
+        }
+        let length = Double(size.trimmingCharacters(in: .whitespaces))
+        let quantity = Int(count.trimmingCharacters(in: .whitespaces))
+        let name: String
+        do {
+            name = try CatchConditions.validate(date: date, now: ScreenshotDemo.referenceTime, spot: location,
+                                                species: species.isEmpty ? customSpecies : species,
+                                                size: length, count: quantity)
+        } catch {
+            switch error as? CatchConditions.EntryError {
+            case .date: message = "現在以前の日時を選んでください"
+            case .spot: message = "釣り場を選んでください"
+            case .species: message = "魚種を24文字以内で入力してください"
+            case .size: message = "サイズは0.1〜999.9 cmで入力してください"
+            case .count: message = "匹数は1〜999の整数で入力してください"
+            case nil: message = "入力を確認してください"
+            }
+            return
+        }
+        guard let location, let length, let quantity else { return }
+
+        saving = true
+        defer { saving = false }
+        let dayKey = PaidPredictions.day(date)
+        let hour = Self.calendar.component(.hour, from: date)
+        let minute = Self.calendar.component(.minute, from: date)
+        let isPro = subscriptions.plan == .pro
+        let spotName: String
+        switch spot {
+        case .selectedFishingSpot?: spotName = preferredSpot?.name ?? "釣り場"
+        case .pin?: spotName = "地図のピン"
+        default: spotName = "固定地点"
+        }
+        async let prediction = predictedTide(near: location, day: dayKey, isPro: isPro)
+        let batch = await catchCurrent(near: location, day: dayKey, hour: hour, isPro: isPro)
+        let tideTable: TideTable?
+        let tideIssue: PredictionIssue?
+        do {
+            tideTable = try await prediction
+            tideIssue = tideTable == nil ? .empty : nil
+        } catch is CancellationError {
+            return
+        } catch {
+            tideTable = nil
+            tideIssue = PredictionIssue(error)
+        }
+        guard !Task.isCancelled else { return }
+        let tide = tideTable.flatMap {
+            CatchConditions.tideState(in: $0, day: dayKey, minute: hour * 60 + minute)
+        }
+        let current = batch?.predictions.first.flatMap {
+            MSILCurrent.nearestPoint(to: location, in: $0.points)
+        }
+        let record = CatchRecord(date: date, spotName: spotName,
+                                 location: location, species: name, size: length, count: quantity,
+                                 note: note, photo: photo, tideStation: tide == nil ? nil : tideTable?.spotName,
+                                 tide: tide, isSampleTide: tide.map { _ in !isPro }, current: current, currentHour: hour,
+                                 isSampleCurrent: current != nil && batch?.isSample == true)
+        context.insert(record)
+        do {
+            try context.save()
+            if isPro, !ScreenshotDemo.enabled, let tideIssue {
+                savedWithoutTide = true
+                if case .offline = tideIssue {
+                    message = "通信できず潮汐を取得できませんでした。保存した釣果は記録から確認できます"
+                } else {
+                    message = "潮汐を取得できませんでした。保存した釣果は記録から確認できます"
+                }
+            } else {
+                dismiss()
+            }
+        } catch {
+            context.rollback()
+            message = "釣果を保存できません。入力内容を残したまま再試行できます"
+        }
+    }
+
+    private func predictedTide(near location: MSILCurrent.Location, day: String, isPro: Bool) async throws -> TideTable? {
+        if ScreenshotDemo.enabled { return nil }
+        if isPro {
+            return try await MSILTideClient().predictions(near: location, day: day, includeFollowingDay: false,
+                                                          timeout: 4).first
+        }
+        return isInTokyoPreview(location) ? table : nil
+    }
+
+    private func isInTokyoPreview(_ location: MSILCurrent.Location) -> Bool {
+        let region = CurrentMapScreen.region
+        return abs(location.latitude - region.center.latitude) <= region.span.latitudeDelta / 2 &&
+            abs(location.longitude - region.center.longitude) <= region.span.longitudeDelta / 2
+    }
+
+    private func catchCurrent(near location: MSILCurrent.Location, day: String, hour: Int,
+                              isPro: Bool) async -> MSILCurrentClient.Batch? {
+        if ScreenshotDemo.enabled { return nil }
+        if !isPro {
+            guard isInTokyoPreview(location) else { return nil }
+            return try? await Self.client.catchHour(in: .tokyoBay, on: day, hour: hour)
+        }
+        let liveAreas = (try? await Self.client.areas()) ?? [.tokyoBay]
+        guard let area = MSILCurrentArea.area(at: location, in: liveAreas) else { return nil }
+        return try? await Self.client.catchHour(in: area, on: day, hour: hour)
+    }
+}
+
+private struct CatchPhoto: Transferable {
+    let data: Data
+
+    enum ImportError: Error { case invalidImage }
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .image) { file in
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 1600
+            ]
+            let data = NSMutableData()
+            guard let source = CGImageSourceCreateWithURL(file.file as CFURL, nil),
+                  let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+                  let output = CGImageDestinationCreateWithData(data as CFMutableData,
+                                                                UTType.jpeg.identifier as CFString, 1, nil)
+            else { throw ImportError.invalidImage }
+            CGImageDestinationAddImage(output, image, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
+            guard CGImageDestinationFinalize(output) else { throw ImportError.invalidImage }
+            return CatchPhoto(data: data as Data)
+        }
+    }
+}

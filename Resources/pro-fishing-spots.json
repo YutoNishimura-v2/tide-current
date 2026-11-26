@@ -1,0 +1,62 @@
+[
+  {
+    "area": "伊勢湾",
+    "spots": [
+      {"id":"ise-1","name":"霞埠頭","latitude":34.998,"longitude":136.658},
+      {"id":"ise-2","name":"四日市港","latitude":34.964,"longitude":136.657},
+      {"id":"ise-3","name":"千代崎港","latitude":34.859,"longitude":136.622},
+      {"id":"ise-4","name":"白子港","latitude":34.832,"longitude":136.601},
+      {"id":"ise-5","name":"若松漁港","latitude":34.876,"longitude":136.638},
+      {"id":"ise-6","name":"津ヨットハーバー","latitude":34.707,"longitude":136.527},
+      {"id":"ise-7","name":"香良洲漁港","latitude":34.662,"longitude":136.566},
+      {"id":"ise-8","name":"松阪港","latitude":34.624,"longitude":136.577},
+      {"id":"ise-9","name":"大淀漁港","latitude":34.567,"longitude":136.637},
+      {"id":"ise-10","name":"有滝漁港","latitude":34.544,"longitude":136.723}
+    ]
+  },
+  {
+    "area": "瀬戸内海",
+    "spots": [
+      {"id":"setouchi-1","name":"大蔵海岸","latitude":34.644,"longitude":135.009},
+      {"id":"setouchi-2","name":"アジュール舞子","latitude":34.632,"longitude":135.038},
+      {"id":"setouchi-3","name":"林崎漁港","latitude":34.644,"longitude":134.964},
+      {"id":"setouchi-4","name":"江井ヶ島港","latitude":34.677,"longitude":134.898},
+      {"id":"setouchi-5","name":"岩屋港","latitude":34.588,"longitude":135.021},
+      {"id":"setouchi-6","name":"翼港","latitude":34.559,"longitude":135.012},
+      {"id":"setouchi-7","name":"富島漁港","latitude":34.548,"longitude":134.928},
+      {"id":"setouchi-8","name":"坂手港","latitude":34.465,"longitude":134.315},
+      {"id":"setouchi-9","name":"土庄港","latitude":34.488,"longitude":134.172},
+      {"id":"setouchi-10","name":"サンポート高松","latitude":34.354,"longitude":134.049}
+    ]
+  },
+  {
+    "area": "九州",
+    "spots": [
+      {"id":"kyushu-1","name":"門司西海岸","latitude":33.948,"longitude":130.956},
+      {"id":"kyushu-2","name":"太刀浦海岸","latitude":33.967,"longitude":130.982},
+      {"id":"kyushu-3","name":"和布刈公園","latitude":33.962,"longitude":130.966},
+      {"id":"kyushu-4","name":"門司港レトロ岸壁","latitude":33.946,"longitude":130.961},
+      {"id":"kyushu-5","name":"若松運河","latitude":33.913,"longitude":130.758},
+      {"id":"kyushu-6","name":"脇田海釣り桟橋","latitude":33.937,"longitude":130.742},
+      {"id":"kyushu-7","name":"日明海峡釣り公園","latitude":33.918,"longitude":130.872},
+      {"id":"kyushu-8","name":"高浜港","latitude":33.902,"longitude":130.911},
+      {"id":"kyushu-9","name":"西海橋公園","latitude":33.056,"longitude":129.757},
+      {"id":"kyushu-10","name":"針尾港","latitude":33.082,"longitude":129.779}
+    ]
+  },
+  {
+    "area": "沖縄",
+    "spots": [
+      {"id":"okinawa-1","name":"那覇新港","latitude":26.239,"longitude":127.674},
+      {"id":"okinawa-2","name":"三重城港","latitude":26.212,"longitude":127.658},
+      {"id":"okinawa-3","name":"泊港","latitude":26.225,"longitude":127.68},
+      {"id":"okinawa-4","name":"浦添西海岸","latitude":26.257,"longitude":127.7},
+      {"id":"okinawa-5","name":"宜野湾マリーナ","latitude":26.276,"longitude":127.732},
+      {"id":"okinawa-6","name":"北谷フィッシャリーナ","latitude":26.322,"longitude":127.753},
+      {"id":"okinawa-7","name":"浜川漁港","latitude":26.329,"longitude":127.746},
+      {"id":"okinawa-8","name":"渡具知ビーチ","latitude":26.362,"longitude":127.742},
+      {"id":"okinawa-9","name":"糸満漁港","latitude":26.13,"longitude":127.664},
+      {"id":"okinawa-10","name":"名護漁港","latitude":26.585,"longitude":127.975}
+    ]
+  }
+]

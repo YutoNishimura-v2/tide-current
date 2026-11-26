@@ -1,0 +1,264 @@
+import Foundation
+import StoreKit
+import SwiftUI
+
+enum Plan: Equatable {
+    case free, pro
+
+    func opensPaywall(from trigger: PaywallTrigger) -> Bool {
+        self == .free && trigger.requestsAccess
+    }
+}
+
+enum PaywallTrigger {
+    case lockedMap, notificationToggle(Bool)
+
+    var requestsAccess: Bool {
+        switch self {
+        case .lockedMap: return true
+        case .notificationToggle(let enabled): return enabled
+        }
+    }
+}
+
+enum SubscriptionOption: String, CaseIterable, Identifiable {
+    case yearly, monthly
+
+    var id: String {
+        switch self {
+        case .monthly: return "io.github.yutonishimura-v2.tidecurrent.pro.monthly"
+        case .yearly: return "io.github.yutonishimura-v2.tidecurrent.pro.yearly"
+        }
+    }
+
+    var title: String { self == .yearly ? "年額" : "月額" }
+    var placeholder: String { self == .yearly ? "¥4,000（仮の値）" : "¥500（仮の値）" }
+}
+
+@MainActor
+final class Subscriptions: ObservableObject {
+    @Published private(set) var accessUntil: Date?
+    @Published private(set) var loaded = false
+    private var updates: Task<Void, Never>?
+    private var expiration: Task<Void, Never>?
+    private var revision = 0
+
+    init() {
+        if ScreenshotDemo.enabled {
+            loaded = true
+            return
+        }
+        updates = Task { [weak self] in
+            for await update in Transaction.updates {
+                guard let self, !Task.isCancelled else { return }
+                guard case .verified(let transaction) = update,
+                      Self.productIDs.contains(transaction.productID) else { continue }
+                await self.refresh()
+                await transaction.finish()
+            }
+        }
+    }
+
+    deinit {
+        updates?.cancel()
+        expiration?.cancel()
+    }
+
+    var plan: Plan { validUntil == nil ? .free : .pro }
+    var validUntil: Date? {
+        if ScreenshotDemo.enabled { return ScreenshotDemo.paywall ? nil : .distantFuture }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-pro-preview") { return .distantFuture }
+        #endif
+        return accessUntil.flatMap { $0 > .now ? $0 : nil }
+    }
+
+    private static let productIDs = Set(SubscriptionOption.allCases.map(\.id))
+
+    func refresh() async {
+        guard !ScreenshotDemo.enabled else { return }
+        revision += 1
+        let request = revision
+        var latest: Date?
+        for await result in Transaction.currentEntitlements {
+            guard case .verified(let transaction) = result,
+                  Self.productIDs.contains(transaction.productID),
+                  transaction.revocationDate == nil, !transaction.isUpgraded,
+                  let expiry = transaction.expirationDate, expiry > .now else { continue }
+            latest = max(latest ?? .distantPast, expiry)
+        }
+        guard request == revision, !Task.isCancelled else { return }
+        accessUntil = latest
+        loaded = true
+        expiration?.cancel()
+        expiration = nil
+        if let latest {
+            expiration = Task { [weak self] in
+                do {
+                    try await Task.sleep(for: .seconds(max(0, latest.timeIntervalSinceNow)))
+                } catch {
+                    return
+                }
+                await self?.refresh()
+            }
+        }
+    }
+
+    func buy(_ product: Product) async throws -> Product.PurchaseResult {
+        let result = try await product.purchase()
+        if case .success(let verification) = result {
+            let transaction = try verification.payloadValue
+            await refresh()
+            await transaction.finish()
+        }
+        return result
+    }
+
+    func restore() async throws {
+        try await AppStore.sync()
+        await refresh()
+    }
+}
+
+struct Paywall: View {
+    @ObservedObject var subscriptions: Subscriptions
+    @Environment(\.dismiss) private var dismiss
+    @State private var selection = SubscriptionOption.yearly
+    @State private var products: [Product] = []
+    @State private var annualTrial = false
+    @State private var loading = !ScreenshotDemo.enabled
+    @State private var busy = false
+    @State private var message: String?
+
+    private var selectedProduct: Product? { products.first { $0.id == selection.id } }
+    private var trialShown: Bool {
+        selection == .yearly && (ScreenshotDemo.enabled || (selectedProduct != nil && annualTrial))
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    CurrentMapPreview()
+                }
+                Section {
+                    Label("日付・時間を選べる東京湾の潮流マップ", systemImage: "map")
+                    Label("東京湾の転流・潮止まり通知", systemImage: "bell")
+                    Label("釣果の集計とCSV書き出し", systemImage: "chart.bar")
+                } header: {
+                    Text("有料プランでできること")
+                }
+                Section("契約期間と料金") {
+                    Picker("契約期間", selection: $selection) {
+                        ForEach(SubscriptionOption.allCases) { option in
+                            Text(option.title + " " + price(option)).tag(option)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                    if selectedProduct != nil || ScreenshotDemo.enabled {
+                        Text(trialShown
+                             ? "対象の方は14日間無料。その後は\(price(selection))で毎年自動更新。"
+                             : "\(price(selection))で\(selection == .yearly ? "毎年" : "毎月")自動更新されます。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    if loading { ProgressView("料金を読み込み中") }
+                    if let message { Text(message).foregroundStyle(.secondary) }
+                    Button(trialShown ? "14日間無料で試す" : "登録する") {
+                        Task { await purchase() }
+                    }
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("purchase-plan")
+                    .disabled(selectedProduct == nil || busy || loading || subscriptions.plan == .pro)
+                    if !ScreenshotDemo.enabled && !loading && products.count < SubscriptionOption.allCases.count {
+                        Button("料金を再読み込み") { Task { await load() } }
+                            .frame(minHeight: 44)
+                            .disabled(busy)
+                    }
+                }
+                Section {
+                    Button("購入を復元") { Task { await restore() } }
+                        .frame(minHeight: 44)
+                        .disabled(busy || ScreenshotDemo.enabled)
+                    Link("利用規約", destination: LegalLinks.terms)
+                    Link("Apple標準使用許諾契約", destination: LegalLinks.appleEULA)
+                    Link("プライバシーポリシー", destination: LegalLinks.privacy)
+                }
+            }
+            .navigationTitle("有料プラン")
+            .toolbar { Button("閉じる") { dismiss() } }
+            .task { if !ScreenshotDemo.enabled { await load() } }
+        }
+    }
+
+    private func price(_ option: SubscriptionOption) -> String {
+        guard let product = products.first(where: { $0.id == option.id }) else {
+            if ScreenshotDemo.enabled { return option.placeholder }
+            return loading ? "取得中" : "取得できません"
+        }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-local-storekit") {
+            return product.displayPrice + "（仮の値）"
+        }
+        #endif
+        return product.displayPrice
+    }
+
+    @MainActor
+    private func load() async {
+        loading = true
+        defer { loading = false }
+        message = nil
+        do {
+            let fetched = try await Product.products(for: SubscriptionOption.allCases.map(\.id))
+            if let subscription = fetched.first(where: { $0.id == SubscriptionOption.yearly.id })?.subscription,
+               let offer = subscription.introductoryOffer, offer.paymentMode == .freeTrial {
+                let period = offer.period
+                let total = period.value * offer.periodCount
+                annualTrial = ((period.unit == .day && total == 14) || (period.unit == .week && total == 2))
+                    ? await subscription.isEligibleForIntroOffer : false
+            } else {
+                annualTrial = false
+            }
+            products = fetched
+            if fetched.isEmpty { message = "料金を取得できませんでした" }
+        } catch {
+            if !Task.isCancelled { message = "料金を取得できませんでした" }
+        }
+    }
+
+    @MainActor
+    private func purchase() async {
+        guard let product = selectedProduct, !busy else { return }
+        busy = true
+        message = nil
+        defer { busy = false }
+        do {
+            switch try await subscriptions.buy(product) {
+            case .success:
+                if subscriptions.plan == .pro { dismiss() }
+                else { message = "購入を確認できませんでした" }
+            case .pending: message = "購入の承認を待っています"
+            case .userCancelled: break
+            @unknown default: message = "購入結果を確認できませんでした"
+            }
+        } catch {
+            message = "購入を完了できませんでした"
+        }
+    }
+
+    @MainActor
+    private func restore() async {
+        guard !busy else { return }
+        busy = true
+        message = nil
+        defer { busy = false }
+        do {
+            try await subscriptions.restore()
+            if subscriptions.plan == .pro { dismiss() }
+            else { message = "有効な購入が見つかりませんでした" }
+        } catch {
+            message = "購入を復元できませんでした"
+        }
+    }
+}

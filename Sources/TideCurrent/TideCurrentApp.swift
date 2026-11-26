@@ -1,0 +1,1093 @@
+import Charts
+import CoreLocation
+import Foundation
+import Network
+import SwiftData
+import SwiftUI
+import TideDomain
+
+@main
+@MainActor
+struct TideCurrentApp: App {
+    @UIApplicationDelegateAdaptor(PaidAppDelegate.self) private var paid
+    private let catchContainer = try? CatchRecord.makeContainer()
+    private let table: TideTable? = {
+        guard let url = Bundle.main.url(forResource: "tide-sample-tokyo-bay", withExtension: "json"),
+              let data = try? Data(contentsOf: url) else {
+            return nil
+        }
+        return try? TideTable.parse(data)
+    }()
+    var body: some Scene {
+        WindowGroup {
+            TideScreen(table: table, catchContainer: catchContainer, spotGroups: PaidUpdates.spotGroups,
+                       subscriptions: paid.subscriptions, paidUpdates: paid.paidUpdates)
+                .preferredColorScheme(ScreenshotDemo.colorScheme)
+        }
+    }
+}
+
+private struct TideScreen: View {
+    let table: TideTable?
+    let catchContainer: ModelContainer?
+    let spotGroups: [MSILTide.SpotGroup]
+    @ObservedObject var subscriptions: Subscriptions
+    @ObservedObject var paidUpdates: PaidUpdates
+
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var currentTime = Date.now
+    @State private var isScreenVisible = false
+    @State private var nowBatch: MSILCurrentClient.Batch? = nil
+    @State private var batch: MSILCurrentClient.Batch? = nil
+    @State private var isLoadingHourlyCurrent = false
+    @State private var nextDayPredictions: [MSILCurrent.Prediction] = []
+    @State private var currentIssue: PredictionIssue?
+    @State private var currentRetry = 0
+    @State private var tideRetry = 0
+    @State private var tideStatus: (key: String, issue: PredictionIssue?, savedAt: Date?)?
+    @State private var recoveredCatchContainer: ModelContainer?
+    @State private var locationReason: String?
+    @State private var isOffline = false
+    private static let sampleCurrent = try? MSILCurrentClient().tokyoBaySample()
+    @State private var requestID = UUID()
+    @AppStorage(PaidUpdates.selectedSpotKey) private var spotID = ""
+    @AppStorage("favoriteFishingSpots") private var favoriteSpotIDs = ""
+    @State private var demoSpotID = ""
+    @State private var demoFavoriteIDs: Set<String> = []
+    @State private var chosenSpot: MSILCurrent.Location? = nil
+    @State private var currentSpotID: String?
+    @State private var tideTables: [TideTable] = []
+    @State private var loadedSpotID: String?
+    @State private var tideRequestID = UUID()
+    @State private var showsPaywall = false
+    @State private var changingAlerts = false
+
+    private var now: Date { ScreenshotDemo.enabled ? ScreenshotDemo.now : currentTime }
+    private var updatesCountdown: Bool { !ScreenshotDemo.enabled && isScreenVisible && scenePhase == .active }
+
+    private struct PaidRefreshKey: Equatable {
+        let day: String
+        let spot: String
+        let expiry: Date?
+    }
+
+    private var paidRefreshKey: PaidRefreshKey? {
+        guard !ScreenshotDemo.enabled, scenePhase == .active, subscriptions.loaded else { return nil }
+        return PaidRefreshKey(day: day, spot: spot?.id ?? "", expiry: subscriptions.validUntil)
+    }
+
+    private var day: String { PaidPredictions.day(now) }
+
+    private var minute: Int {
+        let calendar = PaidPredictions.calendar
+        return calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)
+    }
+
+    private var availableGroups: [MSILTide.SpotGroup] {
+        spotGroups + (subscriptions.plan == .pro && !ScreenshotDemo.enabled ? PaidUpdates.proSpotGroups : [])
+    }
+
+    private var favoriteIDs: Set<String> {
+        ScreenshotDemo.enabled ? demoFavoriteIDs : Set(favoriteSpotIDs.split(separator: ",").map(String.init))
+    }
+
+    private var allSpots: [MSILTide.Spot] {
+        availableGroups.flatMap(\.spots)
+    }
+
+    private var spot: MSILTide.Spot? {
+        let spots = allSpots
+        if ScreenshotDemo.enabled {
+            return spots.first { $0.id == demoSpotID } ?? spots.first
+        }
+        return spots.first { $0.id == spotID }
+    }
+
+    private var activeTideTable: TideTable? {
+        if loadedSpotID == spot?.id, let current = tideTables.first(where: { $0.day == day }) {
+            return current
+        }
+        return ScreenshotDemo.enabled ? table : nil
+    }
+
+    private var followingTideTable: TideTable? {
+        guard let current = activeTideTable, !ScreenshotDemo.enabled else { return nil }
+        return tideTables.first { $0.day > current.day }
+    }
+
+    private var activeTideMinute: Int {
+        ScreenshotDemo.enabled ? ScreenshotDemo.hour * 60 : minute
+    }
+
+    private var tideSections: TideSections? {
+        if let current = activeTideTable {
+            let isSample = ScreenshotDemo.enabled && loadedSpotID != spot?.id
+            return TideSections(table: current, referenceMinute: activeTideMinute, isSample: isSample,
+                                followingDay: followingTideTable, includeHourlyGraph: false)
+        }
+        return nil
+    }
+
+    private var tideKey: String { "\(spot?.id ?? "")-\(day)" }
+
+    private var supportedCurrentArea: MSILCurrentArea? {
+        spot.flatMap { PaidUpdates.currentArea(for: $0) }
+    }
+
+    private var visibleCurrent: MSILCurrentClient.Batch? {
+        guard supportedCurrentArea != nil else { return nil }
+        if currentSpotID == spot?.id, let batch { return batch }
+        return ScreenshotDemo.enabled ? nil : Self.sampleCurrent
+    }
+
+    private var visibleNowCurrent: MSILCurrentClient.Batch? {
+        guard supportedCurrentArea != nil else { return nil }
+        if currentSpotID == spot?.id {
+            let slot = PaidPredictions.currentHourSlot(at: now)
+            if let nowBatch, nowBatch.predictions.contains(where: { $0.time >= slot }) {
+                return nowBatch
+            }
+            if let batch {
+                let upcoming = Array(batch.predictions.sorted { $0.time < $1.time }.filter { $0.time >= slot }.prefix(3))
+                if !upcoming.isEmpty {
+                    return MSILCurrentClient.Batch(predictions: upcoming, isSample: batch.isSample, savedAt: batch.savedAt)
+                }
+            }
+            if let fallback = nowBatch ?? batch {
+                return fallback
+            }
+        }
+        return ScreenshotDemo.enabled ? nil : Self.sampleCurrent
+    }
+
+    private func currentReferenceLocation(for spot: MSILTide.Spot, batch: MSILCurrentClient.Batch?) -> MSILCurrent.Location {
+        let liveSpots = batch?.predictions.first?.points.map(\.location) ?? []
+        if let chosenSpot, liveSpots.contains(chosenSpot) { return chosenSpot }
+        if let nearest = batch?.predictions.first.flatMap({
+            MSILCurrent.nearestPoint(to: spot.location, in: $0.points)?.location
+        }) {
+            return nearest
+        }
+        return spot.location
+    }
+
+    private func currentRows(for spot: MSILTide.Spot, batch: MSILCurrentClient.Batch?) -> [MSILCurrent.Reading] {
+        guard let batch else { return [] }
+        let reference = currentReferenceLocation(for: spot, batch: batch)
+        return (try? MSILCurrent.timeStrip(for: reference, predictions: batch.predictions)) ?? []
+    }
+
+    private func nextCountdown(for spot: MSILTide.Spot) -> PaidPredictions.CurrentCountdown? {
+        guard supportedCurrentArea != nil, let visibleCurrent else { return nil }
+        let series = visibleCurrent.isSample
+            ? visibleCurrent.predictions
+            : visibleCurrent.predictions + nextDayPredictions
+        let reference = currentReferenceLocation(for: spot, batch: visibleCurrent)
+        return PaidPredictions.nextCurrentCountdown(for: reference, spotID: spot.id, spotName: spot.name,
+                                                  predictions: series, at: now)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if allSpots.isEmpty {
+                    Text("釣り場一覧がありません。アプリを開き直してください")
+                } else if let spot {
+                    Section {
+                        countdownCard(for: spot)
+                        if let locationReason { Text(locationReason).foregroundStyle(.secondary) }
+                        NavigationLink {
+                            FishingSpotPicker(groups: availableGroups, selectedID: spot.id,
+                                              favoriteIDs: subscriptions.plan == .pro ? favoriteIDs : []) { selectedID in
+                                if ScreenshotDemo.enabled { demoSpotID = selectedID }
+                                else { spotID = selectedID }
+                            }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("釣り場を選ぶ")
+                                Text(spot.name).foregroundStyle(.secondary)
+                            }
+                            .frame(minHeight: 44)
+                            .accessibilityElement(children: .combine)
+                        }
+                        if subscriptions.plan == .pro {
+                            Button {
+                                var updated = favoriteIDs
+                                if updated.remove(spot.id) == nil { updated.insert(spot.id) }
+                                if ScreenshotDemo.enabled { demoFavoriteIDs = updated }
+                                else { favoriteSpotIDs = updated.sorted().joined(separator: ",") }
+                            } label: {
+                                let saved = favoriteIDs.contains(spot.id)
+                                Label(saved ? "釣り場の保存を解除" : "釣り場を保存", systemImage: saved ? "star.fill" : "star")
+                                    .frame(minHeight: 44)
+                            }
+                        }
+                    }
+
+                    UnifiedTideCurrentSection(
+                        spot: spot,
+                        day: day,
+                        referenceMinute: activeTideMinute,
+                        tideTable: activeTideTable,
+                        isSampleTide: ScreenshotDemo.enabled && loadedSpotID != spot.id,
+                        currentBatch: visibleCurrent,
+                        currentRows: currentRows(for: spot, batch: visibleCurrent),
+                        currentSupported: supportedCurrentArea != nil
+                    )
+
+                    CurrentSection(batch: visibleNowCurrent, issue: currentSpotID == spot.id ? currentIssue : nil,
+                                   now: now,
+                                   subscriptions: subscriptions, fishingSpot: spot,
+                                   area: supportedCurrentArea,
+                                   sampleTide: table,
+                                   chosenSpot: $chosenSpot,
+                                   isOffline: $isOffline) {
+                        currentRetry += 1
+                    }
+                    .id(spot.id)
+                    tideSections?.summary
+                    if let tideStatus, tideStatus.key == tideKey {
+                        if let issue = isOffline ? PredictionIssue.offline : tideStatus.issue {
+                            PredictionNotice(issue: issue, topic: "潮見表", savedAt: tideStatus.savedAt) { tideRetry += 1 }
+                        }
+                    } else if tideSections == nil {
+                        ProgressView("潮見表を読み込み中")
+                    }
+                    tideSections?.details
+                } else {
+                    Section {
+                        if let locationReason { Text(locationReason).foregroundStyle(.secondary) }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("釣り場を選んでください").font(.headline)
+                            Text("選んだ釣り場の潮汐・潮流と次の転流・潮止まりを表示します。")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    FishingSpotSections(groups: availableGroups, selectedID: "",
+                                        favoriteIDs: subscriptions.plan == .pro ? favoriteIDs : []) { selectedID in
+                        spotID = selectedID
+                    }
+                }
+                if let spot, supportedCurrentArea != nil {
+                    Section("釣り場の通知") {
+                        Toggle("この釣り場の転流・潮止まり", isOn: Binding(
+                            get: { !ScreenshotDemo.enabled && subscriptions.plan == .pro && paidUpdates.savedIDs.contains(spot.id) },
+                            set: { enabled in
+                                if subscriptions.plan.opensPaywall(from: .notificationToggle(enabled)) {
+                                    showsPaywall = true
+                                } else {
+                                    guard !ScreenshotDemo.enabled else { return }
+                                    changingAlerts = true
+                                    Task {
+                                        await paidUpdates.setAlerts(enabled, for: spot, subscriptions: subscriptions)
+                                        changingAlerts = false
+                                    }
+                                }
+                            }
+                        ))
+                        .frame(minHeight: 44)
+                        .disabled(changingAlerts || !subscriptions.loaded || ScreenshotDemo.enabled && subscriptions.plan == .pro)
+                        if let message = paidUpdates.notificationMessage, subscriptions.plan == .pro {
+                            Text(message).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                NavigationLink {
+                    SettingsView()
+                } label: {
+                    Label("設定", systemImage: "gearshape")
+                        .frame(minHeight: 44)
+                }
+            }
+            .onAppear {
+                isScreenVisible = true
+                currentTime = .now
+            }
+            .onDisappear {
+                isScreenVisible = false
+            }
+            .onChange(of: spot?.id) { _, _ in
+                chosenSpot = nil
+                nextDayPredictions = []
+            }
+            .navigationTitle("潮見表")
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    NavigationLink("釣果記録") {
+                        if let catchContainer = recoveredCatchContainer ?? catchContainer {
+                            CatchLogView(table: table, subscriptions: subscriptions, preferredSpot: spot)
+                                .modelContainer(catchContainer)
+                        } else {
+                            ContentUnavailableView {
+                                Label("釣果記録", systemImage: "exclamationmark.circle")
+                            } description: {
+                                Text("記録を開けません。もう一度開いてください")
+                            } actions: {
+                                Button("もう一度開く") { recoveredCatchContainer = try? CatchRecord.makeContainer() }
+                            }
+                            .navigationTitle("釣果記録")
+                        }
+                    }
+                    .accessibilityIdentifier("catch-log")
+                }
+            }
+            .refreshable {
+                guard !ScreenshotDemo.enabled, let spot else { return }
+                async let currents: Void = loadCurrent(for: spot)
+                async let tides: Void = loadTides(for: spot, day: day)
+                async let paid = paidUpdates.refresh(subscriptions: subscriptions)
+                _ = await (currents, tides, paid)
+            }
+        }
+        .sheet(isPresented: $showsPaywall) { Paywall(subscriptions: subscriptions) }
+        .task(id: updatesCountdown) {
+            guard updatesCountdown else { return }
+            currentTime = .now
+            while !Task.isCancelled {
+                let second = PaidPredictions.calendar.component(.second, from: Date.now)
+                let delay = max(1, 60 - second)
+                do {
+                    try await Task.sleep(for: .seconds(delay))
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled, updatesCountdown else { return }
+                currentTime = .now
+            }
+        }
+        .task {
+            guard !ScreenshotDemo.enabled else { return }
+            let monitor = NWPathMonitor()
+            defer { monitor.cancel() }
+            let updates = AsyncStream<Bool>(bufferingPolicy: .bufferingNewest(1)) { continuation in
+                monitor.pathUpdateHandler = { path in
+                    _ = continuation.yield(path.status == .unsatisfied)
+                }
+                monitor.start(queue: DispatchQueue(label: "tide-connection"))
+            }
+            for await offline in updates { isOffline = offline }
+        }
+        .task(id: scenePhase == .active ? "\(spot?.id ?? "")-\(day)-\(minute / 60)-\(currentRetry)" : nil) {
+            if scenePhase == .active { await loadCurrent(for: spot) }
+        }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            if !ScreenshotDemo.enabled {
+                switch CLLocationManager().authorizationStatus {
+                case .denied: locationReason = "位置情報がオフです。釣り場を選んでください"
+                case .restricted: locationReason = "位置情報が制限されています。釣り場を選んでください"
+                default: locationReason = nil
+                }
+            }
+            await subscriptions.refresh()
+        }
+        .task(id: paidRefreshKey) {
+            guard paidRefreshKey != nil else { return }
+            if subscriptions.plan == .pro { paidUpdates.scheduleBackgroundRefresh() }
+            _ = await paidUpdates.refresh(subscriptions: subscriptions)
+        }
+        .task(id: scenePhase == .active ? "\(tideKey)-\(tideRetry)" : nil) {
+            if scenePhase == .active { await loadTides(for: spot, day: day) }
+        }
+    }
+
+    @ViewBuilder
+    private func countdownCard(for spot: MSILTide.Spot) -> some View {
+        if supportedCurrentArea == nil {
+            UnsupportedCurrentNotice()
+        } else if let countdown = nextCountdown(for: spot) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(countdown.text)
+                    .font(.title2.weight(.bold).monospacedDigit())
+                    .accessibilityIdentifier("current-countdown")
+                HStack(spacing: 8) {
+                    Text("\(countdownTimeText(countdown.event.date))ごろ（日本時間）")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if visibleCurrent?.isSample == true {
+                        Text("仮のデータ")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(.vertical, 4)
+            .accessibilityElement(children: .combine)
+        } else if (currentSpotID != spot.id || isLoadingHourlyCurrent) && !ScreenshotDemo.enabled {
+            ProgressView("次の転流・潮止まりを確認中")
+        } else {
+            Text("この先の転流・潮止まりの予測がありません")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func countdownTimeText(_ date: Date) -> String {
+        let parts = PaidPredictions.calendar.dateComponents([.hour, .minute], from: date)
+        let clock = String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+        return PaidPredictions.day(date) == day ? clock : "明日 \(clock)"
+    }
+
+    @MainActor
+    private func loadTides(for spot: MSILTide.Spot?, day: String) async {
+        guard !ScreenshotDemo.enabled, let spot else { return }
+        let id = UUID()
+        tideRequestID = id
+        let predictionID = "\(spot.id)-\(day)"
+        let client = MSILTideClient()
+        do {
+            let forecast = try await client.forecast(for: spot, day: day, allowCached: false)
+            try Task.checkCancellation()
+            guard id == tideRequestID else { return }
+            tideTables = forecast.tables.filter { !$0.isEmpty }
+            loadedSpotID = spot.id
+            let empty = forecast.tables.first?.isEmpty ?? true
+            tideStatus = (predictionID, empty ? .empty : nil, empty ? nil : forecast.savedAt)
+        } catch {
+            guard !Task.isCancelled, id == tideRequestID else { return }
+            var savedAt = tideStatus.flatMap { $0.key == predictionID ? $0.savedAt : nil }
+            if loadedSpotID != spot.id || !tideTables.contains(where: { $0.day == day }) {
+                let cached = client.cachedForecast(for: spot, day: day)
+                tideTables = cached.tables
+                loadedSpotID = spot.id
+                savedAt = cached.savedAt
+            }
+            tideStatus = (predictionID, PredictionIssue(error), savedAt)
+        }
+    }
+
+    @MainActor
+    private func loadCurrent(for spot: MSILTide.Spot?) async {
+        guard let spot, let area = PaidUpdates.currentArea(for: spot) else { return }
+        if ScreenshotDemo.enabled {
+            let all = ScreenshotDemo.currents
+            nowBatch = .init(predictions: Array(all.dropFirst(ScreenshotDemo.hour).prefix(3)), isSample: true)
+            batch = .init(predictions: all, isSample: true)
+            currentSpotID = spot.id
+            return
+        }
+        let id = UUID()
+        requestID = id
+        isLoadingHourlyCurrent = true
+        defer { if id == requestID { isLoadingHourlyCurrent = false } }
+        let client = MSILCurrentClient()
+        do {
+            try Task.checkCancellation()
+            let result = try await client.current(in: area, now: now, allowSample: false)
+            try Task.checkCancellation()
+            guard id == requestID else { return }
+            nowBatch = result
+            batch = result
+            currentSpotID = spot.id
+            currentIssue = nil
+
+            if let fullDay = try? await client.hourly(in: area, day: day) {
+                guard !Task.isCancelled, id == requestID else { return }
+                batch = fullDay
+            }
+            let tomorrow = PaidPredictions.day(now.addingTimeInterval(86_400))
+            let cachedTomorrow = await client.cachedHourly(in: area, day: tomorrow)
+            let reference = currentReferenceLocation(for: spot, batch: batch)
+            let tomorrowSeries = if !cachedTomorrow.isEmpty {
+                cachedTomorrow
+            } else if PaidPredictions.nextCurrentCountdown(for: reference, spotID: spot.id, spotName: spot.name,
+                                                         predictions: batch?.predictions ?? [], at: now) == nil {
+                (try? await client.hourly(in: area, day: tomorrow))?.predictions ?? []
+            } else {
+                [MSILCurrent.Prediction]()
+            }
+            guard !Task.isCancelled, id == requestID else { return }
+            nextDayPredictions = tomorrowSeries
+        } catch {
+            guard !Task.isCancelled, id == requestID else { return }
+            let cached = await client.cachedCurrent(in: area)
+            let tomorrow = PaidPredictions.day(now.addingTimeInterval(86_400))
+            let cachedTomorrow = await client.cachedHourly(in: area, day: tomorrow)
+            guard !Task.isCancelled, id == requestID else { return }
+            if currentSpotID != spot.id || batch == nil {
+                batch = cached
+            }
+            if currentSpotID != spot.id || nowBatch == nil {
+                nowBatch = cached
+            }
+            if (batch?.predictions.count ?? 0) <= 3, let dailyCached = await client.cachedMap(in: area, day: day) {
+                guard !Task.isCancelled, id == requestID else { return }
+                batch = MSILCurrentClient.Batch(predictions: dailyCached.predictions, isSample: false,
+                                                savedAt: dailyCached.savedAt)
+            }
+            if currentSpotID != spot.id || nextDayPredictions.isEmpty {
+                nextDayPredictions = cachedTomorrow
+            }
+            currentSpotID = spot.id
+            currentIssue = PredictionIssue(error)
+        }
+    }
+}
+
+private struct UnifiedTideCurrentSection: View {
+    let spot: MSILTide.Spot
+    let day: String
+    let referenceMinute: Int
+    let tideTable: TideTable?
+    let isSampleTide: Bool
+    let currentBatch: MSILCurrentClient.Batch?
+    let currentRows: [MSILCurrent.Reading]
+    let currentSupported: Bool
+
+    private let slotWidth: CGFloat = 48
+    private var totalWidth: CGFloat { slotWidth * 24 }
+    private var currentHour: Int { max(0, min(23, referenceMinute / 60)) }
+    private var nowHour: Double { Double(max(0, min(1439, referenceMinute))) / 60.0 }
+
+    private func reading(for hour: Int) -> MSILCurrent.Reading? {
+        let target = day.replacingOccurrences(of: "-", with: "") + String(format: "%02d00", hour)
+        return currentRows.first { $0.time == target }
+    }
+
+    private func tideHeight(for hour: Int) -> Double? {
+        tideTable?.hourly.first { $0.minute == hour * 60 }?.heightCm
+    }
+
+    var body: some View {
+        let hasTideCurve = tideTable.map { !$0.hourly.isEmpty } ?? false
+        let hasAnyData = hasTideCurve || !currentRows.isEmpty
+        if hasAnyData {
+            Section {
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: true) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            if let tideTable, !tideTable.hourly.isEmpty {
+                                tideCurve(for: tideTable)
+                            }
+                            hourlyStrip
+                        }
+                        .frame(width: totalWidth, alignment: .leading)
+                        .padding(.vertical, 4)
+                    }
+                    .onAppear {
+                        proxy.scrollTo(currentHour, anchor: .center)
+                    }
+                    .onChange(of: spot.id) { _, _ in
+                        proxy.scrollTo(currentHour, anchor: .center)
+                    }
+                }
+                Text("↗ 上げ潮　↘ 下げ潮")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            } header: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(spot.name) の潮位・潮流")
+                        .font(.headline)
+                    if isSampleTide || currentBatch?.isSample == true {
+                        Text("仮のデータ").font(.caption)
+                    }
+                }
+            } footer: {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let tideTable, let source = tideTable.attribution {
+                        Link(source.text, destination: source.url)
+                            .frame(minHeight: 44, alignment: .leading)
+                    }
+                    if currentSupported && currentBatch != nil {
+                        MSILPredictionCredit()
+                    }
+                }
+                .font(.footnote)
+            }
+        }
+    }
+
+    private func tideCurve(for table: TideTable) -> some View {
+        let heights = table.hourly.map(\.heightCm) + table.dailyHighLow(on: table.day).map(\.heightCm)
+        let minValue = heights.min() ?? 0
+        let maxValue = heights.max() ?? 100
+        let span = max(20, maxValue - minValue)
+        let yMin = minValue - span * 0.28
+        let yMax = maxValue + span * 0.32
+        let events = table.dailyHighLow(on: table.day)
+
+        return Chart {
+            ForEach(table.hourly, id: \.minute) { reading in
+                AreaMark(x: .value("時刻", Double(reading.minute) / 60),
+                         yStart: .value("基準", yMin),
+                         yEnd: .value("潮位", reading.heightCm))
+                    .foregroundStyle(Color.accentColor.opacity(0.12))
+                    .interpolationMethod(.catmullRom)
+                LineMark(x: .value("時刻", Double(reading.minute) / 60),
+                         y: .value("潮位", reading.heightCm))
+                    .foregroundStyle(Color.accentColor)
+                    .interpolationMethod(.catmullRom)
+            }
+            ForEach(events, id: \.minute) { event in
+                PointMark(x: .value("時刻", Double(event.minute) / 60),
+                          y: .value("潮位", event.heightCm))
+                    .foregroundStyle(event.kind == .high ? Color.blue : Color.teal)
+                    .annotation(position: event.kind == .high ? .top : .bottom, spacing: 2) {
+                        Text("\(clock(event.minute)) \(Int(event.heightCm.rounded()))cm")
+                            .font(.caption2.monospacedDigit())
+                            .fixedSize()
+                    }
+            }
+            RuleMark(x: .value("現在", nowHour))
+                .foregroundStyle(Color.red)
+                .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 2]))
+                .annotation(position: .top, spacing: 2) {
+                    Text("現在")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Color.red)
+                }
+        }
+        .chartXScale(domain: -0.5...23.5)
+        .chartYScale(domain: yMin...yMax)
+        .chartXAxis(.hidden)
+        .chartYAxis(.hidden)
+        .frame(width: totalWidth, height: 170)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("1時間ごとの潮位曲線")
+    }
+
+    private var hourlyStrip: some View {
+        HStack(spacing: 0) {
+            ForEach(0..<24, id: \.self) { hour in
+                let isNow = hour == currentHour
+                let row = currentSupported ? reading(for: hour) : nil
+                let height = tideHeight(for: hour)
+                VStack(spacing: 4) {
+                    Text(String(format: "%02d時", hour))
+                        .font(.caption2.monospacedDigit())
+                        .fontWeight(isNow ? .bold : .regular)
+                        .foregroundStyle(isNow ? Color.red : .secondary)
+                    if let row {
+                        currentDirectionIcon(row.point)
+                            .font(.caption)
+                            .foregroundStyle(CurrentMapDay.SpeedStep(knots: row.point.speedKt).color)
+                        Text(String(format: "%.1fkt", row.point.speedKt))
+                            .font(.caption2.monospacedDigit())
+                        if row.isTurn {
+                            Text("転流").font(.caption2).foregroundStyle(Color.orange)
+                        } else if row.isSlack {
+                            Text("潮止").font(.caption2).foregroundStyle(Color.blue)
+                        } else {
+                            Text(" ").font(.caption2)
+                        }
+                    } else {
+                        Text("—").font(.caption).foregroundStyle(.secondary)
+                        Text("—").font(.caption2).foregroundStyle(.secondary)
+                        Text(" ").font(.caption2)
+                    }
+                    if let height {
+                        Text("\(Int(height.rounded()))cm")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.primary)
+                    } else {
+                        Text("—").font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+                .frame(width: slotWidth)
+                .padding(.vertical, 6)
+                .background(isNow ? Color.red.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                .id(hour)
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    private func clock(_ minute: Int) -> String {
+        String(format: "%02d:%02d", minute / 60, minute % 60)
+    }
+}
+
+private struct CurrentSection: View {
+    let batch: MSILCurrentClient.Batch?
+    let issue: PredictionIssue?
+    let now: Date
+    @ObservedObject var subscriptions: Subscriptions
+    let fishingSpot: MSILTide.Spot?
+    let area: MSILCurrentArea?
+    let sampleTide: TideTable?
+
+    @Binding var chosenSpot: MSILCurrent.Location?
+    @Binding var isOffline: Bool
+    let retry: () -> Void
+
+    var body: some View {
+        let liveSpots = batch?.predictions.first?.points.map(\.location) ?? []
+        let spots = liveSpots
+        let spot = chosenSpot.flatMap { spots.contains($0) ? $0 : nil } ??
+            fishingSpot.flatMap { fishing in
+                batch?.predictions.first.flatMap { MSILCurrent.nearestPoint(to: fishing.location, in: $0.points)?.location }
+            } ?? spots.first
+        let rows = spot.flatMap { location in
+            batch.flatMap { try? MSILCurrent.timeStrip(for: location, predictions: $0.predictions) }
+        } ?? []
+        Section {
+            if let spot, let batch, let current = PaidPredictions.currentHeadlineReading(in: rows, at: now) {
+                DisclosureGroup {
+                    ForEach(rows, id: \.time) { row in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(displayTime(row.time)).font(.subheadline)
+                            currentReading(row.point)
+                            if row.isSlack { Text("潮止まり") }
+                            if row.isTurn { Text("転流") }
+                        }
+                        .padding(.vertical, 4)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("current-reading")
+                    }
+                    Picker("予測地点", selection: Binding(get: { spot }, set: { chosenSpot = $0 })) {
+                        ForEach(spots, id: \.self) { location in
+                            Text(coordinates(location)).tag(location)
+                        }
+                    }
+                    .pickerStyle(.navigationLink)
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(batch.isSample ? "潮流（仮のデータ）" : "潮流").font(.headline)
+                        currentReading(current.point)
+                            .font(.title.weight(.semibold).monospacedDigit())
+                    }
+                    .padding(.vertical, 8)
+                    .accessibilityElement(children: .combine)
+                }
+                .accessibilityIdentifier("current-detail")
+                if batch.isSample || issue != nil || isOffline {
+                    Text(displayTime(current.time)).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if fishingSpot != nil && area == nil {
+                UnsupportedCurrentNotice()
+            } else if let shownIssue = isOffline ? PredictionIssue.offline : issue {
+                PredictionNotice(issue: shownIssue, topic: "潮流", savedAt: batch?.savedAt, retry: retry)
+            } else if batch != nil && rows.isEmpty {
+                PredictionNotice(issue: .empty, topic: "潮流", retry: retry)
+            } else if (batch == nil || batch?.isSample == true) && !ScreenshotDemo.enabled && fishingSpot != nil {
+                ProgressView("潮流を読み込み中")
+            }
+            NavigationLink {
+                CurrentMapScreen(subscriptions: subscriptions, referenceSpot: spot, fishingSpot: fishingSpot,
+                                 sampleTide: sampleTide, isOffline: $isOffline)
+            } label: {
+                Label("潮流マップ", systemImage: "map")
+                    .frame(minHeight: 44)
+            }
+            .accessibilityIdentifier("current-map")
+        } header: {
+            Text(area?.name ?? "潮流")
+        } footer: {
+            if batch != nil { MSILPredictionCredit() }
+        }
+    }
+
+    private func currentReading(_ point: MSILCurrent.Point) -> some View {
+        let knots = point.speedKt.formatted(.number.precision(.fractionLength(2)))
+        return ViewThatFits(in: .horizontal) {
+            HStack {
+                currentDirectionIcon(point)
+                Text("\(knots) ノット")
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, spacing: 2) {
+                currentDirectionIcon(point)
+                Text(knots).lineLimit(1).minimumScaleFactor(0.6)
+                Text("ノット").font(.body)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(currentArrowLabel(point))
+    }
+
+    private func coordinates(_ location: MSILCurrent.Location) -> String {
+        String(format: "北緯%.4f° 東経%.4f°", location.latitude, location.longitude)
+    }
+
+    private func displayTime(_ time: String) -> String {
+        "\(time.prefix(4))/\(time.dropFirst(4).prefix(2))/\(time.dropFirst(6).prefix(2)) " +
+            "\(time.dropFirst(8).prefix(2)):\(time.suffix(2))（日本時間）"
+    }
+}
+
+private struct FishingSpotSections: View {
+    let groups: [MSILTide.SpotGroup]
+    let selectedID: String
+    let favoriteIDs: Set<String>
+    let select: (String) -> Void
+
+    var body: some View {
+        let favorites = groups.flatMap(\.spots).filter { favoriteIDs.contains($0.id) }
+        if !favorites.isEmpty {
+            Section("保存した釣り場") { ForEach(favorites, content: row) }
+        }
+        ForEach(groups, id: \.area) { group in
+            Section(group.area) { ForEach(group.spots, content: row) }
+        }
+    }
+
+    private func row(_ spot: MSILTide.Spot) -> some View {
+        Button {
+            select(spot.id)
+        } label: {
+            HStack {
+                Text(spot.name)
+                Spacer()
+                if favoriteIDs.contains(spot.id) {
+                    Image(systemName: "star.fill").accessibilityLabel("保存済み")
+                }
+                if spot.id == selectedID { Image(systemName: "checkmark") }
+            }
+            .frame(minHeight: 44)
+        }
+        .accessibilityAddTraits(spot.id == selectedID ? .isSelected : [])
+    }
+}
+
+private struct FishingSpotPicker: View {
+    let groups: [MSILTide.SpotGroup]
+    let selectedID: String
+    let favoriteIDs: Set<String>
+    let select: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        List {
+            FishingSpotSections(groups: groups, selectedID: selectedID, favoriteIDs: favoriteIDs) { id in
+                select(id)
+                dismiss()
+            }
+        }
+        .navigationTitle("釣り場")
+    }
+}
+
+struct TideSections: View {
+    let table: TideTable
+    let referenceMinute: Int
+    let isSample: Bool
+    let followingDay: TideTable?
+    var includeHourlyGraph: Bool = true
+
+    var body: some View {
+        summary
+        details
+    }
+
+    @ViewBuilder
+    var summary: some View {
+        let nextToday = table.nextTurn(on: table.day, after: referenceMinute)
+        let nextTomorrow = followingDay.flatMap { $0.dailyHighLow(on: $0.day).first }
+        let next = nextToday ?? nextTomorrow
+        Section {
+            if let turn = next {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text((nextToday == nil ? "明日の" : "次の") + label(for: turn.kind))
+                        .font(.headline)
+                    Text(time(turn.minute))
+                        .font(.system(.largeTitle, design: .rounded).weight(.bold).monospacedDigit())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+                .padding(.vertical, 8)
+            } else {
+                Text("次の満潮・干潮がありません。潮位の推移を確認してください")
+            }
+        } header: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(table.spotName)
+                    .font(.headline)
+                if isSample { Text("仮のデータ") }
+            }
+        } footer: {
+            tideAttribution(for: nextToday == nil && nextTomorrow != nil ? followingDay ?? table : table)
+        }
+    }
+
+    @ViewBuilder
+    var details: some View {
+        Section {
+            DisclosureGroup {
+                if table.events.isEmpty {
+                    Text("満潮・干潮がありません。潮位の推移を確認してください")
+                }
+                ForEach(table.dailyHighLow(on: table.day), id: \.minute) { event in
+                    tideRow(label(for: event.kind) + " " + time(event.minute), height: event.heightCm)
+                }
+                Text(isSample ? "\(table.day) の \(time(referenceMinute)) 時点（日本時間）" : "\(table.day)（日本時間）")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                tideAttribution(for: table)
+            } label: {
+                Text("満潮・干潮").frame(minHeight: 44)
+            }
+
+            DisclosureGroup {
+                if table.hourly.isEmpty {
+                    Text("潮位がありません。満潮・干潮を確認してください")
+                } else if includeHourlyGraph {
+                    tideGraph
+                }
+                ForEach(table.hourly, id: \.minute) { reading in
+                    tideRow(time(reading.minute), height: reading.heightCm)
+                }
+                tideAttribution(for: table)
+            } label: {
+                Text("1時間ごとの潮位").frame(minHeight: 44)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func tideAttribution(for table: TideTable) -> some View {
+        if let source = table.attribution {
+            VStack(alignment: .leading, spacing: 4) {
+                Link(source.text, destination: source.url)
+                    .frame(minHeight: 44)
+                Text("気象庁は加工後の表示内容を保証していません。")
+                Text("航海には使用しないでください。")
+            }
+            .font(.footnote)
+        } else if !isSample {
+            MSILPredictionCredit()
+        }
+    }
+
+    @ViewBuilder
+    private var tideGraph: some View {
+        let high = table.hourly.max { $0.heightCm < $1.heightCm }
+        let low = table.hourly.min { $0.heightCm < $1.heightCm }
+        let summary = if let high, let low {
+            "最高 \(high.heightCm.formatted()) センチ、\(time(high.minute))。最低 \(low.heightCm.formatted()) センチ、\(time(low.minute))"
+        } else { "潮位のデータがありません" }
+        VStack(alignment: .leading) {
+            Chart(table.hourly, id: \.minute) { reading in
+                LineMark(x: .value("時刻", Double(reading.minute) / 60),
+                         y: .value("潮位", reading.heightCm))
+                PointMark(x: .value("時刻", Double(reading.minute) / 60),
+                          y: .value("潮位", reading.heightCm))
+            }
+            .frame(height: 145)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("1時間ごとの潮位グラフ")
+            .accessibilityValue(summary)
+            Text("↗ 上げ潮　↘ 下げ潮").font(.caption)
+        }
+    }
+
+    private func tideRow(_ title: String, height: Double) -> some View {
+        LabeledContent {
+            Text(height, format: .number.locale(Locale(identifier: "ja_JP"))) + Text(" センチ")
+        } label: {
+            Text(title)
+        }
+        .monospacedDigit()
+    }
+
+    private func label(for kind: TideTable.Event.Kind) -> String {
+        kind == .high ? "満潮" : "干潮"
+    }
+
+    private func time(_ minute: Int) -> String {
+        String(format: "%02d:%02d", minute / 60, minute % 60)
+    }
+}
+
+enum PredictionIssue {
+    case offline, empty, upstream, relay, failed
+
+    init(_ error: Error) {
+        if case .emptyResponse? = error as? MSILCurrent.ValidationError {
+            self = .empty
+        } else if case .upstreamUnavailable? = error as? MSILCurrentClient.LoadError {
+            self = .upstream
+        } else if case .unsuccessfulResponse? = error as? MSILCurrentClient.LoadError {
+            self = .relay
+        } else if let error = error as? URLError,
+           [.notConnectedToInternet, .networkConnectionLost, .dataNotAllowed].contains(error.code) {
+            self = .offline
+        } else if error is URLError {
+            self = .relay
+        } else {
+            self = .failed
+        }
+    }
+
+    func message(for topic: String) -> String {
+        switch self {
+        case .offline: "インターネットに接続できません。"
+        case .empty: "\(topic)の予測がありません。"
+        case .upstream: "提供元から\(topic)を取得できませんでした。"
+        case .relay: "中継サーバーから\(topic)を受け取れませんでした。"
+        case .failed: "\(topic)を取得できませんでした。"
+        }
+    }
+}
+
+/// One failure sentence, the age of the data still shown, and a retry.
+struct PredictionNotice: View {
+    let issue: PredictionIssue
+    let topic: String
+    var savedAt: Date? = nil
+    let retry: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(issue.message(for: topic)).foregroundStyle(.secondary)
+            if let savedAt {
+                SavedPredictionAge(savedAt: savedAt)
+            } else {
+                Text("保存データなし").font(.footnote).foregroundStyle(.secondary)
+            }
+            Button("もう一度読み込む", action: retry)
+                .buttonStyle(.borderless)
+                .frame(minHeight: 44)
+        }
+    }
+}
+
+struct SavedPredictionAge: View {
+    let savedAt: Date
+
+    var body: some View {
+        Text("保存：\(min(savedAt, .now), style: .relative)前")
+            .environment(\.locale, Locale(identifier: "ja_JP"))
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+    }
+}
+
+struct UnsupportedCurrentNotice: View {
+    static let message = "この釣り場は潮流の対象外です（東京湾のみ）。"
+
+    var body: some View {
+        Text(Self.message)
+            .foregroundStyle(.secondary)
+    }
+}
+
+struct MSILPredictionCredit: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("出典：海上保安庁 海洋状況表示システム（海しる）API")
+            Text("サービスの内容は、海上保安庁が保証したものではありません。")
+            Text("航海には使用しないでください。")
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+    }
+}
+
+func currentDirectionIcon(_ point: MSILCurrent.Point) -> some View {
+    Image(systemName: point.speedKt == 0 ? "minus" : "arrow.up")
+        .rotationEffect(.degrees(point.speedKt == 0 ? 0 : point.direction))
+        .accessibilityHidden(true)
+}
+
+func currentArrowLabel(_ point: MSILCurrent.Point) -> String {
+    let directions = ["北", "北北東", "北東", "東北東", "東", "東南東", "南東", "南南東",
+                      "南", "南南西", "南西", "西南西", "西", "西北西", "北西", "北北西"]
+    let index = Int((point.direction / 22.5).rounded()) % directions.count
+    let speed = point.speedKt.formatted(.number.precision(.fractionLength(0...2)).locale(Locale(identifier: "ja_JP")))
+    if point.speedKt == 0 { return "流れなし、0 ノット" }
+    return "\(directions[index])へ \(speed) ノット"
+}

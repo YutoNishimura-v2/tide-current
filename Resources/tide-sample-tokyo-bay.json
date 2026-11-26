@@ -1,0 +1,35 @@
+{
+  "spotName": "東京湾・東京港",
+  "day": "2026-11-26",
+  "hourly": [
+    {"minute": 0, "heightCm": 111},
+    {"minute": 60, "heightCm": 129},
+    {"minute": 120, "heightCm": 151},
+    {"minute": 180, "heightCm": 175},
+    {"minute": 240, "heightCm": 188},
+    {"minute": 300, "heightCm": 183},
+    {"minute": 360, "heightCm": 167},
+    {"minute": 420, "heightCm": 143},
+    {"minute": 480, "heightCm": 116},
+    {"minute": 540, "heightCm": 90},
+    {"minute": 600, "heightCm": 69},
+    {"minute": 660, "heightCm": 56},
+    {"minute": 720, "heightCm": 54},
+    {"minute": 780, "heightCm": 66},
+    {"minute": 840, "heightCm": 89},
+    {"minute": 900, "heightCm": 115},
+    {"minute": 960, "heightCm": 141},
+    {"minute": 1020, "heightCm": 162},
+    {"minute": 1080, "heightCm": 174},
+    {"minute": 1140, "heightCm": 170},
+    {"minute": 1200, "heightCm": 154},
+    {"minute": 1260, "heightCm": 130},
+    {"minute": 1320, "heightCm": 108},
+    {"minute": 1380, "heightCm": 93}
+  ],
+  "events": [
+    {"minute": 250, "kind": "high", "heightCm": 189},
+    {"minute": 699, "kind": "low", "heightCm": 53},
+    {"minute": 1092, "kind": "high", "heightCm": 175}
+  ]
+}

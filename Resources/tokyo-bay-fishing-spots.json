@@ -1,0 +1,42 @@
+[
+  {
+    "area": "東京",
+    "spots": [
+      {"id":"wakasu","name":"若洲海浜公園","latitude":35.6169,"longitude":139.8364,"nearestTideStation":"東京"},
+      {"id":"jonanjima","name":"城南島海浜公園","latitude":35.5810,"longitude":139.7874,"nearestTideStation":"東京"},
+      {"id":"oi","name":"大井ふ頭中央海浜公園","latitude":35.5873,"longitude":139.7529,"nearestTideStation":"東京"},
+      {"id":"shinkiba","name":"新木場公園","latitude":35.6421,"longitude":139.8280,"nearestTideStation":"東京"},
+      {"id":"keihinjima","name":"京浜島つばさ公園","latitude":35.5700,"longitude":139.7735,"nearestTideStation":"東京"}
+    ]
+  },
+  {
+    "area": "川崎・横浜",
+    "spots": [
+      {"id":"higashi-ogishima","name":"東扇島西公園","latitude":35.4887,"longitude":139.7334,"nearestTideStation":"川崎"},
+      {"id":"daikoku","name":"大黒海づり施設","latitude":35.4514,"longitude":139.7058,"nearestTideStation":"横浜"},
+      {"id":"honmoku","name":"本牧海づり施設","latitude":35.4301,"longitude":139.6875,"nearestTideStation":"本牧"},
+      {"id":"isogo","name":"磯子海づり施設","latitude":35.3922,"longitude":139.6409,"nearestTideStation":"本牧"}
+    ]
+  },
+  {
+    "area": "金沢・横須賀",
+    "spots": [
+      {"id":"fukuura","name":"金沢水際線緑地","latitude":35.3460,"longitude":139.6540,"nearestTideStation":"横須賀"},
+      {"id":"nojima","name":"野島公園","latitude":35.3154,"longitude":139.6358,"nearestTideStation":"横須賀"},
+      {"id":"umikaze","name":"うみかぜ公園","latitude":35.2738,"longitude":139.6811,"nearestTideStation":"横須賀"},
+      {"id":"yokosuka-umibe","name":"横須賀海辺つり公園","latitude":35.2674,"longitude":139.6876,"nearestTideStation":"横須賀"},
+      {"id":"kannonzaki","name":"観音崎公園","latitude":35.2589,"longitude":139.7448,"nearestTideStation":"横須賀"}
+    ]
+  },
+  {
+    "area": "千葉・内房",
+    "spots": [
+      {"id":"takasunishi","name":"高洲海浜公園","latitude":35.6295,"longitude":139.9235,"nearestTideStation":"東京"},
+      {"id":"mihama","name":"検見川の浜","latitude":35.6271,"longitude":140.0481,"nearestTideStation":"千葉"},
+      {"id":"chiba-port","name":"千葉ポートパーク","latitude":35.5985,"longitude":140.0967,"nearestTideStation":"千葉港"},
+      {"id":"ichihara","name":"オリジナルメーカー海づり公園","latitude":35.5322,"longitude":140.0605,"nearestTideStation":"千葉港"},
+      {"id":"kisarazu","name":"木更津内港公園","latitude":35.3882,"longitude":139.9101,"nearestTideStation":"木更津"},
+      {"id":"futtsu","name":"富津岬","latitude":35.3137,"longitude":139.7890,"nearestTideStation":"木更津"}
+    ]
+  }
+]

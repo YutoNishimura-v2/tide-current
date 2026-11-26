@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "land": "land/main",
+  "test": ["node", "--test", "checks/tide-table.test.mjs"],
+  "publish": {
+    "github": "YutoNishimura-v2/tide-current",
+    "visibility": "public",
+    "branch": "main",
+    "allow": [
+      "9726c4ccdf9740e3fa0ea87958e1b301674739e0d5c9a175595020134ae84231",
+      "ae03a1692899986f89eeec60585272e8c1dc54abc06e92fa7ca2c7de27e1658a",
+      "f930ca9f42beb4372540a3a3a2b7998a5481cee1fd589aa36f3f5d8198d02575",
+      "7af801a34c905aeac57f1fdf2028437891e760e0f707cc6c8cde74b76725eb20",
+      "e8e8df5f35fb2ac5fbc7781be3a564347346c1e52bd024a07e1d2d5120c8aada"
+    ]
+  }
+}

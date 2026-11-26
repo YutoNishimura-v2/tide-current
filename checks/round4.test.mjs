@@ -1,0 +1,198 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import {
+  countdownText, currentHeadlineRow, currentHourSlot, nextCurrentCountdown, nextCurrentCountdownFromEvents,
+  widgetCountdownTimeline,
+} from './paid-features.mjs';
+import { currentMapHourlyTimes, currentTimeStrip } from './tide-table.mjs';
+
+const swiftSource = (target, file) =>
+  readFileSync(new URL(`../Sources/${target}/${file}.swift`, import.meta.url), 'utf8');
+
+const spot = { id: 'wakasu', name: '若洲海浜公園', latitude: 35.619, longitude: 139.835 };
+
+function hourlySeries() {
+  // 09:00 steady -> 11:00 slack (min speed) -> 12:00 turn (direction flips 180 deg) -> 14:00 steady
+  const entries = [
+    ['202611260900', 0, 1.4],
+    ['202611261000', 0, 0.8],
+    ['202611261100', 0, 0.1],
+    ['202611261200', 180, 0.7],
+    ['202611261300', 180, 1.3],
+    ['202611261400', 180, 1.0],
+  ];
+  return entries.map(([time, direction, speedKt]) => ({
+    time,
+    points: [{ location: { latitude: spot.latitude, longitude: spot.longitude }, direction, speedKt }],
+  }));
+}
+
+test('countdown pure function handles before first event, between events, exact event time, and out-of-range', () => {
+  const predictions = hourlySeries();
+  const slackAt1100 = Date.parse('2026-11-26T11:00:00+09:00');
+  const turnAt1200 = Date.parse('2026-11-26T12:00:00+09:00');
+
+  // 1. Before the first event (09:48 -> 11:00 slack = 1時間12分)
+  const beforeFirst = nextCurrentCountdown(spot, predictions, Date.parse('2026-11-26T09:48:00+09:00'));
+  assert.equal(beforeFirst.kind, 'slack');
+  assert.equal(beforeFirst.remainingMinutes, 72);
+  assert.equal(beforeFirst.text, '次の潮止まりまで 1時間12分');
+  assert.equal(beforeFirst.event.date, slackAt1100);
+
+  // 2. Between events (11:15 -> 12:00 turn = 45分)
+  const between = nextCurrentCountdown(spot, predictions, Date.parse('2026-11-26T11:15:00+09:00'));
+  assert.equal(between.kind, 'turn');
+  assert.equal(between.remainingMinutes, 45);
+  assert.equal(between.text, '次の転流まで 45分');
+  assert.equal(between.event.date, turnAt1200);
+
+  // 3. Exactly at an event (11:00 -> advances to 12:00 turn = 1時間; 12:00 -> null)
+  const atFirst = nextCurrentCountdown(spot, predictions, slackAt1100);
+  assert.equal(atFirst.kind, 'turn');
+  assert.equal(atFirst.remainingMinutes, 60);
+  assert.equal(atFirst.text, '次の転流まで 1時間');
+  assert.equal(nextCurrentCountdown(spot, predictions, turnAt1200), null);
+
+  // 4. No further event in range (after last event, at/after limit, empty, single prediction)
+  assert.equal(nextCurrentCountdown(spot, predictions, Date.parse('2026-11-26T13:30:00+09:00')), null);
+  assert.equal(nextCurrentCountdown(spot, predictions, Date.parse('2026-11-26T09:48:00+09:00'), slackAt1100), null);
+  assert.equal(nextCurrentCountdown(spot, [], Date.parse('2026-11-26T09:00:00+09:00')), null);
+  assert.equal(nextCurrentCountdown(spot, [predictions[0]], Date.parse('2026-11-26T08:00:00+09:00')), null);
+
+  // Formatting checks including sub-minute ceil and Swift domain parity
+  assert.equal(countdownText('turn', 72), '次の転流まで 1時間12分');
+  assert.equal(
+    nextCurrentCountdown(spot, predictions, Date.parse('2026-11-26T10:59:30+09:00')).text,
+    '次の潮止まりまで 1分',
+  );
+  const predictionsSwift = swiftSource('TideDomain', 'PaidPredictions');
+  assert.match(predictionsSwift, /static func countdownText\(/);
+  assert.match(predictionsSwift, /static func nextCurrentCountdown\(/);
+  assert.match(predictionsSwift, /"次の\\\(kind\.label\)まで \\\(duration\)"/);
+});
+
+test('spot screen puts countdown first and shares one time axis with tide curve, now marker, and hourly strip', () => {
+  const app = swiftSource('TideCurrent', 'TideCurrentApp');
+  const spotBranch = app.match(/\} else if let spot \{([\s\S]+?)\n\s+\} else \{/)?.[1];
+  assert.ok(spotBranch, 'Spot screen branch must exist');
+
+  const countdownPos = spotBranch.indexOf('countdownCard(for: spot)');
+  const pickerPos = spotBranch.indexOf('FishingSpotPicker(');
+  const unifiedPos = spotBranch.indexOf('UnifiedTideCurrentSection(');
+  const currentPos = spotBranch.indexOf('CurrentSection(');
+  const summaryPos = spotBranch.indexOf('tideSections?.summary');
+  assert.ok(countdownPos >= 0 && countdownPos < pickerPos, 'Countdown must appear before spot picker');
+  assert.ok(countdownPos < unifiedPos && unifiedPos < currentPos && currentPos < summaryPos);
+
+  // Updates every minute and stops when the screen is gone or inactive.
+  assert.match(app, /private var updatesCountdown: Bool \{ !ScreenshotDemo\.enabled && isScreenVisible && scenePhase == \.active \}/);
+  assert.match(app, /\.onAppear \{[\s\S]*?isScreenVisible = true/);
+  assert.match(app, /\.onDisappear \{[\s\S]*?isScreenVisible = false/);
+  assert.match(app, /\.task\(id: updatesCountdown\) \{[\s\S]*?Task\.sleep\(for: \.seconds\(delay\)\)/);
+
+  // Shared horizontal time axis with tide curve, peak labels, now marker, and hourly strip.
+  assert.match(app, /struct UnifiedTideCurrentSection: View[\s\S]+?tideCurve\(for: tideTable\)[\s\S]+?hourlyStrip/);
+  assert.match(app, /\.chartXScale\(domain: -0\.5\.\.\.23\.5\)/);
+  assert.match(app, /ForEach\(events, id: \\\.minute\)[\s\S]+?PointMark\([\s\S]+?Text\("\\\(clock\(event\.minute\)\) \\\(Int\(event\.heightCm\.rounded\(\)\)\)cm"\)/);
+  assert.match(app, /RuleMark\(x: \.value\("現在", nowHour\)\)[\s\S]+?Text\("現在"\)/);
+  assert.match(app, /ForEach\(0\.\.<24, id: \\\.self\) \{ hour in[\s\S]+?currentDirectionIcon\(row\.point\)[\s\S]+?String\(format: "%\.1fkt", row\.point\.speedKt\)[\s\S]+?Text\("\\\(Int\(height\.rounded\(\)\)\)cm"\)/);
+  assert.match(app, /Link\(source\.text, destination: source\.url\)/);
+
+  // No app-made weather forecasts added.
+  assert.doesNotMatch(app, /風速|波高|水温|降水/);
+});
+
+test('widget timeline uses the same countdown function and text format as the app', () => {
+  const predictionsSwift = swiftSource('TideDomain', 'PaidPredictions');
+  const widgetSwift = swiftSource('TideWidget', 'TideWidget');
+
+  assert.match(predictionsSwift, /public func nextCountdown\(at date: Date\) -> CurrentCountdown\?[\s\S]+?PaidPredictions\.nextCurrentCountdown\(/);
+  assert.match(predictionsSwift, /public func timeline\(from now: Date, minuteUpdates: Int = 60\) -> \[Date\]/);
+  assert.match(widgetSwift, /let countdown = data\.nextCountdown\(at: entry\.date\)/);
+  assert.match(widgetSwift, /Text\(countdown\.text\)/);
+  assert.match(widgetSwift, /\.atEnd/);
+
+  const now = Date.parse('2026-11-26T09:48:00+09:00');
+  const slack = Date.parse('2026-11-26T11:00:00+09:00');
+  const turn = Date.parse('2026-11-26T12:00:00+09:00');
+  const expires = Date.parse('2026-11-26T15:00:00+09:00');
+  const events = [
+    { date: slack, turn: false, slack: true },
+    { date: turn, turn: true, slack: true },
+  ];
+  const timeline = widgetCountdownTimeline({ expires, tables: [], events }, now, 10);
+  assert.equal(timeline[0].countdown.text, nextCurrentCountdownFromEvents(events, now, expires).text);
+  assert.equal(timeline[0].countdown.text, '次の潮止まりまで 1時間12分');
+  assert.equal(timeline[1].date, Date.parse('2026-11-26T09:49:00+09:00'));
+  assert.equal(timeline[1].countdown.text, '次の潮止まりまで 1時間11分');
+  assert.equal(timeline.find(entry => entry.date === slack).countdown.text, '次の転流まで 1時間');
+  assert.equal(timeline.find(entry => entry.date === turn).countdown, null);
+});
+
+test('first run without a saved spot shows the spot picker and no empty chart', () => {
+  const app = swiftSource('TideCurrent', 'TideCurrentApp');
+  const updates = swiftSource('TideCurrent', 'PaidUpdates');
+
+  // No fallback to spots.first outside ScreenshotDemo.
+  const spotGetter = app.match(/private var spot: MSILTide\.Spot\? \{([\s\S]+?)\n    \}/)?.[1];
+  assert.ok(spotGetter);
+  assert.match(spotGetter, /if ScreenshotDemo\.enabled \{[\s\S]+?\?\? spots\.first[\s\S]+?\}\s*return spots\.first \{ \$0\.id == spotID \}/);
+  assert.doesNotMatch(updates, /selectedSpot:[\s\S]+?\?\? spots\.first/);
+
+  // Unselected branch renders spot picker directly without charts.
+  const firstRunBranch = app.match(/\} else \{\s*(Section \{[\s\S]+?FishingSpotSections\([\s\S]+?\n\s+\})\n\s+\}/)?.[1];
+  assert.ok(firstRunBranch, 'First-run branch when spot == nil must exist');
+  assert.match(firstRunBranch, /Text\("釣り場を選んでください"\)/);
+  assert.match(firstRunBranch, /FishingSpotSections\(/);
+  assert.doesNotMatch(firstRunBranch, /UnifiedTideCurrentSection|CurrentSection|Chart|tideSections/);
+});
+
+test('docs/benchmark.md documents the 4 points with file:line and omits competitor names', () => {
+  const benchmark = readFileSync(new URL('../docs/benchmark.md', import.meta.url), 'utf8');
+  for (const label of ['Countdown', 'One screen', 'Hourly strip', 'First run']) {
+    assert.ok(benchmark.includes(label), `Missing ${label} in docs/benchmark.md`);
+  }
+  assert.ok((benchmark.match(/[A-Za-z0-9_./-]+\.(?:swift|mjs):\d+/g) ?? []).length >= 4);
+  assert.doesNotMatch(benchmark, /タイドグラフ|アングラーズ|魚スイッチ|釣り天気|TideGraph|ANGLERS/i);
+});
+
+test('current headline selects the current hour from a 24-slot day series rather than midnight', () => {
+  const predictions = currentMapHourlyTimes('2026-11-26').map((time, hour) => ({
+    time,
+    points: [{ location: { latitude: spot.latitude, longitude: spot.longitude }, direction: hour >= 12 ? 180 : 0, speedKt: hour / 10 }],
+  }));
+  const rows = currentTimeStrip(spot, predictions);
+
+  assert.equal(currentHourSlot(Date.parse('2026-11-26T14:20:00+09:00')), '202611261400');
+  const afternoon = currentHeadlineRow(rows, Date.parse('2026-11-26T14:20:00+09:00'));
+  assert.equal(afternoon.time, '202611261400');
+  assert.equal(afternoon.point.speedKt, 1.4);
+  assert.equal(currentHeadlineRow(rows, Date.parse('2026-11-26T00:05:00+09:00')).time, '202611260000');
+  assert.equal(currentHeadlineRow(rows, Date.parse('2026-11-26T23:45:00+09:00')).time, '202611262300');
+  assert.equal(currentHeadlineRow(rows, Date.parse('2026-11-27T01:00:00+09:00')).time, '202611262300');
+  assert.equal(currentHeadlineRow([], Date.parse('2026-11-26T14:20:00+09:00')), null);
+});
+
+test('CurrentSection uses the current-hour now batch and avoids duplicate tide notices or charts', () => {
+  const app = swiftSource('TideCurrent', 'TideCurrentApp');
+  const predictionsSwift = swiftSource('TideDomain', 'PaidPredictions');
+
+  assert.match(predictionsSwift, /static func currentHourSlot\(/);
+  assert.match(predictionsSwift, /static func currentHeadlineReading\(/);
+  assert.match(app, /CurrentSection\(batch: visibleNowCurrent,/);
+  assert.match(app, /nowBatch = \.init\(predictions: Array\(all\.dropFirst\(ScreenshotDemo\.hour\)\.prefix\(3\)\), isSample: true\)/);
+  assert.match(app, /let result = try await client\.current[\s\S]+?nowBatch = result\s+batch = result/);
+  assert.match(app, /if let fullDay = try\? await client\.hourly[\s\S]+?batch = fullDay\s+\}/);
+
+  const currentSection = app.match(/private struct CurrentSection: View \{([\s\S]+?)\n\}/)?.[1];
+  assert.ok(currentSection);
+  assert.doesNotMatch(currentSection, /let current = rows\.first\b/);
+  assert.match(currentSection, /let current = PaidPredictions\.currentHeadlineReading\(in: rows, at: now\)/);
+
+  const unifiedSection = app.match(/private struct UnifiedTideCurrentSection: View \{([\s\S]+?)\n\}/)?.[1];
+  assert.ok(unifiedSection);
+  assert.doesNotMatch(unifiedSection, /PredictionNotice\(/);
+  assert.match(app, /includeHourlyGraph: false/);
+  assert.match(app, /if includeHourlyGraph \{\s*tideGraph\s*\}/);
+});

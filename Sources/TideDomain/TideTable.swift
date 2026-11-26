@@ -1,0 +1,117 @@
+import Foundation
+
+public struct TideTable: Sendable {
+    public struct Attribution: Sendable {
+        public let text: String
+        public let url: URL
+    }
+
+    public struct Height: Decodable, Sendable {
+        public let minute: Int
+        public let heightCm: Double
+    }
+
+    public struct Event: Decodable, Sendable {
+        public enum Kind: String, Decodable, Sendable {
+            case high, low
+        }
+
+        public let minute: Int
+        public let heightCm: Double
+        public let kind: Kind
+    }
+
+    public let spotName: String
+    public let day: String
+    public let hourly: [Height]
+    public let events: [Event]
+    public private(set) var attribution: Attribution? = nil
+    public var isEmpty: Bool { events.isEmpty && hourly.isEmpty }
+
+    public enum ValidationError: Error {
+        case invalidTable
+    }
+
+    public static func parse(_ data: Data) throws -> TideTable {
+        let input = try JSONDecoder().decode(Input.self, from: data)
+        return try validated(input)
+    }
+
+    static func validated(_ input: Input, attribution: Attribution? = nil) throws -> TideTable {
+        guard input.spotName.unicodeScalars.contains(where: { !$0.properties.isWhitespace }),
+              validDay(input.day),
+              input.hourly.allSatisfy({
+                  (0..<1440).contains($0.minute) && $0.minute % 60 == 0 && $0.heightCm.isFinite
+              }),
+              input.events.allSatisfy({ (0..<1440).contains($0.minute) && $0.heightCm.isFinite }),
+              Set(input.hourly.map(\.minute)).count == input.hourly.count,
+              Set(input.events.map(\.minute)).count == input.events.count else {
+            throw ValidationError.invalidTable
+        }
+        return TideTable(
+            spotName: input.spotName,
+            day: input.day,
+            hourly: input.hourly.sorted { $0.minute < $1.minute },
+            events: input.events.sorted { $0.minute < $1.minute },
+            attribution: attribution
+        )
+    }
+
+    static func prediction(stationName: String, day: String, heights: [Int]) -> TideTable {
+        let hourly = stride(from: 0, to: heights.count, by: 60).map {
+            Height(minute: $0, heightCm: Double(heights[$0]))
+        }
+        var events: [Event] = []
+        var start = 0
+        for end in heights.indices {
+            let next = end + 1
+            if next < heights.count, heights[end] == heights[next] { continue }
+            if start > 0, next < heights.count {
+                let height = heights[end]
+                let before = heights[start - 1]
+                let after = heights[next]
+                let minute = start + (end - start) / 2
+                if height > before, height > after {
+                    events.append(Event(minute: minute, heightCm: Double(height), kind: .high))
+                } else if height < before, height < after {
+                    events.append(Event(minute: minute, heightCm: Double(height), kind: .low))
+                }
+            }
+            start = next
+        }
+        return TideTable(spotName: stationName, day: day, hourly: hourly, events: events)
+    }
+
+    public func dailyHighLow(on day: String) -> [Event] {
+        day == self.day ? events : []
+    }
+
+    public func nextTurn(on day: String, after minute: Int) -> Event? {
+        guard (0..<1440).contains(minute) else { return nil }
+        return dailyHighLow(on: day).first { $0.minute > minute }
+    }
+
+    struct Input: Decodable {
+        let spotName: String
+        let day: String
+        let hourly: [Height]
+        let events: [Event]
+    }
+
+    static func validDay(_ day: String) -> Bool {
+        let bytes = Array(day.utf8)
+        guard bytes.count == 10, bytes[4] == 45, bytes[7] == 45,
+              bytes.enumerated().allSatisfy({ index, byte in
+                  index == 4 || index == 7 || (48...57).contains(byte)
+              }),
+              let year = Int(String(decoding: bytes[0..<4], as: UTF8.self)), year > 0,
+              let month = Int(String(decoding: bytes[5..<7], as: UTF8.self)),
+              (1...12).contains(month),
+              let dayOfMonth = Int(String(decoding: bytes[8..<10], as: UTF8.self)) else {
+            return false
+        }
+        let leapYear = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+        let monthLengths = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+        return (1...monthLengths[month - 1]).contains(dayOfMonth)
+    }
+}
