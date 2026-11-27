@@ -1,0 +1,24 @@
+name: iOS simulator build
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check SwiftUI view builders
+        run: node --import ./test/helpers/no-real-root.mjs --test checks/swiftui-view-builders.test.mjs
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - name: Build without signing
+        run: >-
+          xcodebuild -project TideCurrent.xcodeproj -scheme TideCurrent
+          -configuration Debug -destination 'generic/platform=iOS Simulator'
+          -derivedDataPath "$RUNNER_TEMP/tide-build"
+          CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Check bundled sample
+        run: test -s "$RUNNER_TEMP/tide-build/Build/Products/Debug-iphonesimulator/TideCurrent.app/tide-sample-tokyo-bay.json"

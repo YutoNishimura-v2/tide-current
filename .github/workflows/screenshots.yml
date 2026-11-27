@@ -1,0 +1,90 @@
+
+name: iOS screenshots
+
+on:
+  push:
+    branches-ignore: [ci-shots]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tide-screenshots-publish
+  cancel-in-progress: true
+
+jobs:
+  screenshots:
+    if: github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
+    runs-on: macos-latest
+    timeout-minutes: 15
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Select and boot an iPhone simulator
+        id: simulator
+        run: |
+          device="$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          runtimes = json.load(sys.stdin)["devices"]
+          for name in ("iPhone 15", "iPhone 16", "iPhone 17"):
+              for runtime in reversed(runtimes.values()):
+                  for item in runtime:
+                      if item["name"] == name:
+                          print(item["udid"])
+                          sys.exit()
+          sys.exit("No 6.1–6.3 inch base iPhone simulator is installed")
+          ')"
+          echo "device=$device" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$device"
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/Homebrew/downloads/*xcodegen*
+          key: brew-xcodegen-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('project.yml') }}
+
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build and capture screens
+        env:
+          DEVICE: ${{ steps.simulator.outputs.device }}
+        run: |
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl status_bar "$DEVICE" override --time '9:00' \
+            --dataNetwork wifi --wifiMode active --wifiBars 3 \
+            --cellularMode active --cellularBars 4 --batteryState unplugged --batteryLevel 100
+          xcodebuild test -project TideCurrent.xcodeproj -scheme TideCurrentScreenshots \
+            -destination "platform=iOS Simulator,id=$DEVICE" \
+            -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/tide-shots-build" \
+            -resultBundlePath "$RUNNER_TEMP/tide-shots.xcresult" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+
+      - name: Export and validate ten PNGs
+        run: |
+          xcrun xcresulttool export attachments \
+            --path "$RUNNER_TEMP/tide-shots.xcresult" \
+            --output-path "$RUNNER_TEMP/tide-attachments"
+          python3 scripts/export-ci-shots.py \
+            "$RUNNER_TEMP/tide-attachments" "$RUNNER_TEMP/tide-publish"
+
+      - name: Publish fresh orphan branch
+        working-directory: ${{ runner.temp }}/tide-publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init --initial-branch=ci-shots
+          git add -- *.png index.md
+          git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "Screenshots for $GITHUB_SHA"
+          encodedBasic="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::$encodedBasic"
+          git -c "http.$GITHUB_SERVER_URL/.extraheader=AUTHORIZATION: basic $encodedBasic" \
+            push --force "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" HEAD:refs/heads/ci-shots
