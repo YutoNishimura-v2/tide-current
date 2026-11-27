@@ -348,24 +348,60 @@ test('the local Japan StoreKit price includes a discounted annual plan and a 14-
   const yearly = byPeriod.get('P1Y');
   const monthly = byPeriod.get('P1M');
   assert.equal(config.settings._storefront, 'JPN');
+  assert.deepEqual(config.nonRenewingSubscriptions, []);
   assert.equal(group.subscriptions.length, 2);
-  assert.equal(Number(yearly.displayPrice), 4000);
+  assert.ok(group.subscriptions.every(product => product.type === 'RecurringSubscription'));
+  assert.equal(Number(yearly.displayPrice), 3500);
   assert.equal(Number(monthly.displayPrice), 350);
+  assert.equal(yearly.referenceName, '年額プラン 3,500円');
+  assert.equal(yearly.localizations[0].displayName, '年額プラン 3,500円');
+  assert.equal(monthly.referenceName, '月額プラン 350円');
+  assert.equal(monthly.localizations[0].displayName, '月額プラン 350円');
   assert.ok(Number(yearly.displayPrice) / 12 < Number(monthly.displayPrice));
+  assert.equal(Math.round((Number(monthly.displayPrice) * 12 - Number(yearly.displayPrice)) * 100 / (Number(monthly.displayPrice) * 12)), 17);
   assert.ok(paywall.includes('previewPrice: Decimal { self == .yearly ? ' +
     yearly.displayPrice + ' : ' + monthly.displayPrice + ' }'));
   assert.equal(yearly.introductoryOffer.paymentMode, 'free');
   assert.equal(yearly.introductoryOffer.subscriptionPeriod, 'P2W');
   assert.equal(yearly.introductoryOffer.numberOfPeriods, 1);
   assert.equal(monthly.introductoryOffer, null);
+  assert.doesNotMatch(configuration, /仮の値|provisional|TBD|4,?000/);
 });
 
 test('the release paywall displays StoreKit prices and annual savings directly', () => {
   const nonDemo = paywall.replace(/^([ \t]*)if ScreenshotDemo\.enabled \{[\s\S]*?^\1\}/gm, '');
-  const calls = nonDemo.replace(/\bprivate func provisionalPrice\(/, '');
-  assert.doesNotMatch(calls, /\bprovisionalPrice\s*\(/);
+  assert.doesNotMatch(paywall, /\bprovisionalPrice\b|仮の値|provisional|TBD|4,?000/);
   assert.match(nonDemo, /return product\.displayPrice\s*\n/);
-  assert.match(nonDemo, /let equivalent = \(yearly\.price \/ 12\)\.formatted\(yearly\.priceFormatStyle\)\s+return "[^"\n]*\\\(equivalent\)/);
+  assert.match(nonDemo, /let equivalent = \(yearly\.price \/ 12\)\.formatted\(yearly\.priceFormatStyle\)\s+return savingsSummary\(/);
+  assert.match(paywall, /private func savingsSummary\([\s\S]+?年額は月あたり約\\\(equivalent\)（月額12回分より約\\\(percent\)%お得）/);
+});
+
+test('store listing text, preview HTML, and docs show confirmed ¥350 and ¥3,500 without provisional marks', () => {
+  const readDoc = rel => readFileSync(new URL('../' + rel, import.meta.url), 'utf8');
+  const metadata = JSON.parse(readDoc('docs/app-store/metadata.ja.json'));
+  const previewPaywall = readDoc('tools/preview/paywall.html');
+  const readme = readDoc('README.md');
+  const checklist = readDoc('docs/release-checklist.md');
+  const checklistDetail = readDoc('docs/release-checklist-detail.md');
+  const reviewNotes = readDoc('docs/app-store/review-notes.ja.md');
+  const terms = readDoc('docs/legal/terms.md');
+
+  for (const [label, text] of [
+    ['metadata.description', metadata.description],
+    ['tools/preview/paywall.html', previewPaywall],
+    ['README.md', readme],
+    ['docs/release-checklist.md', checklist],
+    ['docs/release-checklist-detail.md', checklistDetail],
+    ['docs/app-store/review-notes.ja.md', reviewNotes],
+    ['docs/legal/terms.md', terms],
+  ]) {
+    assert.match(text, /350/, `${label} must include 350`);
+    assert.match(text, /3,500/, `${label} must include 3,500`);
+    assert.doesNotMatch(text, /4,?000|仮の値|仮の料金|仮の価格|未確定|\bprovisional\b|\bTBD\b/i, `${label} must not contain provisional price marks or 4,000`);
+  }
+  assert.match(previewPaywall, /約￥292（月額12回分より約17%お得）/);
+  assert.match(metadata.description, /約17%お得/);
+  assert.match(readme, /約17%お得/);
 });
 
 test('round 5: the map opens at the Japanese hour and shows tide and pins for the chosen day and spot', () => {

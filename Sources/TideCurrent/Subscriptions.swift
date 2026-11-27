@@ -32,7 +32,7 @@ enum SubscriptionOption: String, CaseIterable, Identifiable {
     }
 
     var title: String { self == .yearly ? "年額" : "月額" }
-    var previewPrice: Decimal { self == .yearly ? 4000 : 350 }
+    var previewPrice: Decimal { self == .yearly ? 3500 : 350 }
 }
 
 @MainActor
@@ -202,28 +202,38 @@ struct Paywall: View {
     private func price(_ option: SubscriptionOption) -> String {
         guard let product = products.first(where: { $0.id == option.id }) else {
             if ScreenshotDemo.enabled {
-                return provisionalPrice(option.previewPrice.formatted(.currency(code: "JPY").locale(Locale(identifier: "ja_JP"))))
+                return option.previewPrice.formatted(.currency(code: "JPY").locale(Locale(identifier: "ja_JP")))
             }
             return loading ? "取得中" : "取得できません"
         }
         return product.displayPrice
     }
 
-    private func provisionalPrice(_ value: String) -> String {
-        "\(value)（仮の値）"
-    }
-
     private var annualSavings: String? {
         if ScreenshotDemo.enabled {
             let equivalent = (SubscriptionOption.yearly.previewPrice / 12)
                 .formatted(.currency(code: "JPY").locale(Locale(identifier: "ja_JP")))
-            return "年額は月あたり約\(provisionalPrice(equivalent))（月額プランより割安）"
+            return savingsSummary(
+                yearlyPrice: SubscriptionOption.yearly.previewPrice,
+                monthlyPrice: SubscriptionOption.monthly.previewPrice,
+                equivalent: equivalent
+            )
         }
         guard let yearly = products.first(where: { $0.id == SubscriptionOption.yearly.id }),
               let monthly = products.first(where: { $0.id == SubscriptionOption.monthly.id }),
               yearly.price < monthly.price * 12 else { return nil }
         let equivalent = (yearly.price / 12).formatted(yearly.priceFormatStyle)
-        return "年額は月あたり約\(equivalent)（月額プランより割安）"
+        return savingsSummary(yearlyPrice: yearly.price, monthlyPrice: monthly.price, equivalent: equivalent)
+    }
+
+    private func savingsSummary(yearlyPrice: Decimal, monthlyPrice: Decimal, equivalent: String) -> String {
+        let fullYear = monthlyPrice * 12
+        let rate = fullYear > 0 ? NSDecimalNumber(decimal: (fullYear - yearlyPrice) * 100 / fullYear).doubleValue : 0
+        let percent = Int(rate.rounded())
+        if percent > 0 {
+            return "年額は月あたり約\(equivalent)（月額12回分より約\(percent)%お得）"
+        }
+        return "年額は月あたり約\(equivalent)（月額プランよりお得）"
     }
 
     @MainActor
