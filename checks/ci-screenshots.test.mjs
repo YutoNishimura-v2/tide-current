@@ -1,0 +1,278 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const repoRoot = fileURLToPath(new URL('..', import.meta.url));
+const workflowPath = new URL('../.github/workflows/screenshots.yml', import.meta.url);
+const pushScriptPath = new URL('../.github/scripts/push-ci-shots.sh', import.meta.url);
+const failureIndexScriptPath = fileURLToPath(new URL('../.github/scripts/build-ci-failure-index.py', import.meta.url));
+const prependStatusScriptPath = fileURLToPath(new URL('../.github/scripts/prepend-ci-status.py', import.meta.url));
+
+function parseWorkflowSteps(yamlText) {
+  const lines = yamlText.split(/\r?\n/);
+  const stepsIndex = lines.findIndex(line => /^ {4}steps:\s*$/.test(line));
+  assert.ok(stepsIndex >= 0, 'screenshots.yml must declare jobs.screenshots.steps');
+
+  const steps = [];
+  let current = null;
+  let blockKey = null;
+  let blockIndent = 0;
+
+  const finalizeBlock = () => {
+    if (current && blockKey && Array.isArray(current[blockKey])) {
+      current[blockKey] = current[blockKey].join('\n');
+    }
+    blockKey = null;
+  };
+
+  for (const line of lines.slice(stepsIndex + 1)) {
+    if (/^\S|^ {2}\S/.test(line)) break;
+
+    if (/^ {6}- /.test(line)) {
+      finalizeBlock();
+      current = {};
+      steps.push(current);
+      const inline = line.slice(8).match(/^([A-Za-z0-9_-]+):\s*(.*)$/);
+      if (inline) current[inline[1]] = inline[2];
+      continue;
+    }
+
+    if (!current) continue;
+
+    if (blockKey) {
+      if (line.trim() === '') {
+        current[blockKey].push('');
+        continue;
+      }
+      const indent = line.match(/^ */)[0].length;
+      if (indent >= blockIndent) {
+        current[blockKey].push(line.slice(blockIndent));
+        continue;
+      }
+      finalizeBlock();
+    }
+
+    const field = line.match(/^ {8}([A-Za-z0-9_-]+):\s*(.*)$/);
+    if (!field) continue;
+    const [, key, rawValue] = field;
+    if (rawValue === '|' || rawValue === '|-') {
+      blockKey = key;
+      blockIndent = 10;
+      current[key] = [];
+    } else {
+      current[key] = rawValue;
+    }
+  }
+
+  finalizeBlock();
+  return steps;
+}
+
+function findPython3() {
+  const candidates = process.platform === 'win32' ? ['python', 'python3'] : ['python3', 'python'];
+  for (const cmd of candidates) {
+    try {
+      const version = execFileSync(cmd, ['--version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+      if (/^Python 3\./.test(version.trim())) return cmd;
+    } catch {
+      // Try next candidate
+    }
+  }
+  throw new Error('Python 3 executable is required to run CI script checks');
+}
+
+test('screenshots.yml saves every step log under tmp/ci-logs/ and publishes failure logs to ci-shots', () => {
+  const workflowText = readFileSync(workflowPath, 'utf8');
+  const pushScript = readFileSync(pushScriptPath, 'utf8');
+  const failureScript = readFileSync(failureIndexScriptPath, 'utf8');
+
+  assert.equal(pushScript.includes('\r'), false, 'push-ci-shots.sh must use LF line endings');
+
+  const steps = parseWorkflowSteps(workflowText);
+  assert.ok(steps.length >= 7, 'Expected checkout, simulator, cache, xcodegen, build, export, publish, failure steps');
+
+  const failureStep = steps.at(-1);
+  assert.equal(failureStep.if, 'failure()', 'Final step must run with if: failure()');
+  const failureRun = failureStep.run.replace(/\\\r?\n\s*/g, ' ');
+  assert.match(failureRun, /python3\s+\.github\/scripts\/build-ci-failure-index\.py/);
+  assert.match(failureRun, /bash\s+\.github\/scripts\/push-ci-shots\.sh\s+tmp\/ci-shots\b/);
+
+  const normalRunSteps = steps.slice(0, -1).filter(step => typeof step.run === 'string');
+  assert.ok(normalRunSteps.length >= 5, 'Expected run steps for simulator, xcodegen, build, export, publish');
+
+  for (const step of normalRunSteps) {
+    assert.ok(step.id, `Step "${step.name}" must declare an id for failure attribution`);
+    const normalizedRun = step.run.replace(/\\\r?\n\s*/g, ' ');
+    assert.match(normalizedRun, /set -eo pipefail|set -o pipefail/, `Step "${step.name}" must enable pipefail before tee`);
+    assert.match(normalizedRun, /\btee\s+tmp\/ci-logs\/[^\s]+\.log\b/, `Step "${step.name}" must tee output under tmp/ci-logs/`);
+  }
+
+  const exportStep = steps.find(step => step.id === 'export');
+  assert.ok(exportStep, 'Expected export step');
+  assert.match(exportStep.run.replace(/\\\r?\n\s*/g, ' '), /prepend-ci-status\.py.*成功 \$GITHUB_SHA/);
+
+  const publishStep = steps.find(step => step.id === 'publish');
+  assert.ok(publishStep, 'Expected publish step');
+  assert.match(publishStep.run.replace(/\\\r?\n\s*/g, ' '), /bash\s+\.github\/scripts\/push-ci-shots\.sh\b/);
+
+  // Branch push token/force-push logic must live in one shared script, not duplicated in screenshots.yml.
+  assert.equal(workflowText.includes('x-access-token'), false, 'Token header logic must not be duplicated in screenshots.yml');
+  assert.equal(workflowText.includes('git init --initial-branch=ci-shots'), false, 'Branch push logic must not be duplicated in screenshots.yml');
+  assert.match(pushScript, /git init --initial-branch=ci-shots/);
+  assert.equal(pushScript.includes('::add-mask::'), false, 'push-ci-shots.sh must not emit ::add-mask:: into teed logs');
+  for (const line of pushScript.split('\n')) {
+    if (/^\s*(?:echo|printf)\b/.test(line)) {
+      assert.equal(
+        /\$(?:\{?encodedBasic\}?|\{?GH_TOKEN\}?)/.test(line),
+        false,
+        `push-ci-shots.sh must not print credentials in line: ${line}`,
+      );
+    }
+  }
+  assert.match(pushScript, /push --force "\$GITHUB_SERVER_URL\/\$GITHUB_REPOSITORY\.git" HEAD:refs\/heads\/ci-shots/);
+
+  for (const step of steps.slice(0, -1)) {
+    assert.ok(step.id, `Step "${step.name}" must have an id`);
+    assert.ok(failureScript.includes(`("${step.id}",`), `build-ci-failure-index.py STEP_ORDER must include "${step.id}"`);
+  }
+});
+
+test('failure index builder and success status helper produce the required index.md output', () => {
+  const python = findPython3();
+  const sandbox = mkdtempSync(join(tmpdir(), 'ci-shots-test-'));
+
+  try {
+    const logsDir = join(sandbox, 'ci-logs');
+    const shotsDir = join(sandbox, 'ci-shots');
+    mkdirSync(logsDir, { recursive: true });
+
+    const twoHundredLines = Array.from({ length: 200 }, (_, i) => `sim line ${i + 1}`).join('\n');
+    writeFileSync(join(logsDir, '01-select-simulator.log'), `${twoHundredLines}\n`, 'utf8');
+    writeFileSync(
+      join(logsDir, '02-generate-xcode-project.log'),
+      'xcodegen generate\nSpec validation error: missing target TideCurrentScreenshots\n',
+      'utf8',
+    );
+    writeFileSync(
+      join(logsDir, '03-build-and-capture.log'),
+      [
+        'Compiling TideCurrentApp.swift',
+        "Sources/TideCurrentApp.swift:12:5: error: cannot find 'MissingSymbol' in scope",
+        '** BUILD FAILED **',
+        'Testing failed:',
+        '    Test failure detail',
+      ].join('\n') + '\n',
+      'utf8',
+    );
+
+    const sha = '00b938f1234567890abcdef1234567890abcdef1';
+    execFileSync(
+      python,
+      [failureIndexScriptPath, '--logs-dir', logsDir, '--output-dir', shotsDir],
+      {
+        cwd: repoRoot,
+        env: {
+          ...process.env,
+          GITHUB_SHA: sha,
+          GITHUB_SERVER_URL: 'https://github.com',
+          GITHUB_REPOSITORY: 'YutoNishimura-v2/tide-current',
+          GITHUB_RUN_ID: '123456789',
+          STEPS_JSON: JSON.stringify({
+            checkout: { outcome: 'success' },
+            simulator: { outcome: 'success' },
+            xcodegen: { outcome: 'success' },
+            build: { outcome: 'failure' },
+          }),
+        },
+        encoding: 'utf8',
+      },
+    );
+
+    const failureIndex = readFileSync(join(shotsDir, 'index.md'), 'utf8');
+    const lines = failureIndex.split(/\r?\n/);
+    assert.equal(lines[0], `失敗 ${sha}`);
+    assert.match(failureIndex, /https:\/\/github\.com\/YutoNishimura-v2\/tide-current\/actions\/runs\/123456789/);
+    assert.match(failureIndex, /Build and capture screens/);
+    assert.match(failureIndex, /Spec validation error: missing target TideCurrentScreenshots/);
+    assert.match(failureIndex, /error: cannot find 'MissingSymbol' in scope/);
+    assert.match(failureIndex, /\*\* BUILD FAILED \*\*/);
+    assert.match(failureIndex, /Testing failed:/);
+    assert.equal(failureIndex.includes('sim line 50\n'), false, 'Only the last 150 lines should be embedded in index.md');
+    assert.match(failureIndex, /sim line 51/);
+    assert.match(failureIndex, /sim line 200/);
+
+    assert.equal(readFileSync(join(shotsDir, '01-select-simulator.txt'), 'utf8'), `${twoHundredLines}\n`);
+    assert.match(readFileSync(join(shotsDir, '03-build-and-capture.txt'), 'utf8'), /\*\* BUILD FAILED \*\*/);
+
+    const successIndex = join(sandbox, 'success-index.md');
+    const table = '# 潮見表のデモ画面\n\n| 画面 | ライト | ダーク |\n| --- | --- | --- |\n| ホーム | [画像](light-home.png) | [画像](dark-home.png) |\n';
+    writeFileSync(successIndex, table, 'utf8');
+    execFileSync(
+      python,
+      [prependStatusScriptPath, successIndex, `成功 ${sha}`],
+      { encoding: 'utf8' },
+    );
+    const updatedSuccess = readFileSync(successIndex, 'utf8');
+    assert.equal(updatedSuccess.split(/\r?\n/)[0], `成功 ${sha}`);
+    assert.ok(updatedSuccess.includes('| ホーム | [画像](light-home.png) | [画像](dark-home.png) |'));
+  } finally {
+    rmSync(sandbox, { recursive: true, force: true });
+  }
+});
+
+test('failure index builder strips ::add-mask:: credential lines from index.md and .txt copies', () => {
+  const python = findPython3();
+  const sandbox = mkdtempSync(join(tmpdir(), 'ci-shots-redact-test-'));
+
+  try {
+    const logsDir = join(sandbox, 'ci-logs');
+    const shotsDir = join(sandbox, 'ci-shots');
+    mkdirSync(logsDir, { recursive: true });
+
+    const leakedMask = '::add-mask::eC1hY2Nlc3MtdG9rZW46RkFLRQ==';
+    writeFileSync(
+      join(logsDir, '05-publish.log'),
+      [
+        leakedMask,
+        'remote: error: GH006: Protected branch update failed',
+        'fatal: failed to push some refs',
+      ].join('\n') + '\n',
+      'utf8',
+    );
+
+    execFileSync(
+      python,
+      [failureIndexScriptPath, '--logs-dir', logsDir, '--output-dir', shotsDir],
+      {
+        cwd: repoRoot,
+        env: {
+          ...process.env,
+          GITHUB_SHA: '00b938f1234567890abcdef1234567890abcdef1',
+          GITHUB_SERVER_URL: 'https://github.com',
+          GITHUB_REPOSITORY: 'YutoNishimura-v2/tide-current',
+          GITHUB_RUN_ID: '987654321',
+          STEPS_JSON: JSON.stringify({
+            publish: { outcome: 'failure' },
+          }),
+        },
+        encoding: 'utf8',
+      },
+    );
+
+    const failureIndex = readFileSync(join(shotsDir, 'index.md'), 'utf8');
+    const publishTxt = readFileSync(join(shotsDir, '05-publish.txt'), 'utf8');
+
+    assert.equal(failureIndex.includes(leakedMask), false, 'index.md must not contain ::add-mask:: line');
+    assert.equal(failureIndex.includes('eC1hY2Nlc3MtdG9rZW46RkFLRQ=='), false, 'index.md must not contain masked credential');
+    assert.equal(publishTxt.includes(leakedMask), false, '05-publish.txt must not contain ::add-mask:: line');
+    assert.equal(publishTxt.includes('eC1hY2Nlc3MtdG9rZW46RkFLRQ=='), false, '05-publish.txt must not contain masked credential');
+    assert.match(failureIndex, /remote: error: GH006/);
+    assert.match(publishTxt, /fatal: failed to push some refs/);
+  } finally {
+    rmSync(sandbox, { recursive: true, force: true });
+  }
+});

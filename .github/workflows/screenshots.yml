@@ -21,14 +21,19 @@ jobs:
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        id: checkout
+        uses: actions/checkout@v4
         with:
           persist-credentials: false
 
       - name: Select and boot an iPhone simulator
         id: simulator
         run: |
-          device="$(xcrun simctl list devices available -j | python3 -c '
+          set -eo pipefail
+          mkdir -p tmp/ci-logs
+          {
+            device="$(xcrun simctl list devices available -j | python3 -c '
           import json, sys
           runtimes = json.load(sys.stdin)["devices"]
           for name in ("iPhone 15", "iPhone 16", "iPhone 17"):
@@ -39,52 +44,80 @@ jobs:
                           sys.exit()
           sys.exit("No 6.1–6.3 inch base iPhone simulator is installed")
           ')"
-          echo "device=$device" >> "$GITHUB_OUTPUT"
-          xcrun simctl boot "$device"
+            echo "device=$device" >> "$GITHUB_OUTPUT"
+            xcrun simctl boot "$device"
+          } 2>&1 | tee tmp/ci-logs/01-select-simulator.log
 
-      - uses: actions/cache@v4
+      - name: Cache xcodegen
+        id: cache
+        uses: actions/cache@v4
         with:
           path: ~/Library/Caches/Homebrew/downloads/*xcodegen*
           key: brew-xcodegen-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('project.yml') }}
 
       - name: Generate Xcode project
+        id: xcodegen
         run: |
-          brew install xcodegen
-          xcodegen generate
+          set -eo pipefail
+          mkdir -p tmp/ci-logs
+          {
+            brew install xcodegen
+            xcodegen generate
+          } 2>&1 | tee tmp/ci-logs/02-generate-xcode-project.log
 
       - name: Build and capture screens
+        id: build
         env:
           DEVICE: ${{ steps.simulator.outputs.device }}
         run: |
-          xcrun simctl bootstatus "$DEVICE" -b
-          xcrun simctl status_bar "$DEVICE" override --time '9:00' \
-            --dataNetwork wifi --wifiMode active --wifiBars 3 \
-            --cellularMode active --cellularBars 4 --batteryState unplugged --batteryLevel 100
-          xcodebuild test -project TideCurrent.xcodeproj -scheme TideCurrentScreenshots \
-            -destination "platform=iOS Simulator,id=$DEVICE" \
-            -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/tide-shots-build" \
-            -resultBundlePath "$RUNNER_TEMP/tide-shots.xcresult" \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+          set -eo pipefail
+          mkdir -p tmp/ci-logs
+          {
+            xcrun simctl bootstatus "$DEVICE" -b
+            xcrun simctl status_bar "$DEVICE" override --time '9:00' \
+              --dataNetwork wifi --wifiMode active --wifiBars 3 \
+              --cellularMode active --cellularBars 4 --batteryState unplugged --batteryLevel 100
+            xcodebuild test -project TideCurrent.xcodeproj -scheme TideCurrentScreenshots \
+              -destination "platform=iOS Simulator,id=$DEVICE" \
+              -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/tide-shots-build" \
+              -resultBundlePath "$RUNNER_TEMP/tide-shots.xcresult" \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+          } 2>&1 | tee tmp/ci-logs/03-build-and-capture.log
 
       - name: Export and validate ten PNGs
+        id: export
         run: |
-          xcrun xcresulttool export attachments \
-            --path "$RUNNER_TEMP/tide-shots.xcresult" \
-            --output-path "$RUNNER_TEMP/tide-attachments"
-          python3 scripts/export-ci-shots.py \
-            "$RUNNER_TEMP/tide-attachments" "$RUNNER_TEMP/tide-publish"
+          set -eo pipefail
+          mkdir -p tmp/ci-logs
+          {
+            xcrun xcresulttool export attachments \
+              --path "$RUNNER_TEMP/tide-shots.xcresult" \
+              --output-path "$RUNNER_TEMP/tide-attachments"
+            python3 scripts/export-ci-shots.py \
+              "$RUNNER_TEMP/tide-attachments" "$RUNNER_TEMP/tide-publish"
+            python3 .github/scripts/prepend-ci-status.py \
+              "$RUNNER_TEMP/tide-publish/index.md" "成功 $GITHUB_SHA"
+          } 2>&1 | tee tmp/ci-logs/04-export-and-validate.log
 
       - name: Publish fresh orphan branch
-        working-directory: ${{ runner.temp }}/tide-publish
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git init --initial-branch=ci-shots
-          git add -- *.png index.md
-          git -c user.name='github-actions[bot]' \
-              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-              commit -m "Screenshots for $GITHUB_SHA"
-          encodedBasic="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-          echo "::add-mask::$encodedBasic"
-          git -c "http.$GITHUB_SERVER_URL/.extraheader=AUTHORIZATION: basic $encodedBasic" \
-            push --force "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" HEAD:refs/heads/ci-shots
+          set -eo pipefail
+          mkdir -p tmp/ci-logs
+          bash .github/scripts/push-ci-shots.sh \
+            "$RUNNER_TEMP/tide-publish" "Screenshots for $GITHUB_SHA" \
+            2>&1 | tee tmp/ci-logs/05-publish.log
+
+      - name: Publish failure log to ci-shots
+        id: publish_failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STEPS_JSON: ${{ toJSON(steps) }}
+        run: |
+          set -eo pipefail
+          python3 .github/scripts/build-ci-failure-index.py
+          bash .github/scripts/push-ci-shots.sh \
+            tmp/ci-shots "CI failure log for $GITHUB_SHA"
