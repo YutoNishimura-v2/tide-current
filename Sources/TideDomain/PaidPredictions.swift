@@ -160,8 +160,8 @@ public enum PaidPredictions {
         before limit: Date? = nil
     ) -> CurrentCountdown? {
         let sorted = events.sorted { $0.date < $1.date }
-        guard let next = sorted.first(where: {
-            ($0.turn || $0.slack) && $0.date > now && (limit.map { $0.date < $1 } ?? true)
+        guard let next = sorted.first(where: { event in
+            (event.turn || event.slack) && event.date > now && (limit.map { event.date < $0 } ?? true)
         }) else {
             return nil
         }
