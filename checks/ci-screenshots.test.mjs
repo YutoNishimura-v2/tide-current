@@ -141,13 +141,15 @@ test('screenshots.yml saves every step log under tmp/ci-logs/ and publishes fail
   }
 });
 
-test('screenshot simulator receives an ISO 8601 status bar time at 09:00 UTC', () => {
+test('screenshot simulator receives the supported status bar time and battery state', () => {
   const steps = parseWorkflowSteps(readFileSync(workflowPath, 'utf8'));
   const buildStep = steps.find(step => step.id === 'build');
   assert.ok(buildStep, 'Expected build step');
-  const statusTime = buildStep.run.match(/xcrun simctl status_bar.* --time '([^']+)'/)?.[1];
-  assert.match(statusTime ?? '', /^\d{4}-\d{2}-\d{2}T09:00:00Z$/);
-  assert.ok(Number.isFinite(Date.parse(statusTime)), 'Expected a parseable status bar timestamp');
+  const statusBarOverride = buildStep.run.replace(/\\\r?\n\s*/g, ' ').split('\n')
+    .find(line => /\bxcrun simctl status_bar\b.*\boverride\b/.test(line));
+  assert.ok(statusBarOverride, 'Expected a simulator status bar override');
+  assert.match(statusBarOverride, /--time '9:41'\s/);
+  assert.match(statusBarOverride, /--batteryState discharging\s+--batteryLevel 100\b/);
 });
 
 test('failure index builder and success status helper produce the required index.md output', () => {
