@@ -91,6 +91,31 @@ public struct TideTable: Sendable {
         return dailyHighLow(on: day).first { $0.minute > minute }
     }
 
+    public func nextTideCountdown(followingDay: TideTable?, nowMinute: Int) -> String? {
+        guard (0..<1440).contains(nowMinute) else { return nil }
+        let event: Event
+        let remaining: Int
+        if let today = nextTurn(on: day, after: nowMinute) {
+            event = today
+            remaining = event.minute - nowMinute
+        } else {
+            let dayFormatter = DateFormatter()
+            dayFormatter.locale = Locale(identifier: "en_US_POSIX")
+            dayFormatter.calendar = PaidPredictions.calendar
+            dayFormatter.timeZone = PaidPredictions.calendar.timeZone
+            dayFormatter.dateFormat = "yyyy-MM-dd"
+            guard let followingDay, let date = dayFormatter.date(from: day),
+                  followingDay.day == PaidPredictions.day(date.addingTimeInterval(86_400)),
+                  let tomorrow = followingDay.events.first else { return nil }
+            event = tomorrow
+            remaining = 1440 + event.minute - nowMinute
+        }
+        let hours = remaining / 60
+        let minutes = remaining % 60
+        let duration = hours > 0 ? "\(hours)時間\(minutes)分" : "\(minutes)分"
+        return "次の\(event.kind == .high ? "満潮" : "干潮")まで \(duration)"
+    }
+
     struct Input: Decodable {
         let spotName: String
         let day: String

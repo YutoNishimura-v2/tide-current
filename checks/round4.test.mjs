@@ -5,7 +5,7 @@ import {
   countdownText, currentHeadlineRow, currentHourSlot, nextCurrentCountdown, nextCurrentCountdownFromEvents,
   widgetCountdownTimeline,
 } from './paid-features.mjs';
-import { currentMapHourlyTimes, currentTimeStrip } from './tide-table.mjs';
+import { currentMapHourlyTimes, currentTimeStrip, nextTideCountdown } from './tide-table.mjs';
 
 const swiftSource = (target, file) =>
   readFileSync(new URL(`../Sources/${target}/${file}.swift`, import.meta.url), 'utf8');
@@ -72,18 +72,23 @@ test('countdown pure function handles before first event, between events, exact 
   assert.match(predictionsSwift, /"次の\\\(kind\.label\)まで \\\(duration\)"/);
 });
 
-test('spot screen puts countdown first and shares one time axis with tide curve, now marker, and hourly strip', () => {
+test('spot screen puts the tide countdown first and fits the whole tide curve above the hourly detail', () => {
   const app = swiftSource('TideCurrent', 'TideCurrentApp');
   const spotBranch = app.match(/\} else if let spot \{([\s\S]+?)\n\s+\} else \{/)?.[1];
   assert.ok(spotBranch, 'Spot screen branch must exist');
 
-  const countdownPos = spotBranch.indexOf('countdownCard(for: spot)');
+  const countdownPos = spotBranch.indexOf('countdownCard()');
   const pickerPos = spotBranch.indexOf('FishingSpotPicker(');
   const unifiedPos = spotBranch.indexOf('UnifiedTideCurrentSection(');
   const currentPos = spotBranch.indexOf('CurrentSection(');
-  const summaryPos = spotBranch.indexOf('tideSections?.summary');
   assert.ok(countdownPos >= 0 && countdownPos < pickerPos, 'Countdown must appear before spot picker');
-  assert.ok(countdownPos < unifiedPos && unifiedPos < currentPos && currentPos < summaryPos);
+  assert.ok(countdownPos < unifiedPos && unifiedPos < currentPos);
+  assert.doesNotMatch(spotBranch, /tideSections\?\.summary/);
+  const countdown = app.match(/private func countdownCard\(\)[\s\S]+?\n    \}/)[0];
+  assert.match(countdown, /activeTideTable[\s\S]+?nextTideCountdown\(followingDay: followingTideTable, nowMinute: activeTideMinute\)[\s\S]+?Text\(countdown\)/);
+  assert.doesNotMatch(countdown, /supportedCurrentArea|UnsupportedCurrentNotice/);
+  const table = swiftSource('TideDomain', 'TideTable');
+  assert.match(table, /func nextTideCountdown[\s\S]+?1440 \+ event\.minute - nowMinute/);
 
   // Updates every minute and stops when the screen is gone or inactive.
   assert.match(app, /private var updatesCountdown: Bool \{ !ScreenshotDemo\.enabled && isScreenVisible && scenePhase == \.active \}/);
@@ -91,8 +96,12 @@ test('spot screen puts countdown first and shares one time axis with tide curve,
   assert.match(app, /\.onDisappear \{[\s\S]*?isScreenVisible = false/);
   assert.match(app, /\.task\(id: updatesCountdown\) \{[\s\S]*?Task\.sleep\(for: \.seconds\(delay\)\)/);
 
-  // Shared horizontal time axis with tide curve, peak labels, now marker, and hourly strip.
-  assert.match(app, /struct UnifiedTideCurrentSection: View[\s\S]+?tideCurve\(for: tideTable\)[\s\S]+?hourlyStrip/);
+  const unified = app.match(/private struct UnifiedTideCurrentSection: View \{[\s\S]+?\n\}/)[0];
+  assert.match(unified, /tideCurve\(for: tideTable\)\s+\}\s+DisclosureGroup\("1時間ごとの潮位・潮流"\) \{[\s\S]+?ScrollView\(\.horizontal[\s\S]+?hourlyStrip/);
+  assert.match(unified, /\.frame\(height: 170\)\s+\.frame\(maxWidth: \.infinity\)/);
+  assert.doesNotMatch(unified, /MSILPredictionCredit|Link\(source\.text/);
+  assert.match(app, /Label\("設定"[\s\S]+?DisclosureGroup\("予測データの出典"\)[\s\S]+?jmaTideCredit\(source\)[\s\S]+?MSILPredictionCredit\(\)/);
+  assert.equal((app.match(/DisclosureGroup\("予測データの出典"\)/g) ?? []).length, 1);
   assert.match(app, /\.chartXScale\(domain: -0\.5\.\.\.23\.5\)/);
   assert.match(app, /ForEach\(events, id: \\\.minute\)[\s\S]+?PointMark\([\s\S]+?Text\("\\\(clock\(event\.minute\)\) \\\(Int\(event\.heightCm\.rounded\(\)\)\)cm"\)/);
   assert.match(app, /RuleMark\(x: \.value\("現在", nowHour\)\)[\s\S]+?Text\("現在"\)/);
@@ -101,6 +110,20 @@ test('spot screen puts countdown first and shares one time axis with tide curve,
 
   // No app-made weather forecasts added.
   assert.doesNotMatch(app, /風速|波高|水温|降水/);
+});
+
+test('tide countdown labels high and low tides and rolls over to the next calendar day', () => {
+  const table = {
+    day: '2026-11-30',
+    events: [{ minute: 630, kind: 'high' }, { minute: 720, kind: 'low' }],
+  };
+  const followingDay = { day: '2026-12-01', events: [{ minute: 5, kind: 'high' }] };
+  assert.equal(nextTideCountdown(table, followingDay, 540), '次の満潮まで 1時間30分');
+  assert.equal(nextTideCountdown(table, followingDay, 710), '次の干潮まで 10分');
+  assert.equal(nextTideCountdown(table, followingDay, 1430), '次の満潮まで 15分');
+  assert.equal(nextTideCountdown(table, { ...followingDay, day: '2026-12-02' }, 1430), null);
+  assert.equal(nextTideCountdown(table, null, 720), null);
+  assert.equal(nextTideCountdown(table, followingDay, -1), null);
 });
 
 test('widget timeline uses the same countdown function and text format as the app', () => {

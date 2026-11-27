@@ -36,13 +36,13 @@
           "localizations": [
             {
               "description": "年額プラン",
-              "displayName": "年額プラン",
+              "displayName": "年額プラン 4,000円（仮の値）",
               "locale": "ja"
             }
           ],
           "productID": "io.github.yutonishimura-v2.tidecurrent.pro.yearly",
           "recurringSubscriptionPeriod": "P1Y",
-          "referenceName": "年額プラン",
+          "referenceName": "年額プラン 4,000円（仮の値）",
           "subscriptionGroupID": "100000001",
           "type": "RecurringSubscription",
           "winBackOffers": []
@@ -58,13 +58,13 @@
           "localizations": [
             {
               "description": "月額プラン",
-              "displayName": "月額プラン",
+              "displayName": "月額プラン 350円（仮の値）",
               "locale": "ja"
             }
           ],
           "productID": "io.github.yutonishimura-v2.tidecurrent.pro.monthly",
           "recurringSubscriptionPeriod": "P1M",
-          "referenceName": "月額プラン",
+          "referenceName": "月額プラン 350円（仮の値）",
           "subscriptionGroupID": "100000001",
           "type": "RecurringSubscription",
           "winBackOffers": []

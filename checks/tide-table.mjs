@@ -41,6 +41,24 @@ export function nextTurn(table, day, minute) {
   return dailyHighLow(table, day).find(event => event.minute > minute) ?? null;
 }
 
+export function nextTideCountdown(table, followingDay, nowMinute) {
+  if (!validMinute(nowMinute)) return null;
+  let event = nextTurn(table, table.day, nowMinute);
+  let dayOffset = 0;
+  if (!event && followingDay) {
+    const nextDay = new Date(Date.parse(table.day + 'T00:00:00Z') + 86_400_000);
+    if (nextDay.toISOString().slice(0, 10) !== followingDay.day) return null;
+    event = followingDay.events[0];
+    dayOffset = 1440;
+  }
+  if (!event) return null;
+  const remaining = dayOffset + event.minute - nowMinute;
+  const hours = Math.floor(remaining / 60);
+  const minutes = remaining % 60;
+  const duration = hours > 0 ? hours + '時間' + minutes + '分' : minutes + '分';
+  return '次の' + (event.kind === 'high' ? '満潮' : '干潮') + 'まで ' + duration;
+}
+
 function validLocation(location) {
   return Number.isFinite(location?.latitude) && Math.abs(location.latitude) <= 90 &&
     Number.isFinite(location?.longitude) && Math.abs(location.longitude) <= 180;

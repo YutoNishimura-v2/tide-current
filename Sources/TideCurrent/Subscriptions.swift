@@ -145,12 +145,13 @@ struct Paywall: View {
                     CurrentMapPreview()
                 }
                 Section {
-                    Label("日付を選べる潮見表", systemImage: "calendar")
+                    Text("無料：東京湾20地点で7日先までの潮見表、潮流の表示例、釣果記録")
+                    Label("有料：30日先までの潮汐と、選んだ日の東京湾の毎時潮流", systemImage: "calendar")
                     Label("東京湾20地点限定の潮流マップと転流・潮止まり通知", systemImage: "map")
                     Label("伊勢湾・瀬戸内海・九州・沖縄の追加40地点の潮汐", systemImage: "water.waves")
                     Label("釣果の集計とCSV書き出し", systemImage: "chart.bar")
                 } header: {
-                    Text("有料プランでできること")
+                    Text("無料と有料でできること")
                 }
                 Section("契約期間と料金") {
                     Picker("契約期間", selection: $selection) {
@@ -201,18 +202,22 @@ struct Paywall: View {
     private func price(_ option: SubscriptionOption) -> String {
         guard let product = products.first(where: { $0.id == option.id }) else {
             if ScreenshotDemo.enabled {
-                return option.previewPrice.formatted(.currency(code: "JPY").locale(Locale(identifier: "ja_JP")))
+                return provisionalPrice(option.previewPrice.formatted(.currency(code: "JPY").locale(Locale(identifier: "ja_JP"))))
             }
             return loading ? "取得中" : "取得できません"
         }
         return product.displayPrice
     }
 
+    private func provisionalPrice(_ value: String) -> String {
+        "\(value)（仮の値）"
+    }
+
     private var annualSavings: String? {
         if ScreenshotDemo.enabled {
             let equivalent = (SubscriptionOption.yearly.previewPrice / 12)
                 .formatted(.currency(code: "JPY").locale(Locale(identifier: "ja_JP")))
-            return "年額は月あたり約\(equivalent)（月額プランより割安）"
+            return "年額は月あたり約\(provisionalPrice(equivalent))（月額プランより割安）"
         }
         guard let yearly = products.first(where: { $0.id == SubscriptionOption.yearly.id }),
               let monthly = products.first(where: { $0.id == SubscriptionOption.monthly.id }),

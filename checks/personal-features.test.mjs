@@ -158,7 +158,7 @@ test('catch history identifies each trip by its Japan date and location', () => 
 
 test('hourly fills only attach a disk modification date to an unchanged cached batch', () => {
   const client = source('Sources/TideDomain/MSILCurrentClient.swift');
-  assert.match(client, /var savedAt: Date\? = nil\s+if missing\.isEmpty \{\s+savedAt = try\? file\.resourceValues/);
+  assert.match(client, /var savedAt: Date\? = nil\s+if reusedRecent, !Task\.isCancelled \{\s+savedAt = save\(cached, to: file\)\s+\} else if missing\.isEmpty \{\s+savedAt = try\? file\.resourceValues/);
   assert.match(client, /if changed, !Task\.isCancelled \{ savedAt = save\(cached, to: file\) \}/);
 });
 

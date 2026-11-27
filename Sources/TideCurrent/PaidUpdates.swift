@@ -116,7 +116,7 @@ final class PaidUpdates: ObservableObject {
     }
 
     // Only one writer updates pending requests and the shared widget file.
-    private func reconcile(subscriptions: Subscriptions) async -> Bool {
+    func reconcile(subscriptions: Subscriptions) async -> Bool {
         needsApply = true
         if let applyTask { return await applyTask.value }
         let task = Task {

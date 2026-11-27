@@ -77,9 +77,30 @@ public struct MSILCurrentClient: Sendable {
         let requests = try times.map {
             try MSILCurrent.request(areaCode: area.id, time: $0, relayBaseURL: relayBaseURL)
         }
-        let batch = try await Self.hourlyCache.load(key: cacheKey, times: times, requests: requests, client: self)
+        let batch = try await Self.hourlyCache.load(key: cacheKey, areaCode: area.id, times: times,
+                                                   requests: requests, client: self)
         try Task.checkCancellation()
         return batch
+    }
+
+    /// Only the first three hours of the following day are needed for the home countdown.
+    public func earlyHours(in area: MSILCurrentArea, day: String, reusing recent: Batch) async throws
+        -> [MSILCurrent.Prediction] {
+        let times = try CurrentMapDay.hourlyTimes(for: day).prefix(3)
+        let cached = await cachedHourly(in: area, day: day)
+        let known = Dictionary((cached + recent.predictions).map { ($0.time, $0) },
+                               uniquingKeysWith: { _, recent in recent })
+        var predictions: [MSILCurrent.Prediction] = []
+        for time in times {
+            try Task.checkCancellation()
+            if let prediction = known[time] {
+                predictions.append(prediction)
+            } else {
+                let request = try MSILCurrent.request(areaCode: area.id, time: time, relayBaseURL: relayBaseURL)
+                predictions.append(try await fetch(time: time, request: request))
+            }
+        }
+        return predictions
     }
 
     /// Read the completed hourly slots without requesting data or substituting the fixture.
@@ -146,6 +167,7 @@ public struct MSILCurrentClient: Sendable {
         }
 
         private var inFlight: [String: Flight] = [:]
+        private var recent: (areaCode: String, entries: [String: Data])?
         private var directory: URL {
             URL.cachesDirectory.appendingPathComponent("TokyoBayHourly", isDirectory: true)
         }
@@ -159,8 +181,10 @@ public struct MSILCurrentClient: Sendable {
         func saveRecent(_ slots: [FetchedSlot], areaCode: String) -> Date? {
             guard !Task.isCancelled else { return nil }
             let file = directory.appendingPathComponent("recent-\(areaCode).json")
-            return save(Dictionary(slots.map { ($0.prediction.time, $0.data) }, uniquingKeysWith: { _, last in last }),
-                        to: file)
+            let entries = Dictionary(slots.map { ($0.prediction.time, $0.data) },
+                                     uniquingKeysWith: { _, last in last })
+            recent = (areaCode, entries)
+            return save(entries, to: file)
         }
 
         func prediction(key: String, time: String) -> MSILCurrent.Prediction? {
@@ -186,12 +210,15 @@ public struct MSILCurrentClient: Sendable {
             return (rows, savedAt)
         }
 
-        func load(key: String, times: [String], requests: [URLRequest], client: MSILCurrentClient) async throws -> Batch {
+        func load(key: String, areaCode: String, times: [String], requests: [URLRequest],
+                  client: MSILCurrentClient) async throws -> Batch {
             let waiter = UUID()
             if inFlight[key] != nil {
                 inFlight[key]?.waiters.insert(waiter)
             } else {
-                let task = Task { try await self.fill(key: key, times: times, requests: requests, client: client) }
+                let task = Task {
+                    try await self.fill(key: key, areaCode: areaCode, times: times, requests: requests, client: client)
+                }
                 inFlight[key] = Flight(task: task, waiters: [waiter])
             }
             guard let task = inFlight[key]?.task else { throw CancellationError() }
@@ -209,21 +236,29 @@ public struct MSILCurrentClient: Sendable {
             inFlight.removeValue(forKey: key)?.task.cancel()
         }
 
-        private func fill(key: String, times: [String], requests: [URLRequest],
+        private func fill(key: String, areaCode: String, times: [String], requests: [URLRequest],
                           client: MSILCurrentClient) async throws -> Batch {
             let file = directory.appendingPathComponent(key)
             var cached = entries(at: file)
             var predictions: [MSILCurrent.Prediction] = []
             var missing: [(String, URLRequest)] = []
+            var reusedRecent = false
+            let recentEntries = recent?.areaCode == areaCode ? recent?.entries ?? [:] : [:]
             for (time, request) in zip(times, requests) {
                 if let data = cached[time], let points = try? MSILCurrent.parse(data) {
                     predictions.append(.init(time: time, points: points))
+                } else if let data = recentEntries[time], let points = try? MSILCurrent.parse(data) {
+                    predictions.append(.init(time: time, points: points))
+                    cached[time] = data
+                    reusedRecent = true
                 } else {
                     missing.append((time, request))
                 }
             }
             var savedAt: Date? = nil
-            if missing.isEmpty {
+            if reusedRecent, !Task.isCancelled {
+                savedAt = save(cached, to: file)
+            } else if missing.isEmpty {
                 savedAt = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
             }
             for offset in stride(from: 0, to: missing.count, by: 4) {
