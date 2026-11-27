@@ -5,6 +5,7 @@ import './app-store-metadata.test.mjs';
 import './icon-candidates.test.mjs';
 import './personal-features.test.mjs';
 import './polish-r2.test.mjs';
+import './preview.test.mjs';
 import './publication-allowlist.test.mjs';
 import './relay.test.mjs';
 import './round4.test.mjs';
