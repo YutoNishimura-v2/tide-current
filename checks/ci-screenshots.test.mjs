@@ -141,6 +141,15 @@ test('screenshots.yml saves every step log under tmp/ci-logs/ and publishes fail
   }
 });
 
+test('screenshot simulator receives an ISO 8601 status bar time at 09:00 UTC', () => {
+  const steps = parseWorkflowSteps(readFileSync(workflowPath, 'utf8'));
+  const buildStep = steps.find(step => step.id === 'build');
+  assert.ok(buildStep, 'Expected build step');
+  const statusTime = buildStep.run.match(/xcrun simctl status_bar.* --time '([^']+)'/)?.[1];
+  assert.match(statusTime ?? '', /^\d{4}-\d{2}-\d{2}T09:00:00Z$/);
+  assert.ok(Number.isFinite(Date.parse(statusTime)), 'Expected a parseable status bar timestamp');
+});
+
 test('failure index builder and success status helper produce the required index.md output', () => {
   const python = findPython3();
   const sandbox = mkdtempSync(join(tmpdir(), 'ci-shots-test-'));

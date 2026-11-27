@@ -74,7 +74,7 @@ jobs:
           mkdir -p tmp/ci-logs
           {
             xcrun simctl bootstatus "$DEVICE" -b
-            xcrun simctl status_bar "$DEVICE" override --time '9:00' \
+            xcrun simctl status_bar "$DEVICE" override --time '2026-11-26T09:00:00Z' \
               --dataNetwork wifi --wifiMode active --wifiBars 3 \
               --cellularMode active --cellularBars 4 --batteryState unplugged --batteryLevel 100
             xcodebuild test -project TideCurrent.xcodeproj -scheme TideCurrentScreenshots \
