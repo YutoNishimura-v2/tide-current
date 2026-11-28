@@ -9,6 +9,7 @@ import './preview.test.mjs';
 import './publication-allowlist.test.mjs';
 import './relay.test.mjs';
 import './round4.test.mjs';
+import './swiftdata-model-defaults.test.mjs';
 import './swiftui-view-builders.test.mjs';
 import {
   cachedCurrentEvents, currentAreaAt, notificationPlan, opensPaywall, personalCatchStatistics, widgetTimeline,

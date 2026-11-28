@@ -4,7 +4,7 @@ import TideDomain
 
 @Model
 final class CatchRecord {
-    var date: Date = .now
+    var date: Date = Date.now
     var spotName: String = ""
     var latitude: Double = 0
     var longitude: Double = 0
