@@ -46,21 +46,22 @@ struct DemoBayMap<Arrow: View>: View {
                 .padding(12)
                 .background(.background, in: RoundedRectangle(cornerRadius: 8))
                 .padding(8)
-                if let currentReference, currentReference != fishingSpot?.location {
-                    pin(at: currentReference, title: "潮流の基準点", symbol: "scope", in: size)
+                if let currentReference {
+                    pin(at: currentReference, title: "潮流の基準点", landmark: .reference, in: size)
                 }
                 if let fishingSpot {
-                    pin(at: fishingSpot.location, title: fishingSpot.name, symbol: "mappin.circle.fill", in: size)
+                    pin(at: fishingSpot.location, title: fishingSpot.name, landmark: .fishingSpot, in: size)
                 }
             }
         }
         .background(.background)
     }
 
-    private func pin(at location: MSILCurrent.Location, title: String, symbol: String, in size: CGSize) -> some View {
+    private func pin(at location: MSILCurrent.Location, title: String, landmark: CurrentMapLandmark, in size: CGSize) -> some View {
         let point = position(mapCoordinate(location), in: size)
-        return CurrentMapPin(title: title, symbol: symbol)
-            .position(x: point.x, y: point.y - CurrentMapPin.size / 2)
+        let anchor = landmark.anchor(fishingSpot: fishingSpot, reference: currentReference)
+        return CurrentMapPin(title: title, landmark: landmark)
+            .position(x: point.x, y: point.y + (0.5 - anchor.y) * CurrentMapPin.size)
     }
 
     private func position(_ coordinate: CLLocationCoordinate2D, in size: CGSize) -> CGPoint {
@@ -70,17 +71,39 @@ struct DemoBayMap<Arrow: View>: View {
     }
 }
 
+enum CurrentMapLandmark {
+    case fishingSpot, reference
+
+    var symbol: String {
+        switch self {
+        case .fishingSpot: "mappin.circle.fill"
+        case .reference: "scope"
+        }
+    }
+
+    // Extend the markers away from each other, even when their coordinates coincide.
+    func anchor(fishingSpot: MSILTide.Spot?, reference: MSILCurrent.Location?) -> UnitPoint {
+        let northMarker: Self = if let fishingSpot, let reference, fishingSpot.location.latitude < reference.latitude {
+            .reference
+        } else {
+            .fishingSpot
+        }
+        return self == northMarker ? .bottom : .top
+    }
+}
+
 struct CurrentMapPin: View {
     static let size: CGFloat = 28
     let title: String
-    let symbol: String
+    let landmark: CurrentMapLandmark
 
     var body: some View {
-        Image(systemName: symbol)
+        Image(systemName: landmark.symbol)
             .font(.system(size: 19, weight: .semibold))
             .foregroundStyle(.primary)
             .frame(width: Self.size, height: Self.size)
             .background(.background, in: Circle())
+            .overlay { Circle().strokeBorder(Color.primary.opacity(0.35), lineWidth: 1) }
             .accessibilityLabel(title)
     }
 }

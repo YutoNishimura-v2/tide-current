@@ -411,10 +411,10 @@ test('round 5: the map opens at the Japanese hour and shows tide and pins for th
   assert.match(map, /let minute = day == PaidPredictions\.day\(now\) \? \(parts\.hour \?\? 0\) \* 60 \+ \(parts\.minute \?\? 0\) : 0\s*TideSections\(table: table, referenceMinute: minute/);
   assert.match(map, /let point = currentReference\.flatMap \{ MSILCurrent\.nearestPoint\(to: \$0, in: prediction\.points\) \}\s*\?\? prediction\.points\.first[\s\S]+?liveMap\(points: prediction\.points, currentReference: point\?\.location\)/);
   const live = map.match(/private func liveMap[\s\S]+?\n    \}/)[0];
-  assert.match(live, /currentReference != fishingSpot\?\.location[\s\S]+?Annotation\("潮流の基準点"/);
+  assert.match(live, /if let currentReference \{\s*Annotation\("潮流の基準点", coordinate: mapCoordinate\(currentReference\)/);
   assert.match(live, /if let fishingSpot \{\s*Annotation\(fishingSpot\.name, coordinate: mapCoordinate\(fishingSpot\.location\)/);
   const demo = swiftSource('TideCurrent', 'DemoBayMap');
-  assert.match(demo, /currentReference != fishingSpot\?\.location[\s\S]+?pin\(at: currentReference/);
+  assert.match(demo, /if let currentReference \{\s*pin\(at: currentReference, title: "潮流の基準点"/);
   assert.match(demo, /if let fishingSpot \{\s*pin\(at: fishingSpot\.location, title: fishingSpot\.name/);
 });
 

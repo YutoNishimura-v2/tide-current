@@ -76,25 +76,27 @@ struct CurrentMapScreen: View {
                     if current?.batch?.isSample == true {
                         Text("仮のデータ").font(.footnote).foregroundStyle(.secondary)
                     }
-                    if let batch = current?.batch {
-                        hourControls(marks: marks(for: batch))
-                    }
                     if let issue {
                         PredictionNotice(issue: issue, topic: "潮流マップ", savedAt: current?.batch?.savedAt) { retry += 1 }
                     } else if let savedAt = current?.batch?.savedAt {
                         SavedPredictionAge(savedAt: savedAt)
                     }
-                    if let prediction, !prediction.points.isEmpty {
-                        mapReading(prediction, useOutline: issue != nil)
-                    } else if issue != nil {
-                        if current?.batch != nil {
-                            Text("選択時刻の保存データなし").font(.footnote)
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let batch = current?.batch {
+                            hourControls(marks: marks(for: batch))
                         }
-                        CurrentMapPreview()
-                    } else if current != nil {
-                        Text("この時刻の潮流がありません。別の時刻を選んでください")
-                    } else {
-                        ProgressView("潮流を読み込み中")
+                        if let prediction, !prediction.points.isEmpty {
+                            mapReading(prediction, useOutline: issue != nil)
+                        } else if issue != nil {
+                            if current?.batch != nil {
+                                Text("選択時刻の保存データなし").font(.footnote)
+                            }
+                            CurrentMapPreview()
+                        } else if current != nil {
+                            Text("この時刻の潮流がありません。別の時刻を選んでください")
+                        } else {
+                            ProgressView("潮流を読み込み中")
+                        }
                     }
                 }
             }
@@ -218,12 +220,17 @@ struct CurrentMapScreen: View {
         let point = currentReference.flatMap { MSILCurrent.nearestPoint(to: $0, in: prediction.points) }
             ?? prediction.points.first
         if let point {
-            Label {
-                Text(currentArrowLabel(point))
-            } icon: {
-                currentDirectionIcon(point)
-            }
-            .font(.headline)
+            let reading = "基準点 \(currentArrowLabel(point))"
+            Label(reading, systemImage: CurrentMapLandmark.reference.symbol)
+                .font(.headline)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(reading)
+                .accessibilityIdentifier("map-reference-reading")
+        }
+        if let fishingSpot {
+            Label("釣り場 \(fishingSpot.name)", systemImage: CurrentMapLandmark.fishingSpot.symbol)
+                .font(.subheadline)
+                .accessibilityIdentifier("map-fishing-spot")
         }
         Group {
             if useOutline || ScreenshotDemo.enabled {
@@ -254,14 +261,16 @@ struct CurrentMapScreen: View {
                     mapArrow(point)
                 }
             }
-            if let currentReference, currentReference != fishingSpot?.location {
-                Annotation("潮流の基準点", coordinate: mapCoordinate(currentReference), anchor: .bottom) {
-                    CurrentMapPin(title: "潮流の基準点", symbol: "scope")
+            if let currentReference {
+                Annotation("潮流の基準点", coordinate: mapCoordinate(currentReference),
+                           anchor: CurrentMapLandmark.reference.anchor(fishingSpot: fishingSpot, reference: currentReference)) {
+                    CurrentMapPin(title: "潮流の基準点", landmark: .reference)
                 }
             }
             if let fishingSpot {
-                Annotation(fishingSpot.name, coordinate: mapCoordinate(fishingSpot.location), anchor: .bottom) {
-                    CurrentMapPin(title: fishingSpot.name, symbol: "mappin.circle.fill")
+                Annotation(fishingSpot.name, coordinate: mapCoordinate(fishingSpot.location),
+                           anchor: CurrentMapLandmark.fishingSpot.anchor(fishingSpot: fishingSpot, reference: currentReference)) {
+                    CurrentMapPin(title: fishingSpot.name, landmark: .fishingSpot)
                 }
             }
         }
@@ -269,12 +278,16 @@ struct CurrentMapScreen: View {
     }
 
     private func hourControls(marks: [CurrentMapDay.Mark]) -> some View {
+        let month = Self.calendar.component(.month, from: date)
+        let day = Self.calendar.component(.day, from: date)
+        let time = String(format: "%02d:00", hour)
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
         return VStack(alignment: .leading, spacing: 4) {
+            Text("\(month)月\(day)日 \(time) 日本時間")
+                .font(.headline.monospacedDigit())
+                .accessibilityIdentifier("map-hour")
             layout {
-                Text(String(format: "%02d:00", hour)).font(.title2.monospacedDigit())
-                    .accessibilityIdentifier("map-hour")
                 if let mark = marks.first(where: { $0.hour == hour }) {
                     if mark.isSlack { Text("潮止まり").font(.caption) }
                     if mark.isTurn { Text("転流").font(.caption) }
@@ -284,7 +297,7 @@ struct CurrentMapScreen: View {
                     isPlaying = false
                     hour = min(CurrentMapDay.hours.upperBound, hour + 1)
                 } label: {
-                    Image(systemName: "forward.end")
+                    Text("＋1時間")
                         .frame(minWidth: 44, minHeight: 44)
                 }
                 .buttonStyle(.bordered)
@@ -301,11 +314,6 @@ struct CurrentMapScreen: View {
                 .accessibilityLabel(isPlaying ? "一時停止" : "再生")
             }
             CurrentHourSlider(hour: $hour, marks: marks) { isPlaying = false }
-            HStack {
-                Text("0時")
-                Spacer()
-                Text("23時")
-            }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) { markLegend }
                 VStack(alignment: .leading, spacing: 4) { markLegend }
@@ -315,7 +323,6 @@ struct CurrentMapScreen: View {
     }
 
     @ViewBuilder private var markLegend: some View {
-        Text("選択地点").foregroundStyle(.secondary)
         Label("潮止まり", systemImage: "minus").foregroundStyle(Color.blue)
         Label("転流", systemImage: "diamond.fill").foregroundStyle(Color.orange)
     }
@@ -371,16 +378,40 @@ private struct CurrentHourSlider: View {
     let marks: [CurrentMapDay.Mark]
     let onEdit: () -> Void
 
-    private let inset: CGFloat = 12
+    private let inset: CGFloat = 16
     private let lastHour = CurrentMapDay.hours.upperBound
+    private let ticks = [6, 12, 18]
 
     var body: some View {
+        VStack(spacing: 0) {
+            track
+            tickLabels
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("予測時刻")
+        .accessibilityValue("\(hour)時、日本時間")
+        .accessibilityHint("上下にスワイプすると1時間ずつ変更できます")
+        .accessibilityAdjustableAction { direction in
+            onEdit()
+            switch direction {
+            case .increment: hour = min(lastHour, hour + 1)
+            case .decrement: hour = max(0, hour - 1)
+            @unknown default: break
+            }
+        }
+    }
+
+    private var track: some View {
         GeometryReader { geometry in
             let width = max(1, geometry.size.width - inset * 2)
             let thumb = inset + width * CGFloat(hour) / CGFloat(lastHour)
             ZStack(alignment: .topLeading) {
                 Capsule().fill(.quaternary).frame(width: width, height: 4).offset(x: inset, y: 20)
                 Capsule().fill(Color.accentColor).frame(width: thumb - inset, height: 4).offset(x: inset, y: 20)
+                ForEach(ticks, id: \.self) { tick in
+                    Capsule().fill(.secondary).frame(width: 1, height: 10)
+                        .position(x: tickPosition(tick, width: width), y: 22)
+                }
                 ForEach(marks) { mark in
                     let x = inset + width * CGFloat(mark.position)
                     if mark.isSlack {
@@ -402,18 +433,30 @@ private struct CurrentHourSlider: View {
             })
         }
         .frame(height: 44)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("予測時刻")
-        .accessibilityValue("\(hour)時、日本時間")
-        .accessibilityHint("上下にスワイプすると1時間ずつ変更できます")
-        .accessibilityAdjustableAction { direction in
-            onEdit()
-            switch direction {
-            case .increment: hour = min(lastHour, hour + 1)
-            case .decrement: hour = max(0, hour - 1)
-            @unknown default: break
+    }
+
+    private var tickLabels: some View {
+        HStack {
+            Text("0時")
+            Spacer()
+            Text("23時")
+        }
+        .overlay {
+            GeometryReader { geometry in
+                let width = max(1, geometry.size.width - inset * 2)
+                ForEach(ticks, id: \.self) { tick in
+                    Text("\(tick)時")
+                        .position(x: tickPosition(tick, width: width), y: geometry.size.height / 2)
+                }
             }
         }
+        .font(.caption.monospacedDigit())
+        .foregroundStyle(.secondary)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+    }
+
+    private func tickPosition(_ tick: Int, width: CGFloat) -> CGFloat {
+        inset + width * CGFloat(tick) / CGFloat(lastHour)
     }
 }
 

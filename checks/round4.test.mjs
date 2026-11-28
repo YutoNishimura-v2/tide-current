@@ -244,6 +244,45 @@ test('screenshot capture finds the current disclosure after taking the unscrolle
   assert.doesNotMatch(uiTest, /"-tideSpotID"|"-favoriteFishingSpots"/);
 });
 
+test('map time controls and the selected reference reading sit together beside either map', () => {
+  const map = swiftSource('TideCurrent', 'CurrentMapScreen');
+  assert.match(map, /VStack\(alignment: \.leading, spacing: 8\) \{\s*if let batch = current\?\.batch \{\s*hourControls\(marks: marks\(for: batch\)\)\s*\}\s*if let prediction,[^\n]+\n\s*mapReading\(prediction,/);
+  assert.match(map, /Text\("[^\n]+月[^\n]+日[^\n]+日本時間"\)[\s\S]+?\.accessibilityIdentifier\("map-hour"\)/);
+  assert.match(map, /let reading = "基準点 \\\(currentArrowLabel\(point\)\)"\s*Label\(reading, systemImage: CurrentMapLandmark\.reference\.symbol\)/);
+  assert.match(map, /Label\("釣り場 \\\(fishingSpot\.name\)\", systemImage: CurrentMapLandmark\.fishingSpot\.symbol\)/);
+  const outline = swiftSource('TideCurrent', 'DemoBayMap');
+  for (const source of [map, outline]) {
+    assert.match(source, /if let currentReference \{[\s\S]+?landmark: \.reference/);
+    assert.match(source, /if let fishingSpot \{[\s\S]+?landmark: \.fishingSpot/);
+    assert.doesNotMatch(source, /currentReference != fishingSpot\?\.location/);
+  }
+  assert.match(map, /anchor: CurrentMapLandmark\.reference\.anchor\(fishingSpot: fishingSpot, reference: currentReference\)/);
+  assert.match(map, /anchor: CurrentMapLandmark\.fishingSpot\.anchor\(fishingSpot: fishingSpot, reference: currentReference\)/);
+  assert.match(outline, /landmark\.anchor\(fishingSpot: fishingSpot, reference: currentReference\)/);
+  assert.match(outline, /fishingSpot\.location\.latitude < reference\.latitude[\s\S]+?self == northMarker \? \.bottom : \.top/);
+});
+
+test('map slider has intermediate ticks and keeps hour changes available at accessibility sizes', () => {
+  const map = swiftSource('TideCurrent', 'CurrentMapScreen');
+  assert.match(map, /private let ticks = \[6, 12, 18\]/);
+  assert.match(map, /ForEach\(ticks, id: \\.self\) \{ tick in\s*Text\("\\\(tick\)時"\)/);
+  assert.match(map, /dynamicTypeSize\.isAccessibilitySize\s*\? AnyLayout\(VStackLayout/);
+  assert.match(map, /hour = min\(CurrentMapDay\.hours\.upperBound, hour \+ 1\)[\s\S]+?Text\("＋1時間"\)/);
+  assert.match(map, /\.accessibilityAdjustableAction \{ direction in\s*onEdit\(\)\s*switch direction \{\s*case \.increment: hour = min\(lastHour, hour \+ 1\)\s*case \.decrement: hour = max\(0, hour - 1\)/);
+});
+
+test('shared light and dark capture verifies the selected map time and reference before taking the image', () => {
+  const uiTest = readFileSync(
+    new URL('../Tests/TideCurrentScreenshots/ScreenshotTests.swift', import.meta.url), 'utf8',
+  );
+  const mapFlow = uiTest.slice(uiTest.indexOf('let hour = app.staticTexts["map-hour"]'),
+    uiTest.indexOf('capture("map-plus-3h", appearance: appearance)'));
+  assert.match(mapFlow, /XCTAssertEqual\(hour\.label, "11月26日 09:00 日本時間"\)/);
+  assert.match(mapFlow, /for _ in 0\.\.<3 \{ tap\(next, in: app\) \}/);
+  assert.match(mapFlow, /XCTAssertEqual\(hour\.label, "11月26日 12:00 日本時間"\)/);
+  assert.match(mapFlow, /XCTAssertEqual\(reference\.label, "基準点 南南西へ 0\.06 ノット"\)/);
+});
+
 test('both screenshot appearances open the paywall from the free map and scroll to verify the disabled purchase', () => {
   const uiTest = readFileSync(
     new URL('../Tests/TideCurrentScreenshots/ScreenshotTests.swift', import.meta.url), 'utf8',

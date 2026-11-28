@@ -38,10 +38,14 @@ final class ScreenshotTests: XCTestCase {
         tap(element("current-map", in: app), in: app)
         let hour = app.staticTexts["map-hour"]
         XCTAssertTrue(hour.waitForExistence(timeout: 8))
-        XCTAssertEqual(hour.label, "09:00")
+        XCTAssertEqual(hour.label, "11月26日 09:00 日本時間")
         let next = app.buttons["map-next-hour"]
         for _ in 0..<3 { tap(next, in: app) }
-        XCTAssertEqual(hour.label, "12:00")
+        XCTAssertEqual(hour.label, "11月26日 12:00 日本時間")
+        let reference = element("map-reference-reading", in: app)
+        XCTAssertTrue(reference.exists)
+        XCTAssertEqual(reference.label, "基準点 南南西へ 0.06 ノット")
+        XCTAssertTrue(element("map-fishing-spot", in: app).exists)
         capture("map-plus-3h", appearance: appearance)
         app.navigationBars.buttons.firstMatch.tap()
 
