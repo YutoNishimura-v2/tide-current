@@ -243,3 +243,24 @@ test('screenshot capture finds the current disclosure after taking the unscrolle
   assert.match(uiTest, /for _ in 0\.\.<4 \{\s*if element\.isHittable \{ break \}\s*scroll\(\)\s*\}\s*XCTAssertTrue\(element\.isHittable/);
   assert.doesNotMatch(uiTest, /"-tideSpotID"|"-favoriteFishingSpots"/);
 });
+
+test('both screenshot appearances open the paywall from the free map and scroll to verify the disabled purchase', () => {
+  const uiTest = readFileSync(
+    new URL('../Tests/TideCurrentScreenshots/ScreenshotTests.swift', import.meta.url), 'utf8',
+  );
+  for (const appearance of ['Light', 'Dark']) {
+    assert.match(uiTest, new RegExp(
+      `func test${appearance}Screens\\(\\) \\{\\s*captureScreens\\(appearance: "${appearance.toLowerCase()}"\\)`,
+    ));
+  }
+
+  const paywallFlow = uiTest.split('app.launchArguments.append("-screenshot-paywall")')[1]
+    ?.replace(/^\s*\/\/[^\n]*$/gm, '');
+  assert.ok(paywallFlow, 'Expected a relaunch in the free plan');
+  assert.match(paywallFlow, /app\.launch\(\)\s*tap\(element\("current-map", in: app\), in: app\)\s*tap\(app\.buttons\["map-upgrade"\], in: app\)/);
+  assert.match(paywallFlow, /tap\(app\.buttons\["map-upgrade"\], in: app\)\s*let paywall = app\.navigationBars\["有料プラン"\]\s*XCTAssertTrue\(paywall\.waitForExistence\(/,
+    'Wait for the visible sheet before searching for an offscreen row');
+  assert.match(paywallFlow, /capture\("paywall", appearance: appearance\)\s*let purchase = app\.buttons\["purchase-plan"\]/);
+  assert.match(paywallFlow, /for _ in 0\.\.<4 \{\s*if purchase\.exists \{ break \}\s*app\.swipeUp\([^)]+\)\s*\}/);
+  assert.match(paywallFlow, /\}\s*XCTAssertTrue\(purchase\.exists,[^\n]+\)\s*XCTAssertFalse\(purchase\.isEnabled/);
+});

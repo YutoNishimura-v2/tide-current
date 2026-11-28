@@ -55,10 +55,18 @@ final class ScreenshotTests: XCTestCase {
         app.launch()
         tap(element("current-map", in: app), in: app)
         tap(app.buttons["map-upgrade"], in: app)
-        let purchase = app.buttons["purchase-plan"]
-        XCTAssertTrue(purchase.waitForExistence(timeout: 5))
-        XCTAssertFalse(purchase.isEnabled)
+        let paywall = app.navigationBars["有料プラン"]
+        XCTAssertTrue(paywall.waitForExistence(timeout: 5), "Free map upgrade did not present the paywall")
         capture("paywall", appearance: appearance)
+
+        // The scrollable Form may not expose its purchase row until it comes into view.
+        let purchase = app.buttons["purchase-plan"]
+        for _ in 0..<4 {
+            if purchase.exists { break }
+            app.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(purchase.exists, "Purchase button missing after scrolling the paywall")
+        XCTAssertFalse(purchase.isEnabled, "Screenshot demo must keep purchase disabled")
     }
 
     @MainActor
