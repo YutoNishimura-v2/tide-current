@@ -1,1 +1,2 @@
 checks/publication-allowlist.test.mjs
+checks/swift-format-styles.test.mjs

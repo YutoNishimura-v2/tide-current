@@ -223,7 +223,7 @@ final class PaidUpdates: ObservableObject {
             }
             let content = UNMutableNotificationContent()
             content.title = event.title
-            let time = event.date.formatted(.init(date: .omitted, time: .shortened,
+            let time = event.date.formatted(Date.FormatStyle(date: .omitted, time: .shortened,
                 locale: Locale(identifier: "ja_JP"), timeZone: PaidPredictions.calendar.timeZone))
             content.body = "\(event.spotName) \(time)ごろ（日本時間）"
             content.sound = .default
