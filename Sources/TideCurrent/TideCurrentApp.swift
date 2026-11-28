@@ -890,8 +890,8 @@ private struct CurrentSection: View {
                     }
                     .padding(.vertical, 8)
                     .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("current-detail")
                 }
-                .accessibilityIdentifier("current-detail")
                 if batch.isSample || issue != nil || isOffline {
                     Text(displayTime(current.time)).font(.caption).foregroundStyle(.secondary)
                 }

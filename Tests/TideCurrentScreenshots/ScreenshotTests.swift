@@ -17,23 +17,23 @@ final class ScreenshotTests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = [
-            "-screenshot-demo", "-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP",
-            // A previous session may have selected a spot outside the bundled map.
-            "-tideSpotID", "ise-1", "-favoriteFishingSpots", "wakasu"
+            "-screenshot-demo", "-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"
         ]
         if appearance == "dark" { app.launchArguments.append("-screenshot-dark") }
         app.launch()
         defer { app.terminate() }
 
-        let current = element("current-detail", in: app)
-        XCTAssertTrue(current.waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["釣り場を保存"].exists)
+        let saveSpot = app.buttons["釣り場を保存"]
+        XCTAssertTrue(saveSpot.waitForExistence(timeout: 8), "Screenshot demo home did not load")
         capture("home", appearance: appearance)
 
+        // List may not expose rows below the viewport until they are scrolled into view.
+        let current = element("current-detail", in: app)
         tap(current, in: app)
-        XCTAssertTrue(element("current-reading", in: app).waitForExistence(timeout: 5))
+        reveal(element("current-reading", in: app)) { app.swipeUp(velocity: .slow) }
         capture("current-detail", appearance: appearance)
-        tap(current, in: app)
+        reveal(current) { app.swipeDown(velocity: .slow) }
+        current.tap()
 
         tap(element("current-map", in: app), in: app)
         let hour = app.staticTexts["map-hour"]
@@ -68,12 +68,17 @@ final class ScreenshotTests: XCTestCase {
 
     @MainActor
     private func tap(_ element: XCUIElement, in app: XCUIApplication) {
+        reveal(element) { app.swipeUp(velocity: .slow) }
+        element.tap()
+    }
+
+    @MainActor
+    private func reveal(_ element: XCUIElement, scrolling scroll: () -> Void) {
         for _ in 0..<4 {
             if element.isHittable { break }
-            app.swipeUp(velocity: .slow)
+            scroll()
         }
         XCTAssertTrue(element.isHittable, "Missing control: \(element)")
-        element.tap()
     }
 
     @MainActor

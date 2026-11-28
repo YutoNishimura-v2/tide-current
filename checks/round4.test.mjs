@@ -219,3 +219,27 @@ test('CurrentSection uses the current-hour now batch and avoids duplicate tide n
   assert.match(app, /includeHourlyGraph: false/);
   assert.match(app, /if includeHourlyGraph \{\s*tideGraph\s*\}/);
 });
+
+test('screenshot capture finds the current disclosure after taking the unscrolled home shot', () => {
+  const app = swiftSource('TideCurrent', 'TideCurrentApp');
+  const uiTest = readFileSync(
+    new URL('../Tests/TideCurrentScreenshots/ScreenshotTests.swift', import.meta.url), 'utf8',
+  );
+
+  const label = app.match(/\} label: \{\s*VStack[^\n]*\n\s*Text\(batch\.isSample[^\n]*\n[\s\S]*?\n {16}\}/)?.[0];
+  assert.ok(label, 'Expected the current disclosure label');
+  assert.match(label, /\.accessibilityElement\(children: \.combine\)\s*\.accessibilityIdentifier\("current-detail"\)/);
+
+  const homeCapture = uiTest.indexOf('capture("home", appearance: appearance)');
+  assert.ok(homeCapture >= 0);
+  const beforeHome = uiTest.slice(0, homeCapture);
+  assert.match(beforeHome, /let saveSpot = app\.buttons\["釣り場を保存"\]/);
+  assert.match(beforeHome, /saveSpot\.waitForExistence\(/);
+  assert.doesNotMatch(beforeHome, /"current-detail"|\btap\(|swipeUp/);
+  assert.match(uiTest.slice(homeCapture), /let current = element\("current-detail", in: app\)\s+tap\(current, in: app\)/);
+  assert.match(uiTest, /reveal\(element\("current-reading", in: app\)\) \{ app\.swipeUp/);
+  assert.match(uiTest, /reveal\(current\) \{ app\.swipeDown/);
+  assert.match(uiTest, /reveal\(element\) \{ app\.swipeUp[^\n]+\n\s*element\.tap\(\)/);
+  assert.match(uiTest, /for _ in 0\.\.<4 \{\s*if element\.isHittable \{ break \}\s*scroll\(\)\s*\}\s*XCTAssertTrue\(element\.isHittable/);
+  assert.doesNotMatch(uiTest, /"-tideSpotID"|"-favoriteFishingSpots"/);
+});
