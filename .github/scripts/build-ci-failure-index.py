@@ -10,7 +10,7 @@ from pathlib import Path
 STEP_ORDER = [
     ("checkout", "Checkout repository"),
     ("simulator", "Select and boot an iPhone simulator"),
-    ("cache", "Cache xcodegen"),
+    ("install", "Install XcodeGen"),
     ("xcodegen", "Generate Xcode project"),
     ("build", "Build and capture screens"),
     ("export", "Export and validate ten PNGs"),

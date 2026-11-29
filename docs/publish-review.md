@@ -7,7 +7,6 @@
 | ファイルと行 | 引用（マスク済み） | 判定 |
 | --- | --- | --- |
 | `.github/workflows/screenshots.yml:26` | `persist-credentials: false` | GitHub Actionsの設定値 |
-| `.github/workflows/screenshots.yml:48` | `key: brew…-${{ runner.os }}-…` | CIキャッシュの識別子 |
 | `.github/workflows/screenshots.yml:80` | `GH_TOKEN: ${{ github.token }}` | GitHub Actionsが実行時に渡すトークンへの参照 |
 | `.github/workflows/screenshots.yml:87` | `encodedBasic="$(printf 'x-ac…:%s' "$GH_TOKEN" \| base64 \| tr -d '\n')"` | 実行時のトークンから値を組み立てるシェル変数 |
 | `.github/workflows/screenshots.yml:89` | `http.$GITHUB_SERVER_URL/.extraheader=AUTHORIZATION: basic $encodedBasic` | 認証ヘッダーを設定するシェル変数への参照 |

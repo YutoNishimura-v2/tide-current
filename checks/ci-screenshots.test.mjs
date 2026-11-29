@@ -93,7 +93,7 @@ test('screenshots.yml saves every step log under tmp/ci-logs/ and publishes fail
   assert.equal(pushScript.includes('\r'), false, 'push-ci-shots.sh must use LF line endings');
 
   const steps = parseWorkflowSteps(workflowText);
-  assert.ok(steps.length >= 7, 'Expected checkout, simulator, cache, xcodegen, build, export, publish, failure steps');
+  assert.ok(steps.length >= 7, 'Expected checkout, simulator, install, xcodegen, build, export, publish, failure steps');
 
   const failureStep = steps.at(-1);
   assert.equal(failureStep.if, 'failure()', 'Final step must run with if: failure()');

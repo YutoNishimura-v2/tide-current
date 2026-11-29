@@ -3,3 +3,5 @@
 /TideCurrent.xcodeproj/
 /DerivedData/
 *.xcresult
+# Side-by-side critique images contain another company's store screenshots: local only.
+/docs/critique/compare/

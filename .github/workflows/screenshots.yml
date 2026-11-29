@@ -18,8 +18,6 @@ jobs:
     if: github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
     runs-on: macos-latest
     timeout-minutes: 15
-    env:
-      HOMEBREW_NO_AUTO_UPDATE: "1"
     steps:
       - name: Checkout repository
         id: checkout
@@ -48,22 +46,19 @@ jobs:
             xcrun simctl boot "$device"
           } 2>&1 | tee tmp/ci-logs/01-select-simulator.log
 
-      - name: Cache xcodegen
-        id: cache
-        uses: actions/cache@v4
-        with:
-          path: ~/Library/Caches/Homebrew/downloads/*xcodegen*
-          key: brew-xcodegen-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('project.yml') }}
+      - name: Install XcodeGen
+        id: install
+        run: |
+          set -eo pipefail
+          mkdir -p tmp/ci-logs
+          bash .github/scripts/install-xcodegen.sh 2>&1 | tee tmp/ci-logs/02-install-xcodegen.log
 
       - name: Generate Xcode project
         id: xcodegen
         run: |
           set -eo pipefail
           mkdir -p tmp/ci-logs
-          {
-            brew install xcodegen
-            xcodegen generate
-          } 2>&1 | tee tmp/ci-logs/02-generate-xcode-project.log
+          xcodegen generate 2>&1 | tee tmp/ci-logs/03-generate-xcode-project.log
 
       - name: Build and capture screens
         id: build
@@ -83,7 +78,7 @@ jobs:
               -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/tide-shots-build" \
               -resultBundlePath "$RUNNER_TEMP/tide-shots.xcresult" \
               CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
-          } 2>&1 | tee tmp/ci-logs/03-build-and-capture.log
+          } 2>&1 | tee tmp/ci-logs/04-build-and-capture.log
 
       - name: Export and validate ten PNGs
         id: export
@@ -98,7 +93,7 @@ jobs:
               "$RUNNER_TEMP/tide-attachments" "$RUNNER_TEMP/tide-publish"
             python3 .github/scripts/prepend-ci-status.py \
               "$RUNNER_TEMP/tide-publish/index.md" "成功 $GITHUB_SHA"
-          } 2>&1 | tee tmp/ci-logs/04-export-and-validate.log
+          } 2>&1 | tee tmp/ci-logs/05-export-and-validate.log
 
       - name: Publish fresh orphan branch
         id: publish
@@ -109,7 +104,7 @@ jobs:
           mkdir -p tmp/ci-logs
           bash .github/scripts/push-ci-shots.sh \
             "$RUNNER_TEMP/tide-publish" "Screenshots for $GITHUB_SHA" \
-            2>&1 | tee tmp/ci-logs/05-publish.log
+            2>&1 | tee tmp/ci-logs/06-publish.log
 
       - name: Publish failure log to ci-shots
         id: publish_failure
