@@ -62,6 +62,7 @@ private struct TideScreen: View {
     @State private var loadedSpotID: String?
     @State private var tideRequestID = UUID()
     @State private var showsPaywall = false
+    @State private var showsSpotPicker = false
     @State private var changingAlerts = false
 
     private var now: Date { ScreenshotDemo.enabled ? ScreenshotDemo.now : currentTime }
@@ -215,47 +216,11 @@ private struct TideScreen: View {
                     Section {
                         countdownCard()
                         if let locationReason { Text(locationReason).foregroundStyle(.secondary) }
-                        NavigationLink {
-                            FishingSpotPicker(groups: availableGroups, selectedID: spot.id,
-                                              favoriteIDs: subscriptions.plan == .pro ? favoriteIDs : []) { selectedID in
-                                if ScreenshotDemo.enabled { demoSpotID = selectedID }
-                                else { spotID = selectedID }
-                            }
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("釣り場を選ぶ")
-                                Text(spot.name).foregroundStyle(.secondary)
-                            }
-                            .frame(minHeight: 44)
-                            .accessibilityElement(children: .combine)
+                        homeHeader(for: spot)
+                        if let tideTable = activeTideTable, !tideTable.hourly.isEmpty {
+                            TideDayChart(table: tideTable, isToday: isToday, referenceMinute: activeTideMinute)
                         }
-                        if subscriptions.plan == .pro {
-                            Button {
-                                var updated = favoriteIDs
-                                if updated.remove(spot.id) == nil { updated.insert(spot.id) }
-                                if ScreenshotDemo.enabled { demoFavoriteIDs = updated }
-                                else { favoriteSpotIDs = updated.sorted().joined(separator: ",") }
-                            } label: {
-                                let saved = favoriteIDs.contains(spot.id)
-                                Label(saved ? "釣り場の保存を解除" : "釣り場を保存", systemImage: saved ? "star.fill" : "star")
-                                    .frame(minHeight: 44)
-                            }
-                        }
-                    }
-
-                    Section {
-                        forecastDayPicker
-                        let daylight = DaylightTide(date: forecastDate, location: spot.location)
-                        Text("\(daylight.tideName)（目安）")
-                            .font(.headline)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(.quaternary, in: Capsule())
-                            .accessibilityLabel("潮名 \(daylight.tideName)（目安）")
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 16) { daylightTimes(daylight) }
-                            VStack(alignment: .leading, spacing: 4) { daylightTimes(daylight) }
-                        }
+                        forecastUpgradeButton
                     }
 
                     UnifiedTideCurrentSection(
@@ -264,8 +229,6 @@ private struct TideScreen: View {
                         isToday: isToday,
                         referenceMinute: activeTideMinute,
                         tideTable: activeTideTable,
-                        isSampleTide: ScreenshotDemo.enabled && loadedSpotID != spot.id,
-                        currentBatch: forecastCurrent,
                         currentRows: currentRows(for: spot, batch: forecastCurrent),
                         currentSupported: supportedCurrentArea != nil
                     )
@@ -377,7 +340,15 @@ private struct TideScreen: View {
                 chosenSpot = nil
                 nextDayPredictions = []
             }
+            .navigationDestination(isPresented: $showsSpotPicker) {
+                FishingSpotPicker(groups: availableGroups, selectedID: spot?.id ?? "",
+                                  favoriteIDs: subscriptions.plan == .pro ? favoriteIDs : []) { selectedID in
+                    if ScreenshotDemo.enabled { demoSpotID = selectedID }
+                    else { spotID = selectedID }
+                }
+            }
             .navigationTitle("潮見表")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     NavigationLink("釣果記録") {
@@ -467,20 +438,81 @@ private struct TideScreen: View {
         }
     }
 
-    @ViewBuilder
     private var forecastDayPicker: some View {
         DatePicker("予測日（日本時間）", selection: Binding(
             get: { forecastDate },
             set: { selectedDate = $0 }
         ), in: forecastRange, displayedComponents: .date)
+        .labelsHidden()
         .environment(\.calendar, PaidPredictions.calendar)
         .environment(\.timeZone, PaidPredictions.calendar.timeZone)
         .environment(\.locale, Locale(identifier: "ja_JP"))
         .frame(minHeight: 44)
         .disabled(ScreenshotDemo.enabled)
+    }
+
+    @ViewBuilder
+    private var forecastUpgradeButton: some View {
         if subscriptions.plan == .free {
             Button("8日先以降の潮見表を有料プランで見る") { showsPaywall = true }
+                .font(.footnote)
                 .frame(minHeight: 44)
+        }
+    }
+
+    /// The one place the home says its numbers are demo data, whichever source is a sample.
+    private var showsSampleLabel: Bool {
+        (ScreenshotDemo.enabled && loadedSpotID != spot?.id)
+            || forecastCurrent?.isSample == true || visibleNowCurrent?.isSample == true
+    }
+
+    /// Spot, forecast day, tide name, daylight and the demo-data label in one compact block.
+    @ViewBuilder
+    private func homeHeader(for spot: MSILTide.Spot) -> some View {
+        let daylight = DaylightTide(date: forecastDate, location: spot.location)
+        let tideName = Text("\(daylight.tideName)（目安）")
+            .font(.subheadline.weight(.semibold))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(.quaternary, in: Capsule())
+            .accessibilityLabel("潮名 \(daylight.tideName)（目安）")
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8) {
+                Button { showsSpotPicker = true } label: {
+                    HStack(spacing: 4) {
+                        Text(spot.name).font(.headline).multilineTextAlignment(.leading)
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    }
+                    .frame(minHeight: 44)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("釣り場を選ぶ。選択中は\(spot.name)")
+                Spacer(minLength: 0)
+                if subscriptions.plan == .pro {
+                    Button {
+                        var updated = favoriteIDs
+                        if updated.remove(spot.id) == nil { updated.insert(spot.id) }
+                        if ScreenshotDemo.enabled { demoFavoriteIDs = updated }
+                        else { favoriteSpotIDs = updated.sorted().joined(separator: ",") }
+                    } label: {
+                        let saved = favoriteIDs.contains(spot.id)
+                        Label(saved ? "釣り場の保存を解除" : "釣り場を保存", systemImage: saved ? "star.fill" : "star")
+                            .labelStyle(.iconOnly)
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { forecastDayPicker; tideName }
+                VStack(alignment: .leading, spacing: 4) { forecastDayPicker; tideName }
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { daylightTimes(daylight); sampleDataLabel }
+                VStack(alignment: .leading, spacing: 2) { daylightTimes(daylight); sampleDataLabel }
+            }
+            .font(.footnote)
+            .foregroundStyle(.secondary)
         }
     }
 
@@ -488,6 +520,13 @@ private struct TideScreen: View {
     private func daylightTimes(_ daylight: DaylightTide) -> some View {
         Text("日の出 \(daylight.sunriseMinute.map(daylightClock) ?? "—")")
         Text("日の入 \(daylight.sunsetMinute.map(daylightClock) ?? "—")")
+    }
+
+    @ViewBuilder
+    private var sampleDataLabel: some View {
+        if showsSampleLabel {
+            Text("仮のデータ").accessibilityIdentifier("sample-data-label")
+        }
     }
 
     private func daylightClock(_ minute: Int) -> String {
@@ -505,11 +544,8 @@ private struct TideScreen: View {
                 if !isToday {
                     Text("選択日の0時から（日本時間）").font(.caption).foregroundStyle(.secondary)
                 }
-                if ScreenshotDemo.enabled && loadedSpotID != spot?.id {
-                    Text("仮のデータ").font(.caption).foregroundStyle(.secondary)
-                }
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, 2)
             .accessibilityElement(children: .combine)
         } else if tideStatus?.key != tideKey && !ScreenshotDemo.enabled {
             ProgressView("満潮・干潮を読み込み中")
@@ -649,16 +685,12 @@ private struct UnifiedTideCurrentSection: View {
     let isToday: Bool
     let referenceMinute: Int
     let tideTable: TideTable?
-    let isSampleTide: Bool
-    let currentBatch: MSILCurrentClient.Batch?
     let currentRows: [MSILCurrent.Reading]
     let currentSupported: Bool
 
     @ScaledMetric(relativeTo: .caption2) private var slotWidth: CGFloat = 48
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private var totalWidth: CGFloat { slotWidth * 24 }
     private var currentHour: Int { max(0, min(23, referenceMinute / 60)) }
-    private var nowHour: Double { Double(max(0, min(1439, referenceMinute))) / 60.0 }
 
     private func reading(for hour: Int) -> MSILCurrent.Reading? {
         let target = day.replacingOccurrences(of: "-", with: "") + String(format: "%02d00", hour)
@@ -674,9 +706,6 @@ private struct UnifiedTideCurrentSection: View {
         let hasAnyData = hasTideCurve || !currentRows.isEmpty
         if hasAnyData {
             Section {
-                if let tideTable, !tideTable.hourly.isEmpty {
-                    tideCurve(for: tideTable)
-                }
                 DisclosureGroup("1時間ごとの潮位・潮流") {
                     ScrollViewReader { proxy in
                         ScrollView(.horizontal, showsIndicators: true) {
@@ -698,79 +727,8 @@ private struct UnifiedTideCurrentSection: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
-            } header: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(spot.name) の潮位・潮流")
-                        .font(.headline)
-                    if isSampleTide || currentBatch?.isSample == true {
-                        Text("仮のデータ").font(.caption)
-                    }
-                }
             }
         }
-    }
-
-    private func tideCurve(for table: TideTable) -> some View {
-        let events = table.dailyHighLow(on: table.day)
-        let readings = table.hourly.map { (minute: $0.minute, height: $0.heightCm) }
-            + events.map { (minute: $0.minute, height: $0.heightCm) }
-        let heights = readings.map { $0.height }
-        let minValue = heights.min() ?? 0
-        let maxValue = heights.max() ?? 100
-        let span = max(20, maxValue - minValue)
-        let yMin = minValue - span * 0.28
-        let yMax = maxValue + span * 0.32
-        let highest = readings.max { $0.height < $1.height }
-        let lowest = readings.min { $0.height < $1.height }
-        let extremes = [
-            highest.map { "最高 \(spokenTide($0.minute, $0.height))" },
-            lowest.map { "最低 \(spokenTide($0.minute, $0.height))" }
-        ].compactMap { $0 }
-        let turns = events.map { "\($0.kind == .high ? "満潮" : "干潮") \(spokenTide($0.minute, $0.heightCm))" }
-
-        return Chart {
-            ForEach(table.hourly, id: \.minute) { reading in
-                AreaMark(x: .value("時刻", Double(reading.minute) / 60),
-                         yStart: .value("基準", yMin),
-                         yEnd: .value("潮位", reading.heightCm))
-                    .foregroundStyle(Color.accentColor.opacity(0.12))
-                    .interpolationMethod(.catmullRom)
-                LineMark(x: .value("時刻", Double(reading.minute) / 60),
-                         y: .value("潮位", reading.heightCm))
-                    .foregroundStyle(Color.accentColor)
-                    .interpolationMethod(.catmullRom)
-            }
-            ForEach(events, id: \.minute) { event in
-                PointMark(x: .value("時刻", Double(event.minute) / 60),
-                          y: .value("潮位", event.heightCm))
-                    .foregroundStyle(event.kind == .high ? Color.blue : Color.teal)
-                    .annotation(position: event.kind == .high ? .top : .bottom, spacing: 2) {
-                        if !dynamicTypeSize.isAccessibilitySize {
-                            Text("\(clock(event.minute)) \(Int(event.heightCm.rounded()))cm")
-                                .font(.caption2.monospacedDigit())
-                        }
-                    }
-            }
-            if isToday {
-                RuleMark(x: .value("現在", nowHour))
-                    .foregroundStyle(Color.red)
-                    .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 2]))
-                    .annotation(position: .top, spacing: 2) {
-                        Text("現在")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(Color.red)
-                    }
-            }
-        }
-        .chartXScale(domain: -0.5...23.5)
-        .chartYScale(domain: yMin...yMax)
-        .chartXAxis(.hidden)
-        .chartYAxis(.hidden)
-        .frame(height: 170)
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("1時間ごとの潮位曲線")
-        .accessibilityValue((extremes + turns).joined(separator: "、"))
     }
 
     private var hourlyStrip: some View {
@@ -824,6 +782,112 @@ private struct UnifiedTideCurrentSection: View {
                 .accessibilityLabel("\(hour)時、\(speed)、\(tide)\(turn)\(slack)")
             }
         }
+    }
+}
+
+/// The selected day's tide curve: 0〜24時 axis, high and low times, and the 現在 line for today.
+private struct TideDayChart: View {
+    let table: TideTable
+    let isToday: Bool
+    let referenceMinute: Int
+
+    @ScaledMetric(relativeTo: .caption2) private var chartHeight: CGFloat = 210
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    private var nowHour: Double { Double(max(0, min(1439, referenceMinute))) / 60.0 }
+
+    var body: some View {
+        let events = table.dailyHighLow(on: table.day)
+        VStack(alignment: .leading, spacing: 4) {
+            chart(events: events)
+            if dynamicTypeSize.isAccessibilitySize {
+                // The in-chart labels are hidden at accessibility sizes, so list the turns as text.
+                ForEach(events, id: \.minute) { event in
+                    Text("\(event.kind == .high ? "満潮" : "干潮") \(clock(event.minute)) \(Int(event.heightCm.rounded()))cm")
+                        .font(.subheadline.monospacedDigit())
+                }
+            }
+        }
+    }
+
+    private func chart(events: [TideTable.Event]) -> some View {
+        let readings = table.hourly.map { (minute: $0.minute, height: $0.heightCm) }
+            + events.map { (minute: $0.minute, height: $0.heightCm) }
+        let heights = readings.map { $0.height }
+        let minValue = heights.min() ?? 0
+        let maxValue = heights.max() ?? 100
+        let span = max(20, maxValue - minValue)
+        let yMin = minValue - span * 0.28
+        let yMax = maxValue + span * 0.32
+        let highest = readings.max { $0.height < $1.height }
+        let lowest = readings.min { $0.height < $1.height }
+        let extremes = [
+            highest.map { "最高 \(spokenTide($0.minute, $0.height))" },
+            lowest.map { "最低 \(spokenTide($0.minute, $0.height))" }
+        ].compactMap { $0 }
+        let turns = events.map { "\($0.kind == .high ? "満潮" : "干潮") \(spokenTide($0.minute, $0.heightCm))" }
+        // Keep 現在 clear of a high-tide label: put it at the bottom when a high is within two hours.
+        let nowLabelAtTop = !events.contains { $0.kind == .high && abs(Double($0.minute) / 60 - nowHour) < 2 }
+        let edgeFit = AnnotationOverflowResolution(x: .fit(to: .chart), y: .disabled)
+
+        return Chart {
+            ForEach(table.hourly, id: \.minute) { reading in
+                AreaMark(x: .value("時刻", Double(reading.minute) / 60),
+                         yStart: .value("基準", yMin),
+                         yEnd: .value("潮位", reading.heightCm))
+                    .foregroundStyle(Color.accentColor.opacity(0.12))
+                    .interpolationMethod(.catmullRom)
+                LineMark(x: .value("時刻", Double(reading.minute) / 60),
+                         y: .value("潮位", reading.heightCm))
+                    .foregroundStyle(Color.accentColor)
+                    .interpolationMethod(.catmullRom)
+            }
+            ForEach(events, id: \.minute) { event in
+                PointMark(x: .value("時刻", Double(event.minute) / 60),
+                          y: .value("潮位", event.heightCm))
+                    .foregroundStyle(event.kind == .high ? Color.blue : Color.teal)
+                    .annotation(position: event.kind == .high ? .top : .bottom, spacing: 2,
+                                overflowResolution: edgeFit) {
+                        if !dynamicTypeSize.isAccessibilitySize {
+                            Text("\(clock(event.minute)) \(Int(event.heightCm.rounded()))cm")
+                                .font(.caption2.monospacedDigit())
+                        }
+                    }
+            }
+            if isToday {
+                RuleMark(x: .value("現在", nowHour))
+                    .foregroundStyle(Color.red)
+                    .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 2]))
+                    .annotation(position: .overlay, alignment: nowLabelAtTop ? .top : .bottom, spacing: 2,
+                                overflowResolution: edgeFit) {
+                        Text("現在")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Color.red)
+                            .padding(.horizontal, 3)
+                            .background(.regularMaterial, in: Capsule())
+                    }
+            }
+        }
+        .chartXScale(domain: 0...24)
+        .chartYScale(domain: yMin...yMax)
+        .chartXAxis {
+            AxisMarks(values: [0.0, 6, 12, 18, 24]) { value in
+                AxisGridLine()
+                AxisTick()
+                AxisValueLabel {
+                    if let hour = value.as(Double.self) {
+                        Text("\(Int(hour))時").font(.caption2.monospacedDigit())
+                    }
+                }
+            }
+        }
+        .chartYAxis(.hidden)
+        .padding(.horizontal, 12)
+        .frame(height: min(chartHeight, 320))
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("1時間ごとの潮位曲線")
+        .accessibilityValue((extremes + turns).joined(separator: "、"))
+        .accessibilityIdentifier("tide-chart")
     }
 
     private func clock(_ minute: Int) -> String {
@@ -884,7 +948,7 @@ private struct CurrentSection: View {
                     .pickerStyle(.navigationLink)
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(batch.isSample ? "潮流（仮のデータ）" : "潮流").font(.headline)
+                        Text("潮流").font(.headline)
                         currentReading(current.point)
                             .font(.title.weight(.semibold).monospacedDigit())
                     }

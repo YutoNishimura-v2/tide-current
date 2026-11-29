@@ -25,6 +25,13 @@ final class ScreenshotTests: XCTestCase {
 
         let saveSpot = app.buttons["釣り場を保存"]
         XCTAssertTrue(saveSpot.waitForExistence(timeout: 8), "Screenshot demo home did not load")
+        // The day's curve is what anglers open the app for: it must be whole on the first screen.
+        let chart = element("tide-chart", in: app)
+        XCTAssertTrue(chart.waitForExistence(timeout: 8), "Tide chart missing on the home")
+        let viewport = app.windows.firstMatch.frame
+        XCTAssertFalse(chart.frame.isEmpty, "Tide chart has no frame")
+        XCTAssertTrue(viewport.contains(chart.frame),
+                      "Tide chart \(chart.frame) is not fully inside the first viewport \(viewport)")
         capture("home", appearance: appearance)
 
         // List may not expose rows below the viewport until they are scrolled into view.

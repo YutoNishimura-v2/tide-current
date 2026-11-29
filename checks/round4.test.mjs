@@ -78,11 +78,12 @@ test('spot screen puts the tide countdown first and fits the whole tide curve ab
   assert.ok(spotBranch, 'Spot screen branch must exist');
 
   const countdownPos = spotBranch.indexOf('countdownCard()');
-  const pickerPos = spotBranch.indexOf('FishingSpotPicker(');
+  const headerPos = spotBranch.indexOf('homeHeader(for: spot)');
+  const chartPos = spotBranch.indexOf('TideDayChart(');
   const unifiedPos = spotBranch.indexOf('UnifiedTideCurrentSection(');
   const currentPos = spotBranch.indexOf('CurrentSection(');
-  assert.ok(countdownPos >= 0 && countdownPos < pickerPos, 'Countdown must appear before spot picker');
-  assert.ok(countdownPos < unifiedPos && unifiedPos < currentPos);
+  assert.ok(countdownPos >= 0 && countdownPos < headerPos, 'Countdown must appear before the spot header');
+  assert.ok(headerPos < chartPos && chartPos < unifiedPos && unifiedPos < currentPos);
   assert.doesNotMatch(spotBranch, /tideSections\?\.summary/);
   const countdown = app.match(/private func countdownCard\(\)[\s\S]+?\n    \}/)[0];
   assert.match(countdown, /activeTideTable[\s\S]+?nextTideCountdown\(followingDay: followingTideTable, nowMinute: activeTideMinute\)[\s\S]+?Text\(countdown\)/);
@@ -97,14 +98,17 @@ test('spot screen puts the tide countdown first and fits the whole tide curve ab
   assert.match(app, /\.task\(id: updatesCountdown\) \{[\s\S]*?Task\.sleep\(for: \.seconds\(delay\)\)/);
 
   const unified = app.match(/private struct UnifiedTideCurrentSection: View \{[\s\S]+?\n\}/)[0];
-  assert.match(unified, /tideCurve\(for: tideTable\)\s+\}\s+DisclosureGroup\("1時間ごとの潮位・潮流"\) \{[\s\S]+?ScrollView\(\.horizontal[\s\S]+?hourlyStrip/);
-  assert.match(unified, /\.frame\(height: 170\)\s+\.frame\(maxWidth: \.infinity\)/);
+  assert.match(unified, /Section \{\s*DisclosureGroup\("1時間ごとの潮位・潮流"\) \{[\s\S]+?ScrollView\(\.horizontal[\s\S]+?hourlyStrip/);
+  assert.doesNotMatch(unified, /Chart|tideCurve/);
+  const chart = app.match(/private struct TideDayChart: View \{[\s\S]+?\n\}/)[0];
+  assert.match(chart, /\.frame\(height: min\(chartHeight, 320\)\)\s+\.frame\(maxWidth: \.infinity\)/);
   assert.doesNotMatch(unified, /MSILPredictionCredit|Link\(source\.text/);
   assert.match(app, /Label\("設定"[\s\S]+?DisclosureGroup\("予測データの出典"\)[\s\S]+?jmaTideCredit\(source\)[\s\S]+?MSILPredictionCredit\(\)/);
   assert.equal((app.match(/DisclosureGroup\("予測データの出典"\)/g) ?? []).length, 1);
-  assert.match(app, /\.chartXScale\(domain: -0\.5\.\.\.23\.5\)/);
-  assert.match(app, /ForEach\(events, id: \\\.minute\)[\s\S]+?PointMark\([\s\S]+?Text\("\\\(clock\(event\.minute\)\) \\\(Int\(event\.heightCm\.rounded\(\)\)\)cm"\)/);
-  assert.match(app, /RuleMark\(x: \.value\("現在", nowHour\)\)[\s\S]+?Text\("現在"\)/);
+  assert.match(chart, /\.chartXScale\(domain: 0\.\.\.24\)/);
+  assert.match(chart, /AxisMarks\(values: \[0\.0, 6, 12, 18, 24\]\)[\s\S]+?Text\("\\\(Int\(hour\)\)時"\)/);
+  assert.match(chart, /ForEach\(events, id: \\\.minute\)[\s\S]+?PointMark\([\s\S]+?Text\("\\\(clock\(event\.minute\)\) \\\(Int\(event\.heightCm\.rounded\(\)\)\)cm"\)/);
+  assert.match(chart, /RuleMark\(x: \.value\("現在", nowHour\)\)[\s\S]+?Text\("現在"\)/);
   assert.match(app, /ForEach\(0\.\.<24, id: \\\.self\) \{ hour in[\s\S]+?currentDirectionIcon\(row\.point\)[\s\S]+?String\(format: "%\.1fkt", row\.point\.speedKt\)[\s\S]+?Text\("\\\(Int\(height\.rounded\(\)\)\)cm"\)/);
   assert.match(app, /Link\(source\.text, destination: source\.url\)/);
 
@@ -226,7 +230,7 @@ test('screenshot capture finds the current disclosure after taking the unscrolle
     new URL('../Tests/TideCurrentScreenshots/ScreenshotTests.swift', import.meta.url), 'utf8',
   );
 
-  const label = app.match(/\} label: \{\s*VStack[^\n]*\n\s*Text\(batch\.isSample[^\n]*\n[\s\S]*?\n {16}\}/)?.[0];
+  const label = app.match(/\} label: \{\s*VStack[^\n]*\n\s*Text\("潮流"\)[^\n]*\n[\s\S]*?\n {16}\}/)?.[0];
   assert.ok(label, 'Expected the current disclosure label');
   assert.match(label, /\.accessibilityElement\(children: \.combine\)\s*\.accessibilityIdentifier\("current-detail"\)/);
 
@@ -302,4 +306,43 @@ test('both screenshot appearances open the paywall from the free map and scroll 
   assert.match(paywallFlow, /capture\("paywall", appearance: appearance\)\s*let purchase = app\.buttons\["purchase-plan"\]/);
   assert.match(paywallFlow, /for _ in 0\.\.<4 \{\s*if purchase\.exists \{ break \}\s*app\.swipeUp\([^)]+\)\s*\}/);
   assert.match(paywallFlow, /\}\s*XCTAssertTrue\(purchase\.exists,[^\n]+\)\s*XCTAssertFalse\(purchase\.isEnabled/);
+});
+
+test('the home says its data is a demo in exactly one place', () => {
+  const app = swiftSource('TideCurrent', 'TideCurrentApp');
+  // The map screen renders TideSections with its own label; the home views are everything before it.
+  const home = app.slice(0, app.indexOf('struct TideSections: View'));
+  assert.equal(home.match(/仮のデータ/g)?.length, 1);
+  assert.match(home, /var sampleDataLabel: some View \{\s*if showsSampleLabel \{\s*Text\("仮のデータ"\)/);
+  assert.match(home, /var showsSampleLabel: Bool \{[\s\S]+?forecastCurrent\?\.isSample == true[\s\S]+?visibleNowCurrent\?\.isSample == true/);
+  // The label sits in the header, not in the countdown, the curve or the current section.
+  assert.equal(app.match(/sampleDataLabel/g)?.length, 3);
+});
+
+test('home puts the day curve with times and the 現在 line in the first screen under one compact header', () => {
+  const app = swiftSource('TideCurrent', 'TideCurrentApp');
+  const uiTest = readFileSync(
+    new URL('../Tests/TideCurrentScreenshots/ScreenshotTests.swift', import.meta.url), 'utf8',
+  );
+  // One header block holds spot, forecast day, tide name and sunrise/sunset; no separate cards for them.
+  const body = app.match(/\} else if let spot \{([\s\S]+?)\n\s+\} else \{/)[1];
+  assert.equal(body.match(/\n {20}Section \{/g)?.length, 1, 'countdown, header and chart share one section');
+  assert.doesNotMatch(body, /forecastDayPicker|daylightTimes|NavigationLink/);
+  const header = app.match(/private func homeHeader[\s\S]+?\n    \}/)[0];
+  for (const part of [/Text\(spot\.name\)/, /forecastDayPicker/, /daylight\.tideName/, /daylightTimes\(daylight\)/]) {
+    assert.match(header, part);
+  }
+  assert.match(app, /\.navigationBarTitleDisplayMode\(\.inline\)/);
+  assert.match(app, /\.navigationDestination\(isPresented: \$showsSpotPicker\) \{\s*FishingSpotPicker\(/);
+  // The curve keeps its axis, high/low times and now line, and shows turns as text at accessibility sizes.
+  const chart = app.match(/private struct TideDayChart: View \{[\s\S]+?\n\}/)[0];
+  assert.match(chart, /abs\(Double\(\$0\.minute\) \/ 60 - nowHour\) < 2/);
+  assert.match(chart, /if dynamicTypeSize\.isAccessibilitySize \{[\s\S]+?ForEach\(events, id: \\\.minute\)[\s\S]+?Text\("\\\(event\.kind == \.high \? "満潮" : "干潮"\)/);
+  assert.match(chart, /\.accessibilityIdentifier\("tide-chart"\)/);
+  // The screenshot test fails when the curve is not whole inside the first viewport, in light and dark.
+  const beforeHome = uiTest.slice(0, uiTest.indexOf('capture("home", appearance: appearance)'));
+  assert.match(beforeHome, /let chart = element\("tide-chart", in: app\)\s*XCTAssertTrue\(chart\.waitForExistence\(/);
+  assert.match(beforeHome, /let viewport = app\.windows\.firstMatch\.frame[\s\S]+?XCTAssertTrue\(viewport\.contains\(chart\.frame\)/);
+  assert.match(uiTest, /func testLightScreens\(\) \{\s*captureScreens\(appearance: "light"\)/);
+  assert.match(uiTest, /func testDarkScreens\(\) \{\s*captureScreens\(appearance: "dark"\)/);
 });

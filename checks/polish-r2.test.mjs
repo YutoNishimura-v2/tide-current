@@ -29,7 +29,8 @@ test('the date picker allows seven days of free tides and offers the paid range 
   assert.match(app, /let days = subscriptions\.plan == \.pro \? 30 : 7\s+return today\.\.\.today\.addingTimeInterval\(Double\(days\) \* 86_400\)/);
   assert.match(app, /forecastDate: Date \{\s*min\(max\(today, selectedDate \?\? today\), forecastRange\.upperBound\)/);
   assert.match(app, /func loadSelectedCurrent[\s\S]+?guard subscriptions\.plan == \.pro, day != self\.day/);
-  assert.match(app, /var forecastDayPicker: some View \{\s*DatePicker[\s\S]+?in: forecastRange[\s\S]+?if subscriptions\.plan == \.free \{\s*Button\("8日先以降の潮見表を有料プランで見る"\) \{ showsPaywall = true \}/);
+  assert.match(app, /var forecastDayPicker: some View \{\s*DatePicker[\s\S]+?in: forecastRange/);
+  assert.match(app, /var forecastUpgradeButton: some View \{\s*if subscriptions\.plan == \.free \{\s*Button\("8日先以降の潮見表を有料プランで見る"\) \{ showsPaywall = true \}/);
   assert.match(paywall, /Label\("有料：30日先までの潮汐と、選んだ日の東京湾の毎時潮流"/);
   const metadata = JSON.parse(readFileSync(new URL('../docs/app-store/metadata.ja.json', import.meta.url), 'utf8'));
   assert.match(metadata.description, /潮汐は無料で7日先まで確認できます[\s\S]+?有料プランでは、30日先までの潮汐/);
@@ -86,8 +87,9 @@ test('the home forecasts need fewer than 30 distinct current and tide slots even
   }
 });
 
-test('location denied keeps the reason above the spot list picker', () => {
-  assert.match(app, /if let locationReason \{[^\n]+\n\s+NavigationLink \{\s+FishingSpotPicker/);
+test('location denied keeps the reason above the spot header that opens the spot list picker', () => {
+  assert.match(app, /if let locationReason \{[^\n]+\n\s+homeHeader\(for: spot\)/);
+  assert.match(app, /Button \{ showsSpotPicker = true \} label: \{[\s\S]+?Text\(spot\.name\)/);
   assert.match(app, /case \.denied: locationReason = "[^"]+釣り場を選んでください"/);
 });
 
@@ -318,8 +320,8 @@ test('round 5: choosing a date drives both forecast sources and the chart while 
   assert.match(app, /DatePicker\("予測日（日本時間）", selection: Binding\(\s*get: \{ forecastDate \},\s*set: \{ selectedDate = \$0 \}/);
   assert.match(app, /var tideKey: String \{ "[^\n]+\\\(selectedDay\)" \}/);
   assert.match(app, /\.task\(id: scenePhase == \.active \? "\\\(tideKey\)-\\\(tideRetry\)" : nil\)[\s\S]+loadTides\(for: spot, day: selectedDay\)[\s\S]+loadSelectedCurrent\(for: spot, day: selectedDay\)/);
-  assert.match(app, /UnifiedTideCurrentSection\(\s*spot: spot,\s*day: selectedDay,\s*isToday: isToday,[\s\S]+?currentBatch: forecastCurrent/);
-  assert.match(app, /DaylightTide\(date: forecastDate, location: spot\.location\)\s*Text\("\\\(daylight\.tideName\)（目安）"\)/);
+  assert.match(app, /UnifiedTideCurrentSection\(\s*spot: spot,\s*day: selectedDay,\s*isToday: isToday,[\s\S]+?currentRows: currentRows\(for: spot, batch: forecastCurrent\)/);
+  assert.match(app, /DaylightTide\(date: forecastDate, location: spot\.location\)\s*let tideName = Text\("\\\(daylight\.tideName\)（目安）"\)/);
   assert.match(app, /Text\("日の出 \\\(daylight\.sunriseMinute/);
   assert.match(app, /Text\("日の入 \\\(daylight\.sunsetMinute/);
   const countdown = app.match(/private func nextCountdown[\s\S]+?\n    \}/)[0];
@@ -421,6 +423,7 @@ test('round 5: the map opens at the Japanese hour and shows tide and pins for th
 test('round 5: the shared chart and hourly strip expose tide values and current direction to VoiceOver', () => {
   const section = app.match(/private struct UnifiedTideCurrentSection: View \{[\s\S]+?\n\}/)[0];
   assert.match(section, /@ScaledMetric\(relativeTo: \.caption2\) private var slotWidth/);
-  assert.match(section, /func tideCurve[\s\S]+?"最高 [\s\S]+?"最低 [\s\S]+?"満潮" : "干潮"[\s\S]+?\.accessibilityValue\(\(extremes \+ turns\)/);
+  const chart = app.match(/private struct TideDayChart: View \{[\s\S]+?\n\}/)[0];
+  assert.match(chart, /func chart[\s\S]+?"最高[\s\S]+?"最低 [\s\S]+?"満潮" : "干潮"[\s\S]+?\.accessibilityValue\(\(extremes \+ turns\)/);
   assert.match(section, /var hourlyStrip[\s\S]+?currentArrowLabel\(\$0\.point\)[\s\S]+?\.minimumScaleFactor\(0\.7\)[\s\S]+?\.accessibilityLabel\("\\\(hour\)時、\\\(speed\)、\\\(tide\)\\\(turn\)\\\(slack\)"/);
 });
