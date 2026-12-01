@@ -59,6 +59,9 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(reference.exists)
         XCTAssertEqual(reference.label, "基準点 南南西へ 0.06 ノット")
         XCTAssertTrue(element("map-fishing-spot", in: app).exists)
+        XCTAssertTrue(element("current-map-view", in: app).waitForExistence(timeout: 8), "MapKit base map missing")
+        XCTAssertTrue(element("map-spot-pin", in: app).waitForExistence(timeout: 8), "Spot pin missing on map")
+        XCTAssertTrue(element("map-current-arrow", in: app).waitForExistence(timeout: 8), "Current arrow missing on map")
         capture("map-plus-3h", appearance: appearance)
         app.navigationBars.buttons.firstMatch.tap()
 

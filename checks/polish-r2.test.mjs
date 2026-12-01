@@ -96,8 +96,9 @@ test('location denied keeps the reason above the spot header that opens the spot
 test('an offline current map keeps the selected arrows on the local outline and never goes blank', () => {
   assert.match(map, /let issue = isOffline \? PredictionIssue\.offline : current\?\.issue/);
   assert.match(map, /PredictionNotice\(issue: issue, topic: "潮流マップ", savedAt: current\?\.batch\?\.savedAt\) \{ retry \+= 1 \}/);
-  assert.match(map, /if let prediction, !prediction\.points\.isEmpty \{\s*mapReading\(prediction, useOutline: issue != nil\)[\s\S]+?else if issue != nil \{[\s\S]+?CurrentMapPreview\(\)/);
-  assert.match(map, /if useOutline \|\| ScreenshotDemo\.enabled \{\s*CurrentMapOutline\(points: prediction\.points, fishingSpot: fishingSpot, currentReference: point\?\.location\)/);
+  assert.match(map, /if let prediction, !prediction\.points\.isEmpty \{\s*mapReading\(prediction\)[\s\S]+?else if issue != nil \{[\s\S]+?CurrentMapPreview\(\)/);
+  assert.match(map, /liveMap\(points: prediction\.points, currentReference: point\?\.location\)/);
+  assert.doesNotMatch(map, /CurrentMapOutline|DemoBayMap/);
   assert.match(map, /try await Self\.client\.hourly[\s\S]+?catch \{[\s\S]+?Self\.client\.cachedMap\(in: area, day: day\)[\s\S]+?savedAt: cached\.savedAt/);
   assert.match(map, /private var loadKey: String \{ "[^\n]*\\\(retry\)" \}/);
   assert.match(map, /\.task\(id: plan == \.pro \? loadKey : nil\) \{\s*isPlaying = false\s*if plan == \.pro, let area \{ await load\(day: day, area: area\) \}/);
@@ -228,13 +229,13 @@ test('failed disk writes leave fetched current predictions usable without a save
 
 test('the bundled current-map preview is rendered before both the upgrade button and the price section', () => {
   assert.match(map, /else if plan == \.free \{\s*CurrentMapPreview\(\)\s*Button\("有料プランで見る"\)/);
-  assert.match(map, /struct CurrentMapPreview[\s\S]+?tokyoBaySample\(\)[\s\S]+?Text\("表示例・東京湾 [^"]+"\)[\s\S]+?CurrentMapOutline\(points: prediction\.points\)/);
+  assert.match(map, /struct CurrentMapPreview[\s\S]+?tokyoBaySample\(\)[\s\S]+?Text\("表示例・東京湾 [^"]+"\)[\s\S]+?TokyoBayCurrentMap\(points: prediction\.points\)/);
   assert.match(paywall, /struct Paywall[\s\S]+?Form \{\s*Section \{[^}]*\}[\s\S]+?Section\("契約期間と料金"\)[\s\S]+?CurrentMapPreview\(\)/);
 });
 
-test('live and offline map arrows expose an individual Japanese direction and speed, including slack', () => {
+test('live and preview map arrows expose an individual Japanese direction and speed, including slack', () => {
   assert.match(map, /Annotation\([\s\S]+?mapArrow\(point\)/);
-  assert.match(map, /DemoBayMap\(points: points, region: CurrentMapScreen\.region,\s*fishingSpot: fishingSpot, currentReference: currentReference\) \{ point in\s*mapArrow\(point\)/);
+  assert.match(map, /TokyoBayCurrentMap\([\s\S]+?points: points,/);
   assert.match(map, /private func mapArrow[\s\S]+?\.accessibilityElement\(children: \.ignore\)\s*\.accessibilityLabel\(currentArrowLabel\(point\)\)/);
   assert.doesNotMatch(map, /func currentArrow\(/);
   assert.match(app, /func currentArrowLabel[\s\S]+?"北"[\s\S]+?"西北西"[\s\S]+?if point\.speedKt == 0 \{ return "流れなし、0 ノット" \}[\s\S]+?return "\\\(directions\[index\]\)へ \\\(speed\) ノット"/);
@@ -412,9 +413,11 @@ test('round 5: the map opens at the Japanese hour and shows tide and pins for th
   assert.doesNotMatch(map, /referenceMinute:\s*-1/);
   assert.match(map, /let minute = day == PaidPredictions\.day\(now\) \? \(parts\.hour \?\? 0\) \* 60 \+ \(parts\.minute \?\? 0\) : 0\s*TideSections\(table: table, referenceMinute: minute/);
   assert.match(map, /let point = currentReference\.flatMap \{ MSILCurrent\.nearestPoint\(to: \$0, in: prediction\.points\) \}\s*\?\? prediction\.points\.first[\s\S]+?liveMap\(points: prediction\.points, currentReference: point\?\.location\)/);
-  const live = map.match(/private func liveMap[\s\S]+?\n    \}/)[0];
-  assert.match(live, /if let currentReference \{\s*Annotation\("潮流の基準点", coordinate: mapCoordinate\(currentReference\)/);
-  assert.match(live, /if let fishingSpot \{\s*Annotation\(fishingSpot\.name, coordinate: mapCoordinate\(fishingSpot\.location\)/);
+  const bayMap = map.match(/private struct TokyoBayCurrentMap: View \{[\s\S]+?\n\}/)[0];
+  assert.match(bayMap, /if let currentReference \{\s*Annotation\("潮流の基準点", coordinate: mapCoordinate\(currentReference\)/);
+  assert.match(bayMap, /if let fishingSpot \{\s*Annotation\(fishingSpot\.name, coordinate: mapCoordinate\(fishingSpot\.location\)/);
+  assert.match(bayMap, /\.mapStyle\(\.standard\(emphasis: \.muted, pointsOfInterest: \.excludingAll\)\)/);
+  assert.doesNotMatch(bayMap, /MKDirections|MKLocalSearch|UserAnnotation|MapUserLocationButton|showsUserLocation/);
   const demo = swiftSource('TideCurrent', 'DemoBayMap');
   assert.match(demo, /if let currentReference \{\s*pin\(at: currentReference, title: "潮流の基準点"/);
   assert.match(demo, /if let fishingSpot \{\s*pin\(at: fishingSpot\.location, title: fishingSpot\.name/);

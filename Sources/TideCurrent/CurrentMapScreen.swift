@@ -37,8 +37,10 @@ struct CurrentMapScreen: View {
     private static let client = MSILCurrentClient()
 
     static let region = MKCoordinateRegion(
-        center: .init(latitude: 35.425, longitude: 139.85),
-        span: .init(latitudeDelta: 0.58, longitudeDelta: 0.54)
+        center: .init(latitude: CurrentMapDay.tokyoBayCenter.latitude,
+                      longitude: CurrentMapDay.tokyoBayCenter.longitude),
+        span: .init(latitudeDelta: CurrentMapDay.tokyoBayLatitudeDelta,
+                    longitudeDelta: CurrentMapDay.tokyoBayLongitudeDelta)
     )
     private static let calendar = PaidPredictions.calendar
 
@@ -86,7 +88,7 @@ struct CurrentMapScreen: View {
                             hourControls(marks: marks(for: batch))
                         }
                         if let prediction, !prediction.points.isEmpty {
-                            mapReading(prediction, useOutline: issue != nil)
+                            mapReading(prediction)
                         } else if issue != nil {
                             if current?.batch != nil {
                                 Text("選択時刻の保存データなし").font(.footnote)
@@ -216,7 +218,7 @@ struct CurrentMapScreen: View {
     }
 
     @ViewBuilder
-    private func mapReading(_ prediction: MSILCurrent.Prediction, useOutline: Bool) -> some View {
+    private func mapReading(_ prediction: MSILCurrent.Prediction) -> some View {
         let point = currentReference.flatMap { MSILCurrent.nearestPoint(to: $0, in: prediction.points) }
             ?? prediction.points.first
         if let point {
@@ -232,15 +234,9 @@ struct CurrentMapScreen: View {
                 .font(.subheadline)
                 .accessibilityIdentifier("map-fishing-spot")
         }
-        Group {
-            if useOutline || ScreenshotDemo.enabled {
-                CurrentMapOutline(points: prediction.points, fishingSpot: fishingSpot, currentReference: point?.location)
-            } else {
-                liveMap(points: prediction.points, currentReference: point?.location)
-            }
-        }
-        .frame(height: 320)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        liveMap(points: prediction.points, currentReference: point?.location)
+            .frame(height: 320)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
         speedLegend
         MSILPredictionCredit()
     }
@@ -253,28 +249,11 @@ struct CurrentMapScreen: View {
     }
 
     private func liveMap(points: [MSILCurrent.Point], currentReference: MSILCurrent.Location?) -> some View {
-        Map(initialPosition: .region(Self.region), interactionModes: [.pan, .zoom]) {
-            ForEach(points.indices, id: \.self) { index in
-                let point = points[index]
-                Annotation("", coordinate: .init(latitude: point.location.latitude, longitude: point.location.longitude),
-                           anchor: .center) {
-                    mapArrow(point)
-                }
-            }
-            if let currentReference {
-                Annotation("潮流の基準点", coordinate: mapCoordinate(currentReference),
-                           anchor: CurrentMapLandmark.reference.anchor(fishingSpot: fishingSpot, reference: currentReference)) {
-                    CurrentMapPin(title: "潮流の基準点", landmark: .reference)
-                }
-            }
-            if let fishingSpot {
-                Annotation(fishingSpot.name, coordinate: mapCoordinate(fishingSpot.location),
-                           anchor: CurrentMapLandmark.fishingSpot.anchor(fishingSpot: fishingSpot, reference: currentReference)) {
-                    CurrentMapPin(title: fishingSpot.name, landmark: .fishingSpot)
-                }
-            }
-        }
-        .mapStyle(.standard(emphasis: .muted, pointsOfInterest: .excludingAll))
+        TokyoBayCurrentMap(
+            points: points,
+            fishingSpot: fishingSpot,
+            currentReference: currentReference
+        )
     }
 
     private func hourControls(marks: [CurrentMapDay.Mark]) -> some View {
@@ -471,7 +450,7 @@ struct CurrentMapPreview: View {
             if let prediction {
                 let hour = prediction.time.dropFirst(8).prefix(2)
                 Text("表示例・東京湾 \(hour)時の潮流").font(.headline)
-                CurrentMapOutline(points: prediction.points)
+                TokyoBayCurrentMap(points: prediction.points)
                     .frame(height: 170)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                 MSILPredictionCredit()
@@ -482,16 +461,37 @@ struct CurrentMapPreview: View {
     }
 }
 
-private struct CurrentMapOutline: View {
+/// Background-only MapKit Tokyo Bay base map with current arrows, spot pin, and reference marker.
+private struct TokyoBayCurrentMap: View {
     let points: [MSILCurrent.Point]
     var fishingSpot: MSILTide.Spot? = nil
     var currentReference: MSILCurrent.Location? = nil
 
     var body: some View {
-        DemoBayMap(points: points, region: CurrentMapScreen.region,
-                   fishingSpot: fishingSpot, currentReference: currentReference) { point in
-            mapArrow(point)
+        Map(initialPosition: .region(CurrentMapScreen.region), interactionModes: [.pan, .zoom]) {
+            ForEach(points.indices, id: \.self) { index in
+                let point = points[index]
+                Annotation("", coordinate: mapCoordinate(point.location), anchor: .center) {
+                    mapArrow(point)
+                }
+            }
+            if let currentReference {
+                Annotation("潮流の基準点", coordinate: mapCoordinate(currentReference),
+                           anchor: CurrentMapLandmark.reference.anchor(fishingSpot: fishingSpot, reference: currentReference)) {
+                    CurrentMapPin(title: "潮流の基準点", landmark: .reference)
+                        .accessibilityIdentifier("map-reference-pin")
+                }
+            }
+            if let fishingSpot {
+                Annotation(fishingSpot.name, coordinate: mapCoordinate(fishingSpot.location),
+                           anchor: CurrentMapLandmark.fishingSpot.anchor(fishingSpot: fishingSpot, reference: currentReference)) {
+                    CurrentMapPin(title: fishingSpot.name, landmark: .fishingSpot)
+                        .accessibilityIdentifier("map-spot-pin")
+                }
+            }
         }
+        .mapStyle(.standard(emphasis: .muted, pointsOfInterest: .excludingAll))
+        .accessibilityIdentifier("current-map-view")
     }
 }
 
@@ -509,4 +509,5 @@ private func mapArrow(_ point: MSILCurrent.Point) -> some View {
         .rotationEffect(.degrees(point.speedKt == 0 ? 0 : point.direction))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(currentArrowLabel(point))
+        .accessibilityIdentifier("map-current-arrow")
 }

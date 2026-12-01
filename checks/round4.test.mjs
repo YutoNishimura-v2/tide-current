@@ -250,7 +250,7 @@ test('screenshot capture finds the current disclosure after taking the unscrolle
 
 test('map time controls and the selected reference reading sit together beside either map', () => {
   const map = swiftSource('TideCurrent', 'CurrentMapScreen');
-  assert.match(map, /VStack\(alignment: \.leading, spacing: 8\) \{\s*if let batch = current\?\.batch \{\s*hourControls\(marks: marks\(for: batch\)\)\s*\}\s*if let prediction,[^\n]+\n\s*mapReading\(prediction,/);
+  assert.match(map, /VStack\(alignment: \.leading, spacing: 8\) \{\s*if let batch = current\?\.batch \{\s*hourControls\(marks: marks\(for: batch\)\)\s*\}\s*if let prediction,[^\n]+\n\s*mapReading\(prediction\)/);
   assert.match(map, /Text\("[^\n]+月[^\n]+日[^\n]+日本時間"\)[\s\S]+?\.accessibilityIdentifier\("map-hour"\)/);
   assert.match(map, /let reading = "基準点 \\\(currentArrowLabel\(point\)\)"\s*Label\(reading, systemImage: CurrentMapLandmark\.reference\.symbol\)/);
   assert.match(map, /Label\("釣り場 \\\(fishingSpot\.name\)\", systemImage: CurrentMapLandmark\.fishingSpot\.symbol\)/);
@@ -285,6 +285,9 @@ test('shared light and dark capture verifies the selected map time and reference
   assert.match(mapFlow, /for _ in 0\.\.<3 \{ tap\(next, in: app\) \}/);
   assert.match(mapFlow, /XCTAssertEqual\(hour\.label, "11月26日 12:00 日本時間"\)/);
   assert.match(mapFlow, /XCTAssertEqual\(reference\.label, "基準点 南南西へ 0\.06 ノット"\)/);
+  assert.match(mapFlow, /element\("current-map-view", in: app\)\.waitForExistence/);
+  assert.match(mapFlow, /element\("map-spot-pin", in: app\)\.waitForExistence/);
+  assert.match(mapFlow, /element\("map-current-arrow", in: app\)\.waitForExistence/);
 });
 
 test('both screenshot appearances open the paywall from the free map and verify the enabled purchase button', () => {

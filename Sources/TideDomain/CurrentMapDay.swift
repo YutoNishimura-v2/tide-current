@@ -3,6 +3,30 @@ import Foundation
 public enum CurrentMapDay {
     public static let areaCode = "01"
     public static let hours = 0...23
+    public static let tokyoBayCenter = MSILCurrent.Location(latitude: 35.425, longitude: 139.85)
+    public static let tokyoBayLatitudeDelta = 0.58
+    public static let tokyoBayLongitudeDelta = 0.54
+
+    public struct NormalizedPoint: Equatable, Sendable {
+        public let x: Double
+        public let y: Double
+
+        public init(x: Double, y: Double) {
+            self.x = x
+            self.y = y
+        }
+    }
+
+    public static func normalizedPosition(
+        for location: MSILCurrent.Location,
+        center: MSILCurrent.Location = tokyoBayCenter,
+        latitudeDelta: Double = tokyoBayLatitudeDelta,
+        longitudeDelta: Double = tokyoBayLongitudeDelta
+    ) -> NormalizedPoint {
+        let x = (location.longitude - center.longitude) / longitudeDelta + 0.5
+        let y = (center.latitude - location.latitude) / latitudeDelta + 0.5
+        return NormalizedPoint(x: x, y: y)
+    }
 
     public enum SpeedStep: Int, CaseIterable {
         case underHalf, halfToOne, oneToTwo, twoOrMore
