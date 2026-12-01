@@ -155,7 +155,7 @@ struct Paywall: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("東京湾の転流を、潮流マップと30分前通知でつかむ")
+                    Text("釣り場の風と潮流を、1時間ごとに同じ帯で")
                         .font(.headline)
                         .accessibilityAddTraits(.isHeader)
                 }
@@ -168,32 +168,7 @@ struct Paywall: View {
                         }
                     }
                     .pickerStyle(.inline)
-                    Button {
-                        Task { await purchase() }
-                    } label: {
-                        HStack(spacing: 8) {
-                            if loading || busy {
-                                ProgressView()
-                                    .tint(.white)
-                                Text(loading ? "料金を読み込み中" : "処理中")
-                            } else {
-                                Text(purchaseButtonTitle)
-                            }
-                        }
-                        .font(.headline)
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, minHeight: 52)
-                        .background(
-                            Color.accentColor.opacity(selectedProduct == nil && !ScreenshotDemo.enabled && !loading ? 0.45 : 1),
-                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        )
-                        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
-                    .listRowBackground(Color.clear)
-                    .accessibilityIdentifier("purchase-plan")
-                    .disabled(purchaseDisabled)
+                    .labelsHidden()
                     if let annualSavings {
                         Text(annualSavings).font(.footnote).foregroundStyle(.secondary)
                     }
@@ -214,6 +189,7 @@ struct Paywall: View {
                 Section {
                     Text("無料：東京湾20地点で7日先までの潮見表、潮流の表示例、釣果記録")
                     Label("有料：30日先までの潮汐と、選んだ日の東京湾の毎時潮流", systemImage: "calendar")
+                    Label("釣り場ごとの1時間ごとの風（Apple Weather）", systemImage: "wind")
                     Label("東京湾20地点限定の潮流マップと転流・潮止まり通知", systemImage: "map")
                     Label("伊勢湾・瀬戸内海・九州・沖縄の追加40地点の潮汐", systemImage: "water.waves")
                     Label("釣果の集計とCSV書き出し", systemImage: "chart.bar")
@@ -232,10 +208,43 @@ struct Paywall: View {
                     Link("プライバシーポリシー", destination: LegalLinks.privacy)
                 }
             }
+            .safeAreaInset(edge: .bottom) {
+                purchaseButton
+            }
             .navigationTitle("有料プラン")
             .toolbar { Button("閉じる") { dismiss() } }
             .task { if !ScreenshotDemo.enabled { await load() } }
         }
+    }
+
+    private var purchaseButton: some View {
+        Button {
+            Task { await purchase() }
+        } label: {
+            HStack(spacing: 8) {
+                if loading || busy {
+                    ProgressView()
+                        .tint(.white)
+                    Text(loading ? "料金を読み込み中" : "処理中")
+                } else {
+                    Text(purchaseButtonTitle)
+                }
+            }
+            .font(.headline)
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background(
+                Color.accentColor.opacity(selectedProduct == nil && !ScreenshotDemo.enabled && !loading ? 0.45 : 1),
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("purchase-plan")
+        .disabled(purchaseDisabled)
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .background(.bar)
     }
 
     private func price(_ option: SubscriptionOption) -> String {

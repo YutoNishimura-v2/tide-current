@@ -311,7 +311,7 @@ test('both screenshot appearances open the paywall from the free map and verify 
   assert.match(paywallFlow, /let purchase = app\.buttons\["purchase-plan"\][\s\S]+?paywallViewport\.contains\(purchase\.frame\)[\s\S]+?XCTAssertTrue\(purchase\.isEnabled[\s\S]+?XCTAssertTrue\(purchase\.isHittable[\s\S]+?capture\("paywall", appearance: appearance\)/);
 });
 
-test('paywall purchase button is a high-contrast filled primary button directly under the plan picker', () => {
+test('paywall purchase button is a high-contrast filled primary button pinned below the form with safeAreaInset', () => {
   const subscriptions = swiftSource('TideCurrent', 'Subscriptions');
   const accentColors = JSON.parse(readFileSync(
     new URL('../Sources/TideCurrent/Assets.xcassets/AccentColor.colorset/Contents.json', import.meta.url), 'utf8',
@@ -324,7 +324,9 @@ test('paywall purchase button is a high-contrast filled primary button directly 
     const contrastWithWhite = 1.05 / (luminance + 0.05);
     assert.ok(contrastWithWhite >= 4.5, `AccentColor contrast with white (${contrastWithWhite.toFixed(2)}) must be >= 4.5`);
   }
-  assert.match(subscriptions, /Picker\("契約期間", selection: \$selection\)[\s\S]+?\.pickerStyle\(\.inline\)\s*Button \{[\s\S]+?ProgressView\(\)[\s\S]+?\.foregroundStyle\(\.white\)[\s\S]+?\.frame\(maxWidth: \.infinity, minHeight: 52\)[\s\S]+?\.background\([\s\S]+?Color\.accentColor[\s\S]+?\.accessibilityIdentifier\("purchase-plan"\)\s*\.disabled\(purchaseDisabled\)/);
+  assert.match(subscriptions, /Picker\("契約期間", selection: \$selection\)[\s\S]+?\.pickerStyle\(\.inline\)\s*\.labelsHidden\(\)/);
+  assert.match(subscriptions, /Form \{[\s\S]+?\}\s*\.safeAreaInset\(edge: \.bottom\) \{\s*purchaseButton\s*\}/);
+  assert.match(subscriptions, /private var purchaseButton: some View \{\s*Button \{[\s\S]+?ProgressView\(\)[\s\S]+?\.foregroundStyle\(\.white\)[\s\S]+?\.frame\(maxWidth: \.infinity, minHeight: 52\)[\s\S]+?\.background\([\s\S]+?Color\.accentColor[\s\S]+?\.accessibilityIdentifier\("purchase-plan"\)\s*\.disabled\(purchaseDisabled\)/);
   assert.match(subscriptions, /case \.yearly:\s*if trialShown \{ return "14日間無料で試す" \}[\s\S]+?case \.monthly:[\s\S]+?return "月額\\\(price\(\.monthly\)\)で始める"/);
   assert.match(subscriptions, /private var purchaseDisabled: Bool \{\s*\(!ScreenshotDemo\.enabled && selectedProduct == nil\) \|\| busy \|\| loading \|\| subscriptions\.plan == \.pro/);
 });
