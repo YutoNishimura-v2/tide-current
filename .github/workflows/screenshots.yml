@@ -25,6 +25,12 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Node.js
+        id: node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.13'
+
       - name: Select and boot an iPhone simulator
         id: simulator
         run: |
@@ -64,9 +70,27 @@ jobs:
         id: build
         env:
           DEVICE: ${{ steps.simulator.outputs.device }}
+          MSIL_SUBSCRIPTION_KEY: ${{ secrets.MSIL_SUBSCRIPTION_KEY }}
         run: |
           set -eo pipefail
           mkdir -p tmp/ci-logs
+          if [ -z "$MSIL_SUBSCRIPTION_KEY" ]; then
+            echo "MSIL_SUBSCRIPTION_KEY secret is required" >&2
+            exit 1
+          fi
+          rm -f "$RUNNER_TEMP/relay-port.txt"
+          node .github/scripts/run-ci-relay.mjs "$RUNNER_TEMP/relay-port.txt" &
+          relay_pid=$!
+          trap 'kill "$relay_pid" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 50); do
+            if [ -s "$RUNNER_TEMP/relay-port.txt" ]; then break; fi
+            sleep 0.1
+          done
+          RELAY_PORT="$(tr -d '[:space:]' < "$RUNNER_TEMP/relay-port.txt")"
+          if [ -z "$RELAY_PORT" ]; then
+            echo "Local MSIL relay failed to start" >&2
+            exit 1
+          fi
           {
             xcrun simctl bootstatus "$DEVICE" -b
             # Xcode 26.6 rejected the ISO timestamp and accepts the demo time 9:41.
@@ -77,6 +101,7 @@ jobs:
               -destination "platform=iOS Simulator,id=$DEVICE" \
               -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/tide-shots-build" \
               -resultBundlePath "$RUNNER_TEMP/tide-shots.xcresult" \
+              MSIL_RELAY_BASE_URL="http://127.0.0.1:$RELAY_PORT" \
               CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
           } 2>&1 | tee tmp/ci-logs/04-build-and-capture.log
 

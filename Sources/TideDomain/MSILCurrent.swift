@@ -134,18 +134,27 @@ public enum MSILCurrent {
     static func relayRequest(baseURL: String, path: String, query: [URLQueryItem],
                              timeout: TimeInterval = 8) throws -> URLRequest {
         guard var components = URLComponents(string: baseURL),
-              components.scheme == "https", let host = components.host, !host.isEmpty,
+              let host = components.host, !host.isEmpty,
+              isAllowedScheme(components.scheme, host: host),
               components.user == nil, components.password == nil,
               components.query == nil, components.fragment == nil,
               components.path.isEmpty || components.path == "/" else {
             throw ValidationError.invalidRequest
         }
         components.path = path
-        components.queryItems = query
+        components.queryItems = query.isEmpty ? nil : query
         guard let url = components.url else { throw ValidationError.invalidRequest }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         request.httpMethod = "GET"
         return request
+    }
+
+    private static func isAllowedScheme(_ scheme: String?, host: String) -> Bool {
+        if scheme == "https" { return true }
+        #if DEBUG && targetEnvironment(simulator)
+        if scheme == "http", host == "127.0.0.1" || host == "localhost" { return true }
+        #endif
+        return false
     }
 
     private static func asciiDigits(_ value: String) -> Bool {

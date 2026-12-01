@@ -9,6 +9,7 @@ from pathlib import Path
 
 STEP_ORDER = [
     ("checkout", "Checkout repository"),
+    ("node", "Set up Node.js"),
     ("simulator", "Select and boot an iPhone simulator"),
     ("install", "Install XcodeGen"),
     ("xcodegen", "Generate Xcode project"),

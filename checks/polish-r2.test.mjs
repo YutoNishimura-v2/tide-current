@@ -211,7 +211,7 @@ test('an empty tide table shows retry in both screens and has no saved timestamp
   assert.match(app, /let empty = forecast\.tables\.first\?\.isEmpty \?\? true\s+tideStatus = \(predictionID, empty \? \.empty : nil, empty \? nil : forecast\.savedAt\)/);
   assert.match(map, /let table = forecast\.tables\.first\.flatMap \{ \$0\.isEmpty \? nil : \$0 \}\s+tideResult = \(day, fishingSpot\.id, table, table == nil \? \.empty : nil,\s*table == nil \? nil : forecast\.savedAt\)/);
   assert.match(map, /if let issue = isOffline \? PredictionIssue\.offline : tideResult\.issue \{\s*PredictionNotice\(issue: issue, topic: "潮見表", savedAt: tideResult\.savedAt\) \{ retry \+= 1 \}/);
-  assert.match(tideClient, /for table in loaded where !table\.isEmpty/);
+  assert.match(tideClient, /let table = try MSILTide\.prediction\(from: data, station: station, day: day\)\s+guard !table\.isEmpty/);
   assert.match(tideClient, /MSILTide\.prediction\(from: data, station: station, day: day\),\s*!table\.isEmpty/);
 });
 
@@ -224,7 +224,7 @@ test('failed disk writes leave fetched current predictions usable without a save
   assert.match(app, /PredictionNotice\(issue: shownIssue, topic: "潮流", savedAt: batch\?\.savedAt, retry: retry\)/);
   assert.match(map, /PredictionNotice\(issue: issue, topic: "潮流マップ", savedAt: current\?\.batch\?\.savedAt\)/);
   assert.doesNotMatch(map, /savedAt \?\? \.now/);
-  assert.match(tideClient, /let savedAt = Cache\.save\(data, port: port, year: year\)[\s\S]+?return \(tables, savedAt\)/);
+  assert.match(tideClient, /let savedAt = Cache\.save\(data, name: "tide-\\\(station\.code\)-\\\(day\)\.json"\)\s+return \(table, savedAt\)/);
 });
 
 test('the bundled current-map preview is rendered before both the upgrade button and the price section', () => {
@@ -246,8 +246,8 @@ test('current and tide readings display the provider credit and disclaimer along
   assert.match(map, /private func mapReading[\s\S]+?speedLegend[\s\S]+?MSILPredictionCredit\(\)/);
   assert.match(app, /struct MSILPredictionCredit[\s\S]+?海洋状況表示システム（海しる）API[\s\S]+?海上保安庁が保証したものではありません/);
   assert.match(app, /var summary: some View[\s\S]+?\} footer: \{\s*tideAttribution\(for: nextToday == nil && nextTomorrow != nil \? followingDay \?\? table : table\)/);
-  assert.match(app, /private func jmaTideCredit\([\s\S]+?Link\(source\.text, destination: source\.url\)[\s\S]+?気象庁は加工後の表示内容を保証していません/);
-  assert.match(app, /private func tideAttribution\(for table: TideTable\)[\s\S]+?if let source = table\.attribution\s*\{\s*jmaTideCredit\(source\)\s*\} else if !isSample \{\s*MSILPredictionCredit\(\)/);
+  assert.doesNotMatch(app, /jmaTideCredit/);
+  assert.match(app, /private func tideAttribution\(for table: TideTable\)[\s\S]+?if !isSample \{\s*MSILPredictionCredit\(\)/);
 });
 
 test('the widget credits each provider whose predictions are shown and decodes old snapshots', () => {

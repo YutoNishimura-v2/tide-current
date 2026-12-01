@@ -126,11 +126,13 @@ private struct TideScreen: View {
         if loadedSpotID == spot?.id, let current = tideTables.first(where: { $0.day == selectedDay }) {
             return current
         }
+        if ScreenshotDemo.enabled, tideStatus?.issue != nil { return nil }
         return ScreenshotDemo.enabled && table?.day == selectedDay ? table : nil
     }
 
     private var followingTideTable: TideTable? {
-        guard let current = activeTideTable, !ScreenshotDemo.enabled else { return nil }
+        guard let current = activeTideTable else { return nil }
+        if ScreenshotDemo.enabled && loadedSpotID != spot?.id { return nil }
         return tideTables.first { $0.day > current.day }
     }
 
@@ -339,15 +341,8 @@ private struct TideScreen: View {
                     if !tideSources.isEmpty || currentBatch != nil || hasWeather || hasAppleWind {
                         Section {
                             DisclosureGroup("予測データの出典") {
-                                let jmaSources = tideSources.compactMap(\.attribution)
-                                if let source = jmaSources.first {
-                                    jmaTideCredit(source)
-                                    if let following = jmaSources.dropFirst().first, following.url != source.url {
-                                        Link(following.text, destination: following.url).frame(minHeight: 44)
-                                    }
-                                }
                                 let usesMSILTides = !(ScreenshotDemo.enabled && loadedSpotID != spot?.id)
-                                    && tideSources.contains { $0.attribution == nil }
+                                    && !tideSources.isEmpty
                                 if currentBatch != nil || usesMSILTides {
                                     MSILPredictionCredit()
                                 }
@@ -574,7 +569,6 @@ private struct TideScreen: View {
     private var showsSampleLabel: Bool {
         (ScreenshotDemo.enabled && loadedSpotID != spot?.id)
             || forecastCurrent?.isSample == true || visibleNowCurrent?.isSample == true
-            || activeWindBatch?.isSample == true
     }
 
     /// Spot, forecast day, tide name, daylight and the demo-data label in one compact block.
@@ -669,7 +663,7 @@ private struct TideScreen: View {
 
     @MainActor
     private func loadTides(for spot: MSILTide.Spot?, day: String) async {
-        guard !ScreenshotDemo.enabled, let spot else { return }
+        guard let spot else { return }
         let id = UUID()
         tideRequestID = id
         let predictionID = "\(spot.id)-\(day)"
@@ -682,11 +676,17 @@ private struct TideScreen: View {
             loadedSpotID = spot.id
             let empty = forecast.tables.first?.isEmpty ?? true
             tideStatus = (predictionID, empty ? .empty : nil, empty ? nil : forecast.savedAt)
-            if day == self.day, subscriptions.loaded {
+            if !ScreenshotDemo.enabled, day == self.day, subscriptions.loaded {
                 _ = await paidUpdates.reconcile(subscriptions: subscriptions)
             }
         } catch {
             guard !Task.isCancelled, id == tideRequestID, tideKey == predictionID else { return }
+            if ScreenshotDemo.enabled {
+                tideTables = []
+                loadedSpotID = nil
+                tideStatus = (predictionID, PredictionIssue(error), nil)
+                return
+            }
             var savedAt = tideStatus.flatMap { $0.key == predictionID ? $0.savedAt : nil }
             if loadedSpotID != spot.id || !tideTables.contains(where: { $0.day == day }) {
                 let cached = client.cachedForecast(for: spot, day: day)
@@ -723,13 +723,6 @@ private struct TideScreen: View {
     @MainActor
     private func loadCurrent(for spot: MSILTide.Spot?) async {
         guard let spot, let area = PaidUpdates.currentArea(for: spot) else { return }
-        if ScreenshotDemo.enabled {
-            let all = ScreenshotDemo.currents
-            nowBatch = .init(predictions: Array(all.dropFirst(ScreenshotDemo.hour).prefix(3)), isSample: true)
-            batch = .init(predictions: all, isSample: true)
-            currentSpotID = spot.id
-            return
-        }
         let id = UUID()
         requestID = id
         let now = self.now
@@ -749,7 +742,7 @@ private struct TideScreen: View {
             let fullDay = try await client.hourly(in: area, day: day)
             guard !Task.isCancelled, id == requestID else { return }
             batch = fullDay
-            if subscriptions.loaded {
+            if !ScreenshotDemo.enabled, subscriptions.loaded {
                 _ = await paidUpdates.reconcile(subscriptions: subscriptions)
             }
             guard !Task.isCancelled, id == requestID else { return }
@@ -767,6 +760,14 @@ private struct TideScreen: View {
             nextDayPredictions = tomorrowSeries
         } catch {
             guard !Task.isCancelled, id == requestID else { return }
+            if ScreenshotDemo.enabled {
+                nowBatch = nil
+                batch = nil
+                nextDayPredictions = []
+                currentSpotID = spot.id
+                currentIssue = PredictionIssue(error)
+                return
+            }
             let cached = await client.cachedCurrent(in: area)
             let cachedTomorrow = await client.cachedHourly(in: area, day: tomorrow)
             guard !Task.isCancelled, id == requestID else { return }
@@ -1455,16 +1456,6 @@ private struct FishingSpotPicker: View {
     }
 }
 
-private func jmaTideCredit(_ source: TideTable.Attribution) -> some View {
-    VStack(alignment: .leading, spacing: 4) {
-        Link(source.text, destination: source.url)
-            .frame(minHeight: 44)
-        Text("気象庁は加工後の表示内容を保証していません。")
-        Text("航海には使用しないでください。")
-    }
-    .font(.footnote)
-}
-
 private func jmaWeatherCredit() -> some View {
     VStack(alignment: .leading, spacing: 4) {
         Link(JMAWeatherClient.attributionLine, destination: JMAWeatherClient.forecastPageURL)
@@ -1565,9 +1556,7 @@ struct TideSections: View {
 
     @ViewBuilder
     private func tideAttribution(for table: TideTable) -> some View {
-        if let source = table.attribution {
-            jmaTideCredit(source)
-        } else if !isSample {
+        if !isSample {
             MSILPredictionCredit()
         }
     }

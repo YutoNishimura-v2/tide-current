@@ -57,8 +57,6 @@ targets:
         buildPhase: resources
       - path: Resources/pro-fishing-spots.json
         buildPhase: resources
-      - path: Resources/jma-tide-stations.json
-        buildPhase: resources
       - path: Resources/jma-forecast-sample-130000.json
         buildPhase: resources
       - path: Resources/jma-warning-sample-130000.json

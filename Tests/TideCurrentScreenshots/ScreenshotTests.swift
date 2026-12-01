@@ -38,6 +38,12 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(currentTide.label.contains("cm"), "Expected current tide cm value in label: \(currentTide.label)")
         XCTAssertTrue(viewport.contains(currentTide.frame),
                       "Current tide level \(currentTide.frame) is not inside the first viewport \(viewport)")
+        let current = element("current-detail", in: app)
+        XCTAssertTrue(current.waitForExistence(timeout: 12), "Live current reading missing on home")
+        XCTAssertTrue(element("sample-data-label", in: app).waitForNonExistence(timeout: 20),
+                      "Home must not show 仮のデータ when live tide and current are loaded")
+        XCTAssertFalse(element("sample-data-label", in: app).exists,
+                       "Home must not show 仮のデータ when live tide and current are loaded")
         capture("home", appearance: appearance)
 
         let weatherCard = element("weather-card", in: app)
@@ -56,7 +62,6 @@ final class ScreenshotTests: XCTestCase {
                       "Expected 気象庁 attribution on weather card: \(jmaWeatherCredit.label)")
 
         // List may not expose rows below the viewport until they are scrolled into view.
-        let current = element("current-detail", in: app)
         tap(current, in: app)
         reveal(element("current-reading", in: app)) { app.swipeUp(velocity: .slow) }
         capture("current-detail", appearance: appearance)
@@ -65,7 +70,7 @@ final class ScreenshotTests: XCTestCase {
 
         tap(element("current-map", in: app), in: app)
         let hour = app.staticTexts["map-hour"]
-        XCTAssertTrue(hour.waitForExistence(timeout: 8))
+        XCTAssertTrue(hour.waitForExistence(timeout: 12))
         XCTAssertEqual(hour.label, "11月26日 09:00 日本時間")
         let mapWind = element("map-wind-reading", in: app)
         XCTAssertTrue(mapWind.waitForExistence(timeout: 5), "Pro map wind line missing")
@@ -76,7 +81,14 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertEqual(mapWind.label, "風：南南東 5.3m/s")
         let reference = element("map-reference-reading", in: app)
         XCTAssertTrue(reference.exists)
-        XCTAssertEqual(reference.label, "基準点 南南西へ 0.06 ノット")
+        XCTAssertTrue(reference.label.contains("基準点"), "Expected reference reading: \(reference.label)")
+        XCTAssertTrue(reference.label.contains("ノット"), "Expected knot speed in reference reading: \(reference.label)")
+        XCTAssertTrue(app.staticTexts["仮のデータ"].waitForNonExistence(timeout: 20),
+                      "Current map must not show 仮のデータ when live MSIL data is loaded")
+        XCTAssertFalse(app.staticTexts["仮のデータ"].exists,
+                       "Current map must not show 仮のデータ when live MSIL data is loaded")
+        XCTAssertTrue(app.staticTexts["サービスの内容は、海上保安庁が保証したものではありません。"].exists,
+                      "Current map must show MSIL non-guarantee notice")
         XCTAssertTrue(element("map-fishing-spot", in: app).exists)
         XCTAssertTrue(element("current-map-view", in: app).waitForExistence(timeout: 8), "MapKit base map missing")
         XCTAssertTrue(element("map-spot-pin", in: app).waitForExistence(timeout: 8), "Spot pin missing on map")

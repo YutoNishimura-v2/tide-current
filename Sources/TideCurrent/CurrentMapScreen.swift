@@ -126,11 +126,6 @@ struct CurrentMapScreen: View {
         }
         .task(id: plan == .pro ? loadKey : nil) {
             guard plan == .pro, let fishingSpot else { return }
-            if ScreenshotDemo.enabled {
-                let table = sampleTide.flatMap { $0.day == day && !$0.isEmpty ? $0 : nil }
-                tideResult = (day, fishingSpot.id, table, table == nil ? .empty : nil, nil)
-                return
-            }
             let client = MSILTideClient()
             do {
                 let forecast = try await client.forecast(for: fishingSpot, day: day, includeFollowingDay: false,
@@ -141,7 +136,9 @@ struct CurrentMapScreen: View {
                               table == nil ? nil : forecast.savedAt)
             } catch {
                 guard !Task.isCancelled else { return }
-                if let retained = tideResult, retained.day == day, retained.spotID == fishingSpot.id,
+                if ScreenshotDemo.enabled {
+                    tideResult = (day, fishingSpot.id, nil, PredictionIssue(error), nil)
+                } else if let retained = tideResult, retained.day == day, retained.spotID == fishingSpot.id,
                    let table = retained.table {
                     tideResult = (day, fishingSpot.id, table, PredictionIssue(error), retained.savedAt)
                 } else {
@@ -180,20 +177,15 @@ struct CurrentMapScreen: View {
             result = nil
         }
         do {
-            let batch: MSILCurrentClient.Batch
-            if ScreenshotDemo.enabled {
-                guard day == PaidPredictions.day(ScreenshotDemo.now), !ScreenshotDemo.currents.isEmpty else {
-                    result = DayResult(day: day, batch: nil, issue: .empty)
-                    return
-                }
-                batch = .init(predictions: ScreenshotDemo.currents, isSample: true)
-            } else {
-                batch = try await Self.client.hourly(in: area, day: day)
-            }
+            let batch = try await Self.client.hourly(in: area, day: day)
             try Task.checkCancellation()
             result = DayResult(day: day, batch: batch)
         } catch {
             guard !Task.isCancelled else { return }
+            if ScreenshotDemo.enabled {
+                result = DayResult(day: day, batch: nil, issue: PredictionIssue(error))
+                return
+            }
             let cached = await Self.client.cachedMap(in: area, day: day)
             guard !Task.isCancelled else { return }
             if result?.batch != nil {
@@ -218,7 +210,7 @@ struct CurrentMapScreen: View {
                     let now = ScreenshotDemo.referenceTime
                     let parts = Self.calendar.dateComponents([.hour, .minute], from: now)
                     let minute = day == PaidPredictions.day(now) ? (parts.hour ?? 0) * 60 + (parts.minute ?? 0) : 0
-                    TideSections(table: table, referenceMinute: minute, isSample: ScreenshotDemo.enabled,
+                    TideSections(table: table, referenceMinute: minute, isSample: false,
                                  followingDay: nil)
                 }
                 .frame(minHeight: 44)

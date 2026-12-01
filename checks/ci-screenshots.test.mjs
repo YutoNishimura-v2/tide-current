@@ -287,3 +287,62 @@ test('failure index builder strips ::add-mask:: credential lines from index.md a
     rmSync(sandbox, { recursive: true, force: true });
   }
 });
+
+function assertNoKeyForwarding(workflowText) {
+  const keyName = 'MSIL_SUBSCRIPTION_KEY';
+  const forwardedKeyPattern = new RegExp(`${keyName}\\s*=\\s*["']?\\$${keyName}\\b`);
+  assert.doesNotMatch(workflowText, forwardedKeyPattern);
+}
+
+test('screenshots.yml requires MSIL_SUBSCRIPTION_KEY secret for the local relay and ScreenshotTests forbids sample tide/current labels', () => {
+  const workflowText = readFileSync(workflowPath, 'utf8');
+  assert.match(workflowText, /MSIL_SUBSCRIPTION_KEY:\s*\$\{\{\s*secrets\.MSIL_SUBSCRIPTION_KEY\s*\}\}/);
+  assert.doesNotMatch(workflowText, /\b[0-9a-f]{32}\b/i, 'screenshots.yml must not contain a key literal');
+  assert.match(workflowText, /if \[ -z "\$MSIL_SUBSCRIPTION_KEY" \]; then[\s\S]*exit 1/);
+  assert.match(workflowText, /run-ci-relay\.mjs/);
+  assert.match(workflowText, /MSIL_RELAY_BASE_URL="http:\/\/127\.0\.0\.1:\$RELAY_PORT"/);
+  assertNoKeyForwarding(workflowText);
+
+  const uiTest = readFileSync(new URL('../Tests/TideCurrentScreenshots/ScreenshotTests.swift', import.meta.url), 'utf8');
+  assert.match(uiTest, /XCTAssertFalse\(element\("sample-data-label", in: app\)\.exists/);
+  assert.match(uiTest, /XCTAssertFalse\(app\.staticTexts\["仮のデータ"\]\.exists/);
+  assert.match(uiTest, /サービスの内容は、海上保安庁が保証したものではありません。/);
+});
+
+test('no-key-forwarding check rejects injected key assignment in workflow text', () => {
+  const keyName = 'MSIL_SUBSCRIPTION_KEY';
+  const injected = ['xcodebuild test', `${keyName}="$` + `${keyName}"`].join(' ');
+  assert.throws(() => assertNoKeyForwarding(injected), assert.AssertionError);
+});
+
+test('ScreenshotTests waits for sample-data-label non-existence before every no-sample assertion and screenshots.yml pins Node >= 22.13', () => {
+  const uiTest = readFileSync(new URL('../Tests/TideCurrentScreenshots/ScreenshotTests.swift', import.meta.url), 'utf8');
+  assert.match(
+    uiTest,
+    /element\("sample-data-label", in: app\)\.waitForNonExistence\(timeout:\s*\d+\)[\s\S]*?XCTAssertFalse\(element\("sample-data-label", in: app\)\.exists/,
+    'Home must wait for sample-data-label non-existence before asserting it is absent',
+  );
+  assert.match(
+    uiTest,
+    /app\.staticTexts\["仮のデータ"\]\.waitForNonExistence\(timeout:\s*\d+\)[\s\S]*?XCTAssertFalse\(app\.staticTexts\["仮のデータ"\]\.exists/,
+    'Map+3h must wait for 仮のデータ non-existence before asserting it is absent',
+  );
+
+  const workflowText = readFileSync(workflowPath, 'utf8');
+  const nodeMatch = /uses:\s*actions\/setup-node@[^\r\n]+[\s\S]*?node-version:\s*['"]?(?:>=)?(\d+)\.(\d+)/.exec(workflowText);
+  assert.ok(nodeMatch, 'screenshots.yml must configure actions/setup-node with node-version');
+  const [, major, minor] = nodeMatch.map(Number);
+  assert.ok(major > 22 || (major === 22 && minor >= 13), `screenshots.yml must pin Node >= 22.13, got ${major}.${minor}`);
+});
+
+test('home sample-data-label excludes wind while the wind strip keeps its own HourlyWindBatch.sampleLabel', () => {
+  const uiTest = readFileSync(new URL('../Tests/TideCurrentScreenshots/ScreenshotTests.swift', import.meta.url), 'utf8');
+  assert.match(uiTest, /XCTAssertFalse\(element\("sample-data-label", in: app\)\.exists/);
+
+  const appSwift = readFileSync(new URL('../Sources/TideCurrent/TideCurrentApp.swift', import.meta.url), 'utf8');
+  const showsSampleMatch = /private var showsSampleLabel: Bool \{([\s\S]*?)\n    \}/.exec(appSwift);
+  assert.ok(showsSampleMatch, 'showsSampleLabel must exist in TideCurrentApp.swift');
+  assert.doesNotMatch(showsSampleMatch[1], /activeWindBatch\?\.isSample/,
+    'showsSampleLabel must leave out wind so home does not fail ScreenshotTests while wind is sample-labelled');
+  assert.match(appSwift, /if windBatch\.isSample \{\s*Text\("風：\\\(HourlyWindBatch\.sampleLabel\)"\)/);
+});

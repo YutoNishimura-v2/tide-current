@@ -1,10 +1,7 @@
-import stationCatalog from '../Resources/jma-tide-stations.json' with { type: 'json' };
-
 const AREA_CODES = new Set(['01']);
 const UPSTREAM = 'https://api.msil.go.jp/tidal-current-prediction/v3/data';
-const JMA = 'https://www.data.jma.go.jp/kaiyou/db/tide/suisan';
-const JMA_TEXT = 'https://www.data.jma.go.jp/kaiyou/data/db/tide/suisan/txt';
-const TIDE_PORTS = new Map(Object.entries(stationCatalog.stations).map(([code, station]) => [code, station.name]));
+const TIDE_STATION_UPSTREAM = 'https://api.msil.go.jp/tide-prediction/v3/station';
+const TIDE_DATA_UPSTREAM = 'https://api.msil.go.jp/tide-prediction/v3/data';
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
@@ -30,11 +27,19 @@ function unavailable() {
 
 function validate(request, now) {
   const url = new URL(request.url);
-  if (!['/current', '/tide'].includes(url.pathname)) return error(404, 'NOT_FOUND', '指定の経路はありません。');
+  if (!['/current', '/tide', '/tide/station'].includes(url.pathname)) return error(404, 'NOT_FOUND', '指定の経路はありません。');
   if (request.method !== 'GET') {
     return error(405, 'METHOD_NOT_ALLOWED', 'GETで指定してください。', { Allow: 'GET' });
   }
-  if (url.pathname === '/tide') return validateTide(url.searchParams, now);
+  if (url.pathname === '/tide/station') {
+    if (url.searchParams.size !== 0) {
+      return error(400, 'INVALID_QUERY', 'パラメーターは不要です。');
+    }
+    return { tideStation: true };
+  }
+  if (url.pathname === '/tide') {
+    return validateMsilTide(url.searchParams, now);
+  }
   const areaCode = url.searchParams.get('areaCode');
   const time = url.searchParams.get('time');
   if (url.searchParams.size !== 2 || areaCode === null || time === null) {
@@ -56,21 +61,28 @@ function validate(request, now) {
   return { areaCode, hour: time.slice(0, 10) + '00' };
 }
 
-function validateTide(params, now) {
-  const port = params.get('port');
-  const year = params.get('year');
-  if (params.size !== 2 || port === null || year === null) {
-    return error(400, 'INVALID_QUERY', '地点と年をそれぞれ1つ指定してください。');
+function validateMsilTide(params, now) {
+  const stationCode = params.get('stationCode');
+  const date = params.get('date');
+  if (params.size !== 2 || stationCode === null || date === null) {
+    return error(400, 'INVALID_QUERY', '地点コードと日付をそれぞれ1つ指定してください。');
   }
-  if (!TIDE_PORTS.has(port)) return error(400, 'INVALID_AREA', '対象外の地点です。');
-  if (year.length !== 4 || !/^\d{4}$/.test(year)) {
-    return error(400, 'INVALID_TIME', '年は西暦4桁で指定してください。');
+  if (!/^\d{4}$/.test(stationCode)) return error(400, 'INVALID_AREA', '対象外の地点です。');
+  const match = /^(\d{4})(\d{2})(\d{2})$/.exec(date);
+  if (date.length !== 8 || !match) return error(400, 'INVALID_TIME', '日付の形式が正しくありません。');
+  const [, year, month, day] = match;
+  const iso = `${year}-${month}-${day}T00:00:00.000Z`;
+  const wallTime = Date.parse(iso);
+  if (!Number.isFinite(wallTime) || new Date(wallTime).toISOString() !== iso) {
+    return error(400, 'INVALID_TIME', '日付の形式が正しくありません。');
   }
+  const timeMs = wallTime - JST;
   const currentYear = new Date(now + JST).getUTCFullYear();
-  if (+year < Math.max(2011, currentYear - 1) || +year > currentYear + 1) {
-    return error(400, 'TIME_OUT_OF_RANGE', '前年から翌年までの年を指定してください。');
+  const minTimeMs = Date.UTC(Math.max(2011, currentYear - 1), 0, 1) - JST;
+  if (timeMs < minTimeMs || timeMs > now + 31 * DAY) {
+    return error(400, 'TIME_OUT_OF_RANGE', '前年の1月1日から31日先までの日付を指定してください。');
   }
-  return { port, year: Number(year) };
+  return { stationCode, date };
 }
 
 export default {
@@ -136,11 +148,14 @@ export class CurrentRelay {
 
     const key = this.env.MSIL_SUBSCRIPTION_KEY;
     const cap = Number(this.env.MSIL_DAILY_CAP);
-    if ((!target.port && (typeof key !== 'string' || !/^[!-~]+$/.test(key))) ||
-        !Number.isSafeInteger(cap) || cap < 1) {
+    if (typeof key !== 'string' || !/^[!-~]+$/.test(key) || !Number.isSafeInteger(cap) || cap < 1) {
       return unavailable();
     }
-    const id = target.port ? `tide:${target.port}:${target.year}` : `${target.areaCode}:${target.hour}`;
+    const id = target.tideStation
+      ? 'msil-tide:station'
+      : target.stationCode
+        ? `msil-tide:${target.stationCode}:${target.date}`
+        : `${target.areaCode}:${target.hour}`;
     const [cached] = this.sql.exec('SELECT body FROM cache WHERE id = ? AND expires > ?', id, now).toArray();
     if (cached) return jsonResponse(cached.body);
 
@@ -164,42 +179,45 @@ export class CurrentRelay {
       this.ctx.waitUntil(flight);
     }
     const body = await flight;
-    return body === null ? error(502, 'UPSTREAM_UNAVAILABLE', target.port
-      ? '気象庁の潮位表を取得できません。' : '海しるの潮流データを取得できません。') : jsonResponse(body);
+    const unavailableMessage = target.tideStation || target.stationCode
+      ? '海しるの潮汐データを取得できません。'
+      : '海しるの潮流データを取得できません。';
+    return body === null ? error(502, 'UPSTREAM_UNAVAILABLE', unavailableMessage) : jsonResponse(body);
   }
 
-  async load({ areaCode, hour, port, year }, key, id) {
+  async load({ areaCode, hour, tideStation, stationCode, date }, key, id) {
     try {
-      const url = new URL(port ? `${JMA_TEXT}/${year}/${port}.txt` : UPSTREAM);
-      if (!port) url.search = new URLSearchParams({ areaCode, time: hour });
+      const url = new URL(
+        tideStation
+          ? TIDE_STATION_UPSTREAM
+          : stationCode
+            ? TIDE_DATA_UPSTREAM
+            : UPSTREAM,
+      );
+      if (stationCode) url.search = new URLSearchParams({ stationCode, date });
+      else if (areaCode) url.search = new URLSearchParams({ areaCode, time: hour });
       const response = await this.upstreamFetch(url, {
         redirect: 'manual',
         signal: AbortSignal.timeout(5_000),
-        ...(port ? {} : { headers: { 'Ocp-Apim-Subscription-Key': key } }),
+        headers: { 'Ocp-Apim-Subscription-Key': key },
       });
       if (!response.ok) {
         await response.body?.cancel();
         throw new Error();
       }
       const raw = await boundedText(response);
-      if (port) {
-        const days = parseJMATide(raw, port, year);
-        if (days.length !== (Date.UTC(year + 1, 0) - Date.UTC(year, 0)) / DAY) throw new Error();
-        const source = { name: '気象庁 潮位表', url: url.href, format: `${JMA}/readme.html` };
-        const attribution = '出典：気象庁「潮位表」を加工して作成';
-        const body = JSON.stringify({ port, year, source, attribution, days });
-        this.sql.exec('INSERT OR REPLACE INTO cache VALUES (?, ?, ?)', id, Date.UTC(year + 2, 0) - JST, body);
-        return body;
-      }
       const trimmed = raw.trim();
       const data = JSON.parse(trimmed);
-      if (data?.type !== 'FeatureCollection' || !Array.isArray(data.features) ||
-          Object.hasOwn(data, 'source') || containsSecret(trimmed, key)) {
+      const validShape = stationCode
+        ? typeof data?.stationCode === 'string' && Array.isArray(data.tide)
+        : data?.type === 'FeatureCollection' && Array.isArray(data.features);
+      if (!validShape || Object.hasOwn(data, 'source') || containsSecret(trimmed, key)) {
         throw new Error();
       }
       // Keep the original JSON members and number literals intact.
       const body = trimmed.slice(0, -1) + ',"source":' + JSON.stringify(SOURCE) + '}';
-      this.sql.exec('INSERT OR REPLACE INTO cache VALUES (?, ?, ?)', id, this.clock() + HOUR, body);
+      const ttl = tideStation || stationCode ? DAY : HOUR;
+      this.sql.exec('INSERT OR REPLACE INTO cache VALUES (?, ?, ?)', id, this.clock() + ttl, body);
       return body;
     } catch {
       console.error('UPSTREAM_UNAVAILABLE');
@@ -222,49 +240,6 @@ function jsonResponse(body) {
   return new Response(body, {
     headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
   });
-}
-
-// https://www.data.jma.go.jp/kaiyou/db/tide/suisan/readme.html
-export function parseJMATide(raw, port, year) {
-  const spotName = TIDE_PORTS.get(port);
-  if (!spotName) throw new Error();
-  const lines = raw.replace(/\r?\n$/, '').split(/\r?\n/);
-  const seen = new Set();
-  return lines.map(line => {
-    if (line.length !== 136 || line.slice(78, 80) !== port || numberField(line, 72, 2) !== year % 100) {
-      throw new Error();
-    }
-    const month = numberField(line, 74, 2);
-    const date = numberField(line, 76, 2);
-    const day = `${year}-${String(month).padStart(2, '0')}-${String(date).padStart(2, '0')}`;
-    if (new Date(Date.UTC(year, month - 1, date)).toISOString().slice(0, 10) !== day || seen.has(day)) {
-      throw new Error();
-    }
-    seen.add(day);
-    const hourly = [];
-    for (let hour = 0; hour < 24; hour++) {
-      const heightCm = numberField(line, hour * 3, 3);
-      if (heightCm !== 999) hourly.push({ minute: hour * 60, heightCm });
-    }
-    const events = [];
-    for (let index = 0; index < 8; index++) {
-      const offset = 80 + 7 * index;
-      const time = line.slice(offset, offset + 4);
-      const heightCm = numberField(line, offset + 4, 3);
-      if (time === '9999' || heightCm === 999) continue;
-      const hour = numberField(line, offset, 2);
-      const minute = numberField(line, offset + 2, 2);
-      if (hour < 0 || hour >= 24 || minute < 0 || minute >= 60) throw new Error();
-      events.push({ minute: hour * 60 + minute, heightCm, kind: index < 4 ? 'high' : 'low' });
-    }
-    return { spotName, day, hourly, events: events.sort((a, b) => a.minute - b.minute) };
-  });
-}
-
-function numberField(line, offset, length) {
-  const value = line.slice(offset, offset + length).trim();
-  if (!/^-?\d+$/.test(value)) throw new Error();
-  return Number(value);
 }
 
 async function boundedText(response) {

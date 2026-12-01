@@ -2,14 +2,13 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import worker, { CurrentRelay, parseJMATide } from '../relay/worker.mjs';
+import worker, { CurrentRelay } from '../relay/worker.mjs';
+import { createRelayClock, createRelayHandler } from '../.github/scripts/run-ci-relay.mjs';
 import { readCurrentSample } from '../test/helpers/no-real-root.mjs';
 
 const now = Date.parse('2026-11-26T00:00:00Z');
 const key = 'mock-secret-for-test-only';
 const fixture = JSON.parse(readCurrentSample());
-// JMA's 2027-01-01 Tokyo example, with fixture values for fields the guide omits.
-const tideRow = '125118109101 96 97105120137153162162154140123106 90 77 70 70 77 8910311527 1 1TK1034163999999999999999999999 421 951830 6999999999999999';
 
 function harness(t, { cap = 100, upstream = () => Response.json(fixture) } = {}) {
   t.mock.timers.enable({ apis: ['Date'], now });
@@ -47,117 +46,12 @@ function harness(t, { cap = 100, upstream = () => Response.json(fixture) } = {})
 
 const at = time => `areaCode=01&time=${time}`;
 
-function tideYear(year, port) {
-  const lines = [];
-  for (const date = new Date(Date.UTC(year, 0)); date.getUTCFullYear() === year; date.setUTCDate(date.getUTCDate() + 1)) {
-    const field = value => String(value).padStart(2, ' ');
-    lines.push(tideRow.slice(0, 72) + field(year % 100) + field(date.getUTCMonth() + 1) +
-      field(date.getUTCDate()) + port + tideRow.slice(80));
-  }
-  return lines.join('\n') + '\n';
-}
-
 async function expectError(response, status, code) {
   assert.equal(response.status, status);
   const body = await response.json();
   assert.equal(body.code, code);
   assert.match(body.message, /[ぁ-ん]/);
 }
-
-test('parses JMA fixed-width tide heights and both no-value markers', () => {
-  const [day] = parseJMATide(tideRow + '\n', 'TK', 2027);
-  assert.equal(day.day, '2027-01-01');
-  assert.equal(day.spotName, '東京');
-  assert.deepEqual(day.hourly.map(({ heightCm }) => heightCm), [
-    125, 118, 109, 101, 96, 97, 105, 120, 137, 153, 162, 162,
-    154, 140, 123, 106, 90, 77, 70, 70, 77, 89, 103, 115,
-  ]);
-  assert.deepEqual(day.events, [
-    { minute: 261, heightCm: 95, kind: 'low' },
-    { minute: 634, heightCm: 163, kind: 'high' },
-    { minute: 1110, heightCm: 69, kind: 'low' },
-  ]);
-  const alternate = ' -2999' + tideRow.slice(6, 80) +
-    ' 4 8 -19999 12 146999' + tideRow.slice(101);
-  const [missing] = parseJMATide(alternate + '\r\n', 'TK', 2027);
-  assert.deepEqual(missing.hourly.slice(0, 2), [{ minute: 0, heightCm: -2 }, { minute: 120, heightCm: 109 }]);
-  assert.deepEqual(missing.events.filter(event => event.kind === 'high'), [{ minute: 248, heightCm: -1, kind: 'high' }]);
-  for (const invalid of [tideRow.slice(1), tideRow.replace('27 1 1', '27 230'), tideRow + '\n' + tideRow]) {
-    assert.throws(() => parseJMATide(invalid, 'TK', 2027));
-  }
-});
-
-test('rejects invalid tide stations, years, duplicate parameters and methods before upstream', async t => {
-  const { send, requests } = harness(t);
-  const path = '/tide';
-  for (const [query, code] of [
-    ['port=ZZ&year=2026', 'INVALID_AREA'],
-    ['port=tk&year=2026', 'INVALID_AREA'],
-    ['port=TK&year=2026%0A', 'INVALID_TIME'],
-    ['port=TK&year=26', 'INVALID_TIME'],
-    ['port=TK&year=2024', 'TIME_OUT_OF_RANGE'],
-    ['port=TK&year=2028', 'TIME_OUT_OF_RANGE'],
-    ['port=TK&port=CB', 'INVALID_QUERY'],
-    ['port=TK&year=2026&extra=1', 'INVALID_QUERY'],
-  ]) {
-    await expectError(await send(query, { path }), 400, code);
-  }
-  await expectError(await send('port=TK&year=2026', { path, method: 'POST' }), 405, 'METHOD_NOT_ALLOWED');
-  assert.equal(requests.length, 0);
-});
-
-test('caches JMA by station and year, with attribution on fresh and cached responses', async t => {
-  const { send, requests, restart } = harness(t, {
-    cap: 3,
-    upstream: url => {
-      const [, year, port] = /\/(\d{4})\/([A-Z0-9]{2})\.txt$/.exec(url.pathname);
-      return new Response(tideYear(Number(year), port));
-    },
-  });
-  const get = (port, year) => send('port=' + port + '&year=' + year, { path: '/tide' });
-  const verify = async (response, port, year) => {
-    assert.equal(response.status, 200);
-    const body = await response.json();
-    assert.equal(body.port, port);
-    assert.equal(body.year, year);
-    assert.equal(body.days.length, 365);
-    assert.equal(body.days[0].hourly[0].heightCm, 125);
-    assert.equal(body.days[0].events[1].minute, 634);
-    assert.equal(body.source.name, '気象庁 潮位表');
-    assert.equal(body.source.url, 'https://www.data.jma.go.jp/kaiyou/data/db/tide/suisan/txt/' + year + '/' + port + '.txt');
-    assert.match(body.attribution, /出典.*気象庁.*加工/);
-  };
-  await verify(await get('TK', 2027), 'TK', 2027);
-  restart();
-  await verify(await get('TK', 2027), 'TK', 2027);
-  assert.equal(requests.length, 1);
-  await verify(await get('TK', 2026), 'TK', 2026);
-  await verify(await get('CB', 2026), 'CB', 2026);
-  await expectError(await get('CB', 2027), 429, 'DAILY_CAP');
-  // The same shared daily budget gates new current requests.
-  await expectError(await send(at('202611260900')), 429, 'DAILY_CAP');
-  await verify(await get('TK', 2027), 'TK', 2027);
-  assert.equal(requests.length, 3);
-  for (const { url, init } of requests) {
-    assert.equal(url.hostname, 'www.data.jma.go.jp');
-    assert.equal(init.headers, undefined);
-    assert.equal(init.redirect, 'manual');
-  }
-});
-
-test('rejects an incomplete JMA year without caching it and can retry without an MSIL key', async t => {
-  t.mock.method(console, 'error', () => {});
-  const { send, requests, env } = harness(t, {
-    upstream: () => new Response(requests.length === 1 ? tideRow : tideYear(2027, 'TK')),
-  });
-  delete env.MSIL_SUBSCRIPTION_KEY;
-  const get = () => send('port=TK&year=2027', { path: '/tide' });
-  await expectError(await get(), 502, 'UPSTREAM_UNAVAILABLE');
-  const success = await get();
-  assert.equal(success.status, 200);
-  assert.match((await success.json()).attribution, /出典.*気象庁.*加工/);
-  assert.equal(requests.length, 2);
-});
 
 test('current route admits only GET with an allow-listed area and exactly two parameters', async t => {
   const { send, requests } = harness(t);
@@ -255,50 +149,260 @@ test('client limit includes cached hits and resets in the next minute', async t 
   const { send, requests } = harness(t);
   const query = at('202611260900');
   for (let i = 0; i < 60; i += 1) assert.equal((await send(query)).status, 200);
-  await expectError(await send('port=TK&year=2026', { path: '/tide' }), 429, 'CLIENT_RATE_LIMIT');
+  await expectError(await send('stationCode=0114&date=20261126', { path: '/tide' }), 429, 'CLIENT_RATE_LIMIT');
   assert.equal((await send(query, { client: '192.0.2.2' })).status, 200);
   t.mock.timers.tick(60_000);
   assert.equal((await send(query)).status, 200);
   assert.equal(requests.length, 1);
 });
 
-test('maps all 60 bundled fishing spots to the nearest supported JMA station with a distance', () => {
-  const read = name => JSON.parse(readFileSync(new URL('../Resources/' + name + '.json', import.meta.url), 'utf8'));
-  const { stations, spots } = read('jma-tide-stations');
-  const locations = [...read('tokyo-bay-fishing-spots'), ...read('pro-fishing-spots')].flatMap(group => group.spots);
-  assert.equal(locations.length, 60);
-  assert.deepEqual(Object.keys(spots).sort(), locations.map(({ id }) => id).sort());
-  const radians = value => value * Math.PI / 180;
-  for (const spot of locations) {
-    const [[port, distance]] = Object.entries(stations).map(([port, station]) => {
-      const a = Math.sin(radians(station.latitude - spot.latitude) / 2) ** 2 +
-        Math.cos(radians(station.latitude)) * Math.cos(radians(spot.latitude)) *
-        Math.sin(radians(station.longitude - spot.longitude) / 2) ** 2;
-      return [port, 6371 * 2 * Math.asin(Math.sqrt(a))];
-    }).sort((a, b) => a[1] - b[1]);
-    assert.equal(spots[spot.id].code, port, spot.id);
-    assert.ok(Math.abs(spots[spot.id].distanceKm - distance) <= 0.005, spot.id);
-    const row = tideRow.slice(0, 78) + port + tideRow.slice(80);
-    assert.equal(parseJMATide(row, port, 2027)[0].spotName, stations[port].name);
+test('msil tide v3 routes validate input, pin upstream URL and key header, cache across restarts, reject echoes, and enforce DAILY_CAP', async t => {
+  const log = t.mock.method(console, 'error', () => {});
+  const stationFixture = {
+    type: 'FeatureCollection',
+    features: [{
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [145.58, 43.35] },
+      properties: { stationCode: '0114', nameJa: '根室', nameEn: 'NEMURO' },
+    }],
+  };
+  const tideFixture = {
+    stationCode: '0114',
+    interval: 60,
+    tide: Array.from({ length: 1440 }, (_, i) => i % 200),
+  };
+
+  const { send, requests, restart } = harness(t, {
+    cap: 2,
+    upstream: url => {
+      if (url.pathname === '/tide-prediction/v3/station') {
+        return Response.json(stationFixture);
+      }
+      if (url.pathname === '/tide-prediction/v3/data') {
+        const code = url.searchParams.get('stationCode');
+        if (code === '9999') return Response.json({ ...tideFixture, stationCode: '9999', details: key });
+        return Response.json({ ...tideFixture, stationCode: code });
+      }
+      return Response.json(fixture);
+    },
+  });
+
+  // Validation rejects invalid /tide/station and /tide?stationCode=... before upstream
+  await expectError(await send('extra=1', { path: '/tide/station' }), 400, 'INVALID_QUERY');
+  await expectError(await send('', { path: '/tide/station', method: 'POST' }), 405, 'METHOD_NOT_ALLOWED');
+  for (const [query, code] of [
+    ['stationCode=011&date=20261126', 'INVALID_AREA'],
+    ['stationCode=0114&date=2026112', 'INVALID_TIME'],
+    ['stationCode=0114&date=20261131', 'INVALID_TIME'],
+    ['stationCode=0114&date=20241231', 'TIME_OUT_OF_RANGE'],
+    ['stationCode=0114&date=20261228', 'TIME_OUT_OF_RANGE'],
+    ['stationCode=0114', 'INVALID_QUERY'],
+    ['stationCode=0114&date=20261126&extra=1', 'INVALID_QUERY'],
+  ]) {
+    await expectError(await send(query, { path: '/tide' }), 400, code);
   }
+  assert.equal(requests.length, 0);
+
+  // /tide/station pins exact upstream URL and header, appends source, and caches across restart
+  const stationRes1 = await send('', { path: '/tide/station' });
+  assert.equal(stationRes1.status, 200);
+  const { source: stSource, ...stBody } = await stationRes1.json();
+  assert.deepEqual(stBody, stationFixture);
+  assert.match(stSource.name, /海上保安庁/);
+  assert.match(stSource.notice, /保証/);
+  assert.equal(requests[0].url.href, 'https://api.msil.go.jp/tide-prediction/v3/station');
+  assert.deepEqual(requests[0].init.headers, { 'Ocp-Apim-Subscription-Key': key });
+  assert.equal(requests[0].init.redirect, 'manual');
+
+  restart();
+  assert.equal((await send('', { path: '/tide/station' })).status, 200);
+  assert.equal(requests.length, 1);
+
+  // /tide?stationCode=...&date=... pins exact upstream URL and header, appends source, and caches across restart
+  const tideRes1 = await send('stationCode=0114&date=20261126', { path: '/tide' });
+  assert.equal(tideRes1.status, 200);
+  const { source: tdSource, ...tdBody } = await tideRes1.json();
+  assert.deepEqual(tdBody, tideFixture);
+  assert.match(tdSource.name, /海上保安庁/);
+  assert.match(tdSource.notice, /保証/);
+  assert.equal(requests[1].url.href, 'https://api.msil.go.jp/tide-prediction/v3/data?stationCode=0114&date=20261126');
+  assert.deepEqual(requests[1].init.headers, { 'Ocp-Apim-Subscription-Key': key });
+  assert.equal(requests[1].init.redirect, 'manual');
+
+  restart();
+  assert.equal((await send('stationCode=0114&date=20261126', { path: '/tide' })).status, 200);
+  assert.equal(requests.length, 2);
+
+  // cap=2 is now exhausted (1 for /tide/station + 1 for /tide?stationCode=0114&date=20261126) -> 429 DAILY_CAP
+  await expectError(await send('stationCode=0114&date=20261127', { path: '/tide' }), 429, 'DAILY_CAP');
+  assert.equal(requests.length, 2);
+
+  // Next JST day resets budget; secret echo in /tide response is rejected with 502 without leaking key
+  t.mock.timers.tick(24 * 3_600_000);
+  const echoRes = await send('stationCode=9999&date=20261127', { path: '/tide' });
+  await expectError(echoRes, 502, 'UPSTREAM_UNAVAILABLE');
+  assert.equal(log.mock.calls.length, 1);
 });
 
-test('iOS sources use the relay build setting without a direct MSIL key or endpoint', () => {
+test('no shipped Info.plist carries MSILSubscriptionKey, clients use MSILRelayBaseURL only, and relay uses MSIL v3 without key literals', () => {
   const root = new URL('../', import.meta.url);
   const project = readFileSync(new URL('project.yml', root), 'utf8');
+  assert.doesNotMatch(project, /MSILSubscriptionKey/, 'Shipped Info.plist must not carry MSILSubscriptionKey');
+  assert.doesNotMatch(project, /MSIL_SUBSCRIPTION_KEY/, 'project.yml must not carry MSIL_SUBSCRIPTION_KEY');
   assert.match(project, /MSILRelayBaseURL: "\$\(MSIL_RELAY_BASE_URL\)"/);
-  assert.doesNotMatch(project, /MSILSubscriptionKey|MSIL_SUBSCRIPTION_KEY/);
-  assert.match(readFileSync(new URL('Sources/TideDomain/MSILCurrentClient.swift', root), 'utf8'),
-    /object\(forInfoDictionaryKey: "MSILRelayBaseURL"\)/);
+  assert.match(project, /MSIL_RELAY_BASE_URL: ""/);
+
+  const current = readFileSync(new URL('Sources/TideDomain/MSILCurrent.swift', root), 'utf8');
+  const currentClient = readFileSync(new URL('Sources/TideDomain/MSILCurrentClient.swift', root), 'utf8');
   const tideClient = readFileSync(new URL('Sources/TideDomain/MSILTideClient.swift', root), 'utf8');
+  assert.match(current, /static func relayRequest\(/);
+  assert.match(currentClient, /object\(forInfoDictionaryKey: "MSILRelayBaseURL"\)/);
+  assert.match(currentClient, /MSILCurrent\.request\(areaCode:/);
   assert.match(tideClient, /object\(forInfoDictionaryKey: "MSILRelayBaseURL"\)/);
-  assert.match(tideClient, /path: "\/tide"/);
-  assert.match(project, /Resources\/jma-tide-stations\.json/);
+  assert.match(tideClient, /MSILCurrent\.relayRequest\(baseURL: relayBaseURL, path: "\/tide\/station"/);
+  assert.match(tideClient, /MSILCurrent\.relayRequest\(baseURL: relayBaseURL, path: "\/tide"/);
+
+  const worker = readFileSync(new URL('relay/worker.mjs', root), 'utf8');
+  assert.match(worker, /https:\/\/api\.msil\.go\.jp\/tidal-current-prediction\/v3\/data/);
+  assert.match(worker, /https:\/\/api\.msil\.go\.jp\/tide-prediction\/v3\/station/);
+  assert.match(worker, /https:\/\/api\.msil\.go\.jp\/tide-prediction\/v3\/data/);
+  assert.match(worker, /this\.env\.MSIL_SUBSCRIPTION_KEY/);
+
   for (const folder of ['TideCurrent', 'TideDomain', 'TideWidget']) {
     const dir = new URL(`Sources/${folder}/`, root);
     for (const file of readdirSync(dir).filter(name => name.endsWith('.swift'))) {
-      assert.doesNotMatch(readFileSync(new URL(file, dir), 'utf8'),
-        /MSILSubscriptionKey|subscriptionKey|Ocp-Apim-Subscription-Key|api\.msil\.go\.jp/, file);
+      const text = readFileSync(new URL(file, dir), 'utf8');
+      assert.doesNotMatch(text, /\b[0-9a-f]{32}\b/i, `${file} must not hard-code an MSIL subscription key`);
+      assert.doesNotMatch(text, /\/tide-prediction\/v2\/|\/tidal-current-prediction\/v2\//, `${file} must not use v2 paths`);
+      assert.doesNotMatch(text, /api\.msil\.go\.jp|Ocp-Apim-Subscription-Key|MSILSubscriptionKey/,
+        `${file} must route MSIL requests through MSILRelayBaseURL, not call MSIL directly`);
     }
   }
+});
+
+test('msil tide v3 allows past dates back to Jan 1 of previous JST year for catches', async t => {
+  const clockNow = Date.parse('2026-12-02T00:00:00Z'); // 2026-12-02 09:00 JST
+  const database = new DatabaseSync(':memory:');
+  t.after(() => database.close());
+  const ctx = {
+    storage: {
+      sql: {
+        exec(statement, ...params) {
+          const prepared = database.prepare(statement);
+          if (statement.startsWith('SELECT')) return { toArray: () => prepared.all(...params) };
+          prepared.run(...params);
+        },
+      },
+    },
+    waitUntil() {},
+  };
+  const requests = [];
+  const tideFixture = {
+    stationCode: '0114',
+    interval: 60,
+    tide: Array.from({ length: 1440 }, (_, i) => i % 200),
+  };
+  const relay = new CurrentRelay(
+    ctx,
+    { MSIL_DAILY_CAP: '10', MSIL_SUBSCRIPTION_KEY: key },
+    url => {
+      requests.push(url.href);
+      return Response.json(tideFixture);
+    },
+    () => clockNow,
+  );
+  const sendTide = date => relay.fetch(new Request(`https://relay.example/tide?stationCode=0114&date=${date}`, {
+    headers: { 'CF-Connecting-IP': '192.0.2.1' },
+  }));
+
+  for (const [date, index] of [['20261201', 0], ['20261023', 1], ['20250101', 2]]) {
+    const res = await sendTide(date);
+    assert.equal(res.status, 200);
+    assert.equal(requests[index], `https://api.msil.go.jp/tide-prediction/v3/data?stationCode=0114&date=${date}`);
+  }
+  await expectError(await sendTide('20241231'), 400, 'TIME_OUT_OF_RANGE');
+  assert.equal(requests.length, 3);
+});
+
+test('CI relay clock advances with elapsed time so client rate limit resets after 61 seconds', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-02T00:00:00Z') });
+  const database = new DatabaseSync(':memory:');
+  t.after(() => database.close());
+  const ctx = {
+    storage: {
+      sql: {
+        exec(statement, ...params) {
+          const prepared = database.prepare(statement);
+          if (statement.startsWith('SELECT')) return { toArray: () => prepared.all(...params) };
+          prepared.run(...params);
+        },
+      },
+    },
+    waitUntil() {},
+  };
+  const clock = createRelayClock('2026-11-26T00:00:00Z');
+  const relay = new CurrentRelay(
+    ctx,
+    { MSIL_DAILY_CAP: '1000', MSIL_SUBSCRIPTION_KEY: key },
+    () => Response.json(fixture),
+    clock,
+  );
+  const sendCurrent = () => relay.fetch(new Request('https://relay.example/current?areaCode=01&time=202611260900', {
+    headers: { 'CF-Connecting-IP': '127.0.0.1' },
+  }));
+
+  for (let i = 0; i < 60; i += 1) {
+    assert.equal((await sendCurrent()).status, 200);
+  }
+  await expectError(await sendCurrent(), 429, 'CLIENT_RATE_LIMIT');
+  t.mock.timers.tick(61_000);
+  assert.equal((await sendCurrent()).status, 200);
+});
+
+test('no JMA tide route, jma-tide-stations.json import or jmaTideCredit remains and docs/relay.md documents new routes', () => {
+  const root = new URL('../', import.meta.url);
+  const files = [
+    readFileSync(new URL('relay/worker.mjs', root), 'utf8'),
+    readFileSync(new URL('docs/relay.md', root), 'utf8'),
+  ];
+  for (const folder of ['TideCurrent', 'TideDomain', 'TideWidget']) {
+    const dir = new URL(`Sources/${folder}/`, root);
+    for (const file of readdirSync(dir).filter(name => name.endsWith('.swift'))) {
+      files.push(readFileSync(new URL(file, dir), 'utf8'));
+    }
+  }
+  for (const text of files) {
+    assert.doesNotMatch(text, /\/tide\?port\b|data\.jma\.go\.jp\/kaiyou\/data\/db\/tide|parseJMATide/);
+    assert.doesNotMatch(text, /jma-tide-stations(?:\.json)?/);
+    assert.doesNotMatch(text, /jmaTideCredit/);
+  }
+  const relayDoc = readFileSync(new URL('docs/relay.md', root), 'utf8');
+  assert.match(relayDoc, /\/tide\/station\b/);
+  assert.match(relayDoc, /\/tide\?stationCode\b/);
+});
+
+test('CI relay handler logs handler errors before returning 500', async () => {
+  const boom = new Error('boom');
+  const logged = [];
+  const handler = createRelayHandler(
+    {
+      fetch() {
+        throw boom;
+      },
+    },
+    err => logged.push(err),
+  );
+  let ended = false;
+  const res = {
+    statusCode: 200,
+    setHeader() {},
+    end() {
+      assert.equal(logged.length, 1, 'error must be logged before response ends');
+      assert.equal(this.statusCode, 500, 'statusCode must be 500 before response ends');
+      ended = true;
+    },
+  };
+  await handler({ url: '/current?areaCode=01&time=202611260900', method: 'GET' }, res);
+  assert.equal(ended, true);
+  assert.deepEqual(logged, [boom]);
 });

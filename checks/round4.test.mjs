@@ -103,14 +103,14 @@ test('spot screen puts the tide countdown first and fits the whole tide curve ab
   const chart = app.match(/private struct TideDayChart: View \{[\s\S]+?\n\}/)[0];
   assert.match(chart, /\.frame\(height: min\(chartHeight, 320\)\)\s+\.frame\(maxWidth: \.infinity\)/);
   assert.doesNotMatch(unified, /MSILPredictionCredit|Link\(source\.text/);
-  assert.match(app, /Label\("設定"[\s\S]+?DisclosureGroup\("予測データの出典"\)[\s\S]+?jmaTideCredit\(source\)[\s\S]+?MSILPredictionCredit\(\)/);
+  assert.match(app, /Label\("設定"[\s\S]+?DisclosureGroup\("予測データの出典"\)[\s\S]+?MSILPredictionCredit\(\)/);
+  assert.doesNotMatch(app, /jmaTideCredit/);
   assert.equal((app.match(/DisclosureGroup\("予測データの出典"\)/g) ?? []).length, 1);
   assert.match(chart, /\.chartXScale\(domain: 0\.\.\.24\)/);
   assert.match(chart, /AxisMarks\(values: \[0\.0, 6, 12, 18, 24\]\)[\s\S]+?Text\("\\\(Int\(hour\)\)時"\)/);
   assert.match(chart, /ForEach\(events, id: \\\.minute\)[\s\S]+?PointMark\([\s\S]+?Text\("\\\(clock\(event\.minute\)\) \\\(Int\(event\.heightCm\.rounded\(\)\)\)cm"\)/);
   assert.match(chart, /RuleMark\(x: \.value\("現在", nowHour\)\)[\s\S]+?Text\("現在"\)/);
   assert.match(app, /ForEach\(0\.\.<24, id: \\\.self\) \{ hour in[\s\S]+?currentDirectionIcon\(row\.point\)[\s\S]+?String\(format: "%\.1fkt", row\.point\.speedKt\)[\s\S]+?Text\("\\\(Int\(height\.rounded\(\)\)\)cm"\)/);
-  assert.match(app, /Link\(source\.text, destination: source\.url\)/);
 
   // No app-made weather forecasts added (official JMA 降水確率 is shown as published).
   assert.doesNotMatch(app, /風速|波高|水温/);
@@ -208,7 +208,7 @@ test('CurrentSection uses the current-hour now batch and avoids duplicate tide n
   assert.match(predictionsSwift, /static func currentHourSlot\(/);
   assert.match(predictionsSwift, /static func currentHeadlineReading\(/);
   assert.match(app, /CurrentSection\(batch: visibleNowCurrent,/);
-  assert.match(app, /nowBatch = \.init\(predictions: Array\(all\.dropFirst\(ScreenshotDemo\.hour\)\.prefix\(3\)\), isSample: true\)/);
+  assert.doesNotMatch(app, /nowBatch = \.init\(predictions: Array\(all\.dropFirst\(ScreenshotDemo\.hour\)\.prefix\(3\)\), isSample: true\)/);
   assert.match(app, /let result = try await client\.current[\s\S]+?nowBatch = result\s+batch = result/);
   assert.match(app, /let fullDay = try await client\.hourly\(in: area, day: day\)\s*guard !Task\.isCancelled, id == requestID else \{ return \}\s*batch = fullDay/);
 
@@ -239,8 +239,9 @@ test('screenshot capture finds the current disclosure after taking the unscrolle
   const beforeHome = uiTest.slice(0, homeCapture);
   assert.match(beforeHome, /let saveSpot = app\.buttons\["釣り場を保存"\]/);
   assert.match(beforeHome, /saveSpot\.waitForExistence\(/);
-  assert.doesNotMatch(beforeHome, /"current-detail"|\btap\(|swipeUp/);
-  assert.match(uiTest.slice(homeCapture), /let current = element\("current-detail", in: app\)\s+tap\(current, in: app\)/);
+  assert.doesNotMatch(beforeHome, /\btap\(|swipeUp/);
+  assert.match(beforeHome, /element\("current-detail", in: app\)/);
+  assert.match(uiTest.slice(homeCapture), /tap\(current, in: app\)/);
   assert.match(uiTest, /reveal\(element\("current-reading", in: app\)\) \{ app\.swipeUp/);
   assert.match(uiTest, /reveal\(current\) \{ app\.swipeDown/);
   assert.match(uiTest, /reveal\(element\) \{ app\.swipeUp[^\n]+\n\s*element\.tap\(\)/);
@@ -284,7 +285,8 @@ test('shared light and dark capture verifies the selected map time and reference
   assert.match(mapFlow, /XCTAssertEqual\(hour\.label, "11月26日 09:00 日本時間"\)/);
   assert.match(mapFlow, /for _ in 0\.\.<3 \{ tap\(next, in: app\) \}/);
   assert.match(mapFlow, /XCTAssertEqual\(hour\.label, "11月26日 12:00 日本時間"\)/);
-  assert.match(mapFlow, /XCTAssertEqual\(reference\.label, "基準点 南南西へ 0\.06 ノット"\)/);
+  assert.match(mapFlow, /XCTAssertTrue\(reference\.label\.contains\("基準点"\)/);
+  assert.match(mapFlow, /XCTAssertTrue\(reference\.label\.contains\("ノット"\)/);
   assert.match(mapFlow, /element\("current-map-view", in: app\)\.waitForExistence/);
   assert.match(mapFlow, /element\("map-spot-pin", in: app\)\.waitForExistence/);
   assert.match(mapFlow, /element\("map-current-arrow", in: app\)\.waitForExistence/);

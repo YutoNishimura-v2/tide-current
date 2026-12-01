@@ -3,11 +3,7 @@ import Foundation
 public struct MSILTideClient: Sendable {
     private let bundle: Bundle
     private let session: URLSession
-    private static let catalog: Catalog? = {
-        guard let url = Bundle.main.url(forResource: "jma-tide-stations", withExtension: "json"),
-              let data = try? Data(contentsOf: url) else { return nil }
-        return try? JSONDecoder().decode(Catalog.self, from: data)
-    }()
+    private var relayBaseURL: String { bundle.object(forInfoDictionaryKey: "MSILRelayBaseURL") as? String ?? "" }
 
     public init(bundle: Bundle = .main, session: URLSession = .shared) {
         self.bundle = bundle
@@ -22,73 +18,74 @@ public struct MSILTideClient: Sendable {
 
     public func forecast(for spot: MSILTide.Spot, day: String, includeFollowingDay: Bool = true,
                          allowCached: Bool) async throws -> (tables: [TideTable], savedAt: Date?) {
-        try await predictions(port: Self.catalog?.spots[spot.id]?.code, location: spot.location,
-                              day: day, includeFollowingDay: includeFollowingDay, timeout: 8,
-                              allowCached: allowCached)
+        try await predictions(location: spot.location, day: day, includeFollowingDay: includeFollowingDay,
+                              timeout: 8, allowCached: allowCached)
     }
 
     public func predictions(near location: MSILCurrent.Location, day: String, includeFollowingDay: Bool,
                             timeout: TimeInterval = 8) async throws -> [TideTable] {
-        try await predictions(port: Self.catalog?.nearest(to: location), location: location,
-                              day: day, includeFollowingDay: includeFollowingDay, timeout: timeout,
-                              allowCached: true).tables
+        try await predictions(location: location, day: day, includeFollowingDay: includeFollowingDay,
+                              timeout: timeout, allowCached: true).tables
     }
 
-    private func predictions(port: String?, location: MSILCurrent.Location, day: String,
+    private func predictions(location: MSILCurrent.Location, day: String,
                              includeFollowingDay: Bool, timeout: TimeInterval,
                              allowCached: Bool) async throws -> (tables: [TideTable], savedAt: Date?) {
         guard TideTable.validDay(day) else { throw MSILTide.Invalid.prediction }
         try Task.checkCancellation()
         let days = Self.days(from: day, includeFollowingDay: includeFollowingDay)
         do {
-            guard let port else { throw MSILTide.Invalid.station }
-            let year = Self.year(of: day)
-            let data = try await fetch(port: port, year: year, timeout: timeout)
-            let sameYear = days.filter { Self.year(of: $0) == year }
-            let tables = try Self.tables(from: data, port: port, year: year, days: sameYear)
-            guard tables.first?.day == day else { throw MSILTide.Invalid.prediction }
+            let station = try await station(for: location, timeout: timeout)
+            let first = try await fetchTide(station: station, day: day, timeout: timeout)
             try Task.checkCancellation()
-            let savedAt = Cache.save(data, port: port, year: year)
-            guard let next = days.last, Self.year(of: next) != year else { return (tables, savedAt) }
-            let nextYear = Self.year(of: next)
+            let tables = [first.table]
+            let savedAt = first.savedAt
+            guard let next = days.last, next != day else { return (tables, savedAt) }
             do {
-                let data = try await fetch(port: port, year: nextYear, timeout: timeout)
-                let following = try Self.tables(from: data, port: port, year: nextYear, days: [next])
+                let following = try await fetchTide(station: station, day: next, timeout: timeout)
                 try Task.checkCancellation()
-                if !following.isEmpty { _ = Cache.save(data, port: port, year: nextYear) }
-                return (tables + following, savedAt)
+                return (tables + [following.table], savedAt)
             } catch {
                 try Task.checkCancellation()
-                return (tables + Self.saved(port: port, location: location, days: [next]).map(\.table), savedAt)
+                return (tables + Self.saved(location: location, days: [next]).map(\.table), savedAt)
             }
         } catch {
             try Task.checkCancellation()
-            let cached = allowCached ? Self.saved(port: port, location: location, days: days) : []
+            let cached = allowCached ? Self.saved(location: location, days: days) : []
             guard let first = cached.first, first.table.day == day else { throw error }
             return (cached.map(\.table), first.savedAt)
         }
     }
 
-    private func fetch(port: String, year: Int, timeout: TimeInterval) async throws -> Data {
-        let base = bundle.object(forInfoDictionaryKey: "MSILRelayBaseURL") as? String ?? ""
-        let request = try MSILCurrent.relayRequest(baseURL: base, path: "/tide", query: [
-            URLQueryItem(name: "port", value: port), URLQueryItem(name: "year", value: String(year)),
-        ], timeout: timeout)
-        return try await MSILTransport.responseData(for: request, session: session)
+    private func station(for location: MSILCurrent.Location, timeout: TimeInterval) async throws -> MSILTide.Station {
+        let stations: [MSILTide.Station]
+        if let cached = Cache.read("stations.json"), let parsed = try? MSILTide.stations(from: cached) {
+            stations = parsed
+        } else {
+            let request = try MSILCurrent.relayRequest(baseURL: relayBaseURL, path: "/tide/station", query: [],
+                                                       timeout: timeout)
+            let data = try await MSILTransport.responseData(for: request, session: session)
+            stations = try MSILTide.stations(from: data)
+            Cache.save(data, name: "stations.json")
+        }
+        guard let station = MSILTide.nearestStation(to: location, in: stations) else {
+            throw MSILTide.Invalid.station
+        }
+        return station
     }
 
-    private static func tables(from data: Data, port: String, year: Int, days: [String]) throws -> [TideTable] {
-        let input = try JSONDecoder().decode(AnnualTable.self, from: data)
-        let source = input.source.url
-        guard input.port == port, input.year == year, !input.attribution.isEmpty,
-              source.scheme == "https", source.host == "www.data.jma.go.jp" else {
-            throw MSILTide.Invalid.prediction
-        }
-        let attribution = TideTable.Attribution(text: input.attribution, url: input.source.url)
-        return try days.compactMap { day in
-            guard let match = input.days.first(where: { $0.day == day }) else { return nil }
-            return try TideTable.validated(match, attribution: attribution)
-        }
+    private func fetchTide(station: MSILTide.Station, day: String,
+                           timeout: TimeInterval) async throws -> (table: TideTable, savedAt: Date?) {
+        let date = day.replacingOccurrences(of: "-", with: "")
+        let request = try MSILCurrent.relayRequest(baseURL: relayBaseURL, path: "/tide", query: [
+            URLQueryItem(name: "stationCode", value: station.code),
+            URLQueryItem(name: "date", value: date),
+        ], timeout: timeout)
+        let data = try await MSILTransport.responseData(for: request, session: session)
+        let table = try MSILTide.prediction(from: data, station: station, day: day)
+        guard !table.isEmpty else { throw MSILTide.Invalid.prediction }
+        let savedAt = Cache.save(data, name: "tide-\(station.code)-\(day).json")
+        return (table, savedAt)
     }
 
     public func cachedPredictions(for spot: MSILTide.Spot, day: String) -> [TideTable] {
@@ -99,28 +96,18 @@ public struct MSILTideClient: Sendable {
         -> (tables: [TideTable], savedAt: Date?) {
         guard TideTable.validDay(day) else { return ([], nil) }
         let days = Self.days(from: day, includeFollowingDay: includeFollowingDay)
-        let saved = Self.saved(port: Self.catalog?.spots[spot.id]?.code, location: spot.location, days: days)
+        let saved = Self.saved(location: spot.location, days: days)
         return (saved.map(\.table), saved.first { $0.table.day == day }?.savedAt)
     }
 
-    private static func saved(port: String?, location: MSILCurrent.Location,
+    private static func saved(location: MSILCurrent.Location,
                               days: [String]) -> [(table: TideTable, savedAt: Date?)] {
-        let legacyStation = Cache.read("stations.json")
-            .flatMap { try? MSILTide.stations(from: $0) }
-            .flatMap { MSILTide.nearestStation(to: location, in: $0) }
-        var tables: [String: (TideTable, Date?)] = [:]
-        if let port {
-            for (year, dates) in Dictionary(grouping: days, by: Self.year(of:)) {
-                let file = Cache.annualFile(port: port, year: year)
-                guard let data = try? Data(contentsOf: file),
-                      let loaded = try? Self.tables(from: data, port: port, year: year, days: dates) else { continue }
-                let savedAt = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-                for table in loaded where !table.isEmpty { tables[table.day] = (table, savedAt) }
-            }
+        guard let station = Cache.read("stations.json")
+            .flatMap({ try? MSILTide.stations(from: $0) })
+            .flatMap({ MSILTide.nearestStation(to: location, in: $0) }) else {
+            return []
         }
         return days.compactMap { day in
-            if let saved = tables[day] { return saved }
-            guard let station = legacyStation else { return nil }
             let file = "tide-\(station.code)-\(day).json"
             guard let data = Cache.read(file),
                   let table = try? MSILTide.prediction(from: data, station: station, day: day),
@@ -129,43 +116,9 @@ public struct MSILTideClient: Sendable {
         }
     }
 
-    private static func year(of day: String) -> Int {
-        // Only called for days validated by TideTable or generated from them.
-        Int(day.prefix(4)) ?? 0
-    }
-
     private static func days(from day: String, includeFollowingDay: Bool) -> [String] {
         guard includeFollowingDay, let next = Self.day(after: day), TideTable.validDay(next) else { return [day] }
         return [day, next]
-    }
-
-    private struct AnnualTable: Decodable {
-        struct Source: Decodable { let url: URL }
-        let port: String
-        let year: Int
-        let source: Source
-        let attribution: String
-        let days: [TideTable.Input]
-    }
-
-    private struct Catalog: Decodable {
-        struct Station: Decodable {
-            let latitude: Double
-            let longitude: Double
-            var location: MSILCurrent.Location { .init(latitude: latitude, longitude: longitude) }
-        }
-        struct Mapping: Decodable { let code: String }
-        let stations: [String: Station]
-        let spots: [String: Mapping]
-
-        func nearest(to location: MSILCurrent.Location) -> String? {
-            guard location.isValid else { return nil }
-            return stations.min { left, right in
-                let lhs = location.distanceIndex(to: left.value.location)
-                let rhs = location.distanceIndex(to: right.value.location)
-                return lhs == rhs ? left.key < right.key : lhs < rhs
-            }?.key
-        }
     }
 
     private static func day(after day: String) -> String? {
@@ -178,18 +131,14 @@ public struct MSILTideClient: Sendable {
     }
 
     private enum Cache {
-        static func annualFile(port: String, year: Int) -> URL {
-            URL.cachesDirectory.appendingPathComponent("JMATides", isDirectory: true)
-                .appendingPathComponent("\(port)-\(year).json")
-        }
-
-        static func save(_ data: Data, port: String, year: Int) -> Date? {
-            MSILDiskCache.save(data, to: annualFile(port: port, year: year), protecting: [])
-        }
-
         private static func file(_ name: String) -> URL {
             URL.cachesDirectory.appendingPathComponent("TokyoBayTides", isDirectory: true)
                 .appendingPathComponent(name)
+        }
+
+        @discardableResult
+        static func save(_ data: Data, name: String) -> Date? {
+            MSILDiskCache.save(data, to: file(name), protecting: ["stations.json"])
         }
 
         static func savedAt(_ name: String) -> Date? {
