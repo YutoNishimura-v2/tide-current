@@ -340,18 +340,29 @@ struct CurrentMapScreen: View {
     }
 
     private var speedLegend: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             Text("流速（ノット）").foregroundStyle(.secondary)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), alignment: .leading)], alignment: .leading) {
-                ForEach(CurrentMapDay.SpeedStep.allCases, id: \.self) { step in
-                    HStack(spacing: 3) {
-                        arrow(step).accessibilityHidden(true)
-                        Text(step.label)
-                    }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    speedLegendItems
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), alignment: .leading)], alignment: .leading, spacing: 4) {
+                    speedLegendItems
                 }
             }
         }
         .font(.caption)
+    }
+
+    @ViewBuilder private var speedLegendItems: some View {
+        ForEach(CurrentMapDay.SpeedStep.allCases, id: \.self) { step in
+            HStack(spacing: 3) {
+                arrow(step).accessibilityHidden(true)
+                Text(step.label)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+        }
     }
 
     private func arrow(_ step: CurrentMapDay.SpeedStep) -> some View {
@@ -378,8 +389,8 @@ extension CurrentMapDay.SpeedStep {
     var label: String {
         switch self {
         case .underHalf: "0.5未満"
-        case .halfToOne: "0.5–1未満"
-        case .oneToTwo: "1–2未満"
+        case .halfToOne: "0.5-1"
+        case .oneToTwo: "1-2"
         case .twoOrMore: "2以上"
         }
     }

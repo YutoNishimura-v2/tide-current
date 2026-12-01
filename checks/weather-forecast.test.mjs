@@ -270,3 +270,39 @@ test('Free hourly strip offers Pro wind paywall, home weather card summarizes we
   assert.match(screenshotTests, /capture\("hourly-free", appearance: appearance\)/);
   assert.match(screenshotTests, /element\("map-wind-reading", in: app\)/);
 });
+
+test('Free hourly screenshot reaches hourly-wind-pro-offer and hourly/map layouts avoid clipping at 390pt', () => {
+  const appSwift = readRepoFile('Sources/TideCurrent/TideCurrentApp.swift');
+  assert.match(appSwift, /@State private var expanded = ScreenshotDemo\.pro \|\| ScreenshotDemo\.paywall/);
+
+  const slotMatch = appSwift.match(/@ScaledMetric\(relativeTo: \.caption2\) private var slotWidth: CGFloat = (\d+)/);
+  assert.ok(slotMatch, 'Expected ScaledMetric slotWidth in UnifiedTideCurrentSection');
+  assert.ok(Number(slotMatch[1]) >= 54, `Expected widened slotWidth >= 54, got ${slotMatch[1]}`);
+  assert.match(appSwift, /hourlyStrip\s*\.frame\(width: totalWidth, alignment: \.leading\)\s*\.padding\(\.horizontal, 4\)/);
+  assert.match(appSwift, /String\(format: "%\.1fm\/s", windRow\.speedMs\)\)\s*\.font\(\.caption2\.monospacedDigit\(\)\)\s*\.foregroundStyle\(\.secondary\)\s*\.padding\(\.horizontal, 2\)/);
+  assert.match(appSwift, /\.minimumScaleFactor\(0\.7\)\s*\.padding\(\.horizontal, 2\)\s*\.frame\(width: slotWidth\)/);
+
+  const screenshotTests = readRepoFile('Tests/TideCurrentScreenshots/ScreenshotTests.swift');
+  assert.match(
+    screenshotTests,
+    /app\.navigationBars\.buttons\.firstMatch\.tap\(\)\s*let proWindOffer = app\.buttons\["hourly-wind-pro-offer"\]\s*for _ in 0\.\.<4 \{\s*if proWindOffer\.isHittable \{ break \}\s*app\.swipeDown\(velocity: \.slow\)\s*\}\s*reveal\(proWindOffer\) \{ app\.swipeUp\(velocity: \.slow\) \}/,
+  );
+
+  const mapSwift = readRepoFile('Sources/TideCurrent/CurrentMapScreen.swift');
+  assert.match(mapSwift, /private var speedLegend: some View \{[\s\S]*?ViewThatFits\(in: \.horizontal\) \{\s*HStack\(spacing: 8\) \{\s*speedLegendItems\s*\}/);
+  assert.match(mapSwift, /case \.underHalf: "0\.5未満"/);
+  assert.match(mapSwift, /case \.halfToOne: "0\.5-1"/);
+  assert.match(mapSwift, /case \.oneToTwo: "1-2"/);
+  assert.match(mapSwift, /case \.twoOrMore: "2以上"/);
+
+  // At 390pt viewport width (358pt inside 8pt outer + 8pt inner padding), 4 compact legend items fit in one row.
+  const maxAvailableWidth = 390 - 16 - 16;
+  const arrowWidths = [10, 14, 18, 22].map(size => size + 4);
+  const labelWidths = [44, 32, 22, 34]; // 0.5未満, 0.5-1, 1-2, 2以上 at caption (12pt)
+  const itemWidths = arrowWidths.map((w, i) => w + 3 + labelWidths[i]);
+  const totalLegendRowWidth = itemWidths.reduce((a, b) => a + b, 0) + 8 * 3;
+  assert.ok(
+    totalLegendRowWidth <= maxAvailableWidth,
+    `One-row speed legend (${totalLegendRowWidth}pt) must fit inside 390pt overlay (${maxAvailableWidth}pt)`,
+  );
+});

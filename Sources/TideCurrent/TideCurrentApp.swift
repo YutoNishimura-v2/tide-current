@@ -838,8 +838,8 @@ private struct UnifiedTideCurrentSection: View {
     let windFailed: Bool
     let onOpenPaywall: () -> Void
 
-    @ScaledMetric(relativeTo: .caption2) private var slotWidth: CGFloat = 48
-    @State private var expanded = ScreenshotDemo.pro
+    @ScaledMetric(relativeTo: .caption2) private var slotWidth: CGFloat = 56
+    @State private var expanded = ScreenshotDemo.pro || ScreenshotDemo.paywall
     private var totalWidth: CGFloat { slotWidth * 24 }
     private var currentHour: Int { max(0, min(23, referenceMinute / 60)) }
 
@@ -866,6 +866,7 @@ private struct UnifiedTideCurrentSection: View {
                         ScrollView(.horizontal, showsIndicators: true) {
                             hourlyStrip
                                 .frame(width: totalWidth, alignment: .leading)
+                                .padding(.horizontal, 4)
                                 .padding(.vertical, 4)
                         }
                         .onAppear {
@@ -980,6 +981,7 @@ private struct UnifiedTideCurrentSection: View {
                             Text(String(format: "%.1fm/s", windRow.speedMs))
                                 .font(.caption2.monospacedDigit())
                                 .foregroundStyle(.secondary)
+                                .padding(.horizontal, 2)
                         } else {
                             Text("—").font(.caption2).foregroundStyle(.secondary)
                             Text(" ").font(.caption2)
@@ -988,6 +990,7 @@ private struct UnifiedTideCurrentSection: View {
                 }
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
+                .padding(.horizontal, 2)
                 .frame(width: slotWidth)
                 .padding(.vertical, 6)
                 .background(isNow ? Color.red.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 6))

@@ -134,8 +134,11 @@ final class ScreenshotTests: XCTestCase {
 
         app.buttons["閉じる"].tap()
         app.navigationBars.buttons.firstMatch.tap()
-        tap(element("hourly-strip-toggle", in: app), in: app)
         let proWindOffer = app.buttons["hourly-wind-pro-offer"]
+        for _ in 0..<4 {
+            if proWindOffer.isHittable { break }
+            app.swipeDown(velocity: .slow)
+        }
         reveal(proWindOffer) { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(proWindOffer.label.contains("風：Proで1時間ごとに表示"),
                       "Expected Pro wind offer row in free hourly strip: \(proWindOffer.label)")
