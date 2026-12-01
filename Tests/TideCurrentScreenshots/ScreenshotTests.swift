@@ -44,6 +44,12 @@ final class ScreenshotTests: XCTestCase {
         reveal(weatherCard) { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(weatherCard.label.contains("波 ０．５メートル"),
                       "Expected JMA wave text on weather card: \(weatherCard.label)")
+        XCTAssertTrue(weatherCard.label.contains("晴れ"),
+                      "Expected JMA weather text on weather card: \(weatherCard.label)")
+        XCTAssertTrue(weatherCard.label.contains("降水確率"),
+                      "Expected JMA rain chance on weather card: \(weatherCard.label)")
+        XCTAssertTrue(weatherCard.label.contains("m/s"),
+                      "Expected Pro current-hour wind on weather card: \(weatherCard.label)")
         let jmaWeatherCredit = element("jma-weather-credit", in: app)
         reveal(jmaWeatherCredit) { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(jmaWeatherCredit.label.contains("気象庁"),
@@ -61,9 +67,13 @@ final class ScreenshotTests: XCTestCase {
         let hour = app.staticTexts["map-hour"]
         XCTAssertTrue(hour.waitForExistence(timeout: 8))
         XCTAssertEqual(hour.label, "11月26日 09:00 日本時間")
+        let mapWind = element("map-wind-reading", in: app)
+        XCTAssertTrue(mapWind.waitForExistence(timeout: 5), "Pro map wind line missing")
+        XCTAssertEqual(mapWind.label, "風：南 4.5m/s")
         let next = app.buttons["map-next-hour"]
         for _ in 0..<3 { tap(next, in: app) }
         XCTAssertEqual(hour.label, "11月26日 12:00 日本時間")
+        XCTAssertEqual(mapWind.label, "風：南南東 5.3m/s")
         let reference = element("map-reference-reading", in: app)
         XCTAssertTrue(reference.exists)
         XCTAssertEqual(reference.label, "基準点 南南西へ 0.06 ノット")
@@ -105,6 +115,18 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(purchase.isEnabled, "Purchase button must be enabled in screenshot demo")
         XCTAssertTrue(purchase.isHittable, "Purchase button must be hittable in the first paywall screen")
         capture("paywall", appearance: appearance)
+
+        app.buttons["閉じる"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        tap(element("hourly-strip-toggle", in: app), in: app)
+        let proWindOffer = app.buttons["hourly-wind-pro-offer"]
+        reveal(proWindOffer) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(proWindOffer.label.contains("風：Proで1時間ごとに表示"),
+                      "Expected Pro wind offer row in free hourly strip: \(proWindOffer.label)")
+        capture("hourly-free", appearance: appearance)
+        proWindOffer.tap()
+        XCTAssertTrue(app.navigationBars["有料プラン"].waitForExistence(timeout: 5),
+                      "Free hourly wind offer did not present the paywall")
 
         app.terminate()
         app.launchArguments = [

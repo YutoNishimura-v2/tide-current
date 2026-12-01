@@ -38,6 +38,11 @@ public struct HourlyWindBatch: Equatable, Sendable {
         self.legalURL = legalURL
     }
 
+    public func wind(for day: String, hour: Int) -> HourlyWind? {
+        let target = day.replacingOccurrences(of: "-", with: "") + String(format: "%02d00", hour)
+        return rows.first { $0.time == target }
+    }
+
     public static func parseSample(_ data: Data) throws -> [HourlyWind] {
         let file = try JSONDecoder().decode(SampleFile.self, from: data)
         return file.hourly

@@ -19,6 +19,7 @@ struct CurrentMapScreen: View {
     @State private var result: DayResult?
     @State private var retry = 0
     @State private var tideResult: (day: String, spotID: String, table: TideTable?, issue: PredictionIssue?, savedAt: Date?)?
+    @State private var windResult: (key: String, batch: HourlyWindBatch?)?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var area: MSILCurrentArea? {
@@ -112,6 +113,16 @@ struct CurrentMapScreen: View {
         .task(id: plan == .pro ? loadKey : nil) {
             isPlaying = false
             if plan == .pro, let area { await load(day: day, area: area) }
+        }
+        .task(id: plan == .pro ? loadKey : nil) {
+            guard plan == .pro, let fishingSpot else {
+                windResult = nil
+                return
+            }
+            let key = loadKey
+            let batch = await WeatherKitWindClient.shared.hourlyWind(for: fishingSpot, day: day, now: ScreenshotDemo.referenceTime)
+            guard !Task.isCancelled else { return }
+            windResult = (key, batch)
         }
         .task(id: plan == .pro ? loadKey : nil) {
             guard plan == .pro, let fishingSpot else { return }
@@ -281,6 +292,8 @@ struct CurrentMapScreen: View {
     }
 
     private func hourControls(marks: [CurrentMapDay.Mark]) -> some View {
+        let dayString = PaidPredictions.day(date)
+        let wind = windResult?.key == loadKey ? windResult?.batch?.wind(for: dayString, hour: hour) : nil
         let month = Self.calendar.component(.month, from: date)
         let day = Self.calendar.component(.day, from: date)
         let time = String(format: "%02d:00", hour)
@@ -317,6 +330,12 @@ struct CurrentMapScreen: View {
                 }
                 .buttonStyle(.bordered)
                 .accessibilityLabel(isPlaying ? "一時停止" : "再生")
+            }
+            if let wind {
+                Text("風：\(HourlyWind.directionLabel(degrees: wind.directionDegrees)) \(String(format: "%.1f", wind.speedMs))m/s")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("map-wind-reading")
             }
             CurrentHourSlider(hour: $hour, marks: marks) { isPlaying = false }
         }

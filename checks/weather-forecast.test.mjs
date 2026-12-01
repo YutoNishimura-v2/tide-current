@@ -246,4 +246,27 @@ test('ScreenshotDemo supports -screenshot-pro and ScreenshotTests captures hourl
 
   const exportScript = readRepoFile('scripts/export-ci-shots.py');
   assert.match(exportScript, /"hourly-wind":/);
+  assert.match(exportScript, /"hourly-free":/);
+});
+
+test('Free hourly strip offers Pro wind paywall, home weather card summarizes weather/pop/wind, and Pro map shows hourly wind', () => {
+  const hourlyWindSwift = readRepoFile('Sources/TideDomain/HourlyWind.swift');
+  assert.match(hourlyWindSwift, /public func wind\(for day: String, hour: Int\) -> HourlyWind\?/);
+
+  const subscriptionsSwift = readRepoFile('Sources/TideCurrent/Subscriptions.swift');
+  assert.match(subscriptionsSwift, /case lockedMap, notificationToggle\(Bool\), hourlyWind/);
+
+  const appSwift = readRepoFile('Sources/TideCurrent/TideCurrentApp.swift');
+  assert.match(appSwift, /Text\("風：Proで1時間ごとに表示"\)/);
+  assert.match(appSwift, /\.accessibilityIdentifier\("hourly-wind-pro-offer"\)/);
+  assert.match(appSwift, /forecast\.pops\.first\?\.percent/);
+  assert.match(appSwift, /weatherSummaryLine\(forecast: forecast, includeWeather: true\)/);
+
+  const mapSwift = readRepoFile('Sources/TideCurrent/CurrentMapScreen.swift');
+  assert.match(mapSwift, /private func hourControls\(marks: \[CurrentMapDay\.Mark\]\)/);
+  assert.match(mapSwift, /\.accessibilityIdentifier\("map-wind-reading"\)/);
+
+  const screenshotTests = readRepoFile('Tests/TideCurrentScreenshots/ScreenshotTests.swift');
+  assert.match(screenshotTests, /capture\("hourly-free", appearance: appearance\)/);
+  assert.match(screenshotTests, /element\("map-wind-reading", in: app\)/);
 });

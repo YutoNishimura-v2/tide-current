@@ -84,4 +84,23 @@ final class JMAWeatherTests: XCTestCase {
             HourlyWind(time: "202611261000", speedMs: 4.8, directionDegrees: 175),
         ])
     }
+
+    func testHourlyWindSelectionByDayAndHour() {
+        let batch = HourlyWindBatch(
+            rows: [
+                HourlyWind(time: "202611260900", speedMs: 4.5, directionDegrees: 180),
+                HourlyWind(time: "202611261200", speedMs: 5.3, directionDegrees: 165),
+            ],
+            isSample: true
+        )
+        let nine = batch.wind(for: "2026-11-26", hour: 9)
+        XCTAssertEqual(nine?.speedMs, 4.5)
+        XCTAssertEqual(nine.map { HourlyWind.directionLabel(degrees: $0.directionDegrees) }, "南")
+
+        let twelve = batch.wind(for: "2026-11-26", hour: 12)
+        XCTAssertEqual(twelve?.speedMs, 5.3)
+        XCTAssertEqual(twelve.map { HourlyWind.directionLabel(degrees: $0.directionDegrees) }, "南南東")
+        XCTAssertNotEqual(nine, twelve)
+        XCTAssertNil(batch.wind(for: "2026-11-26", hour: 15))
+    }
 }

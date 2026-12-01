@@ -11,11 +11,11 @@ enum Plan: Equatable {
 }
 
 enum PaywallTrigger {
-    case lockedMap, notificationToggle(Bool)
+    case lockedMap, notificationToggle(Bool), hourlyWind
 
     var requestsAccess: Bool {
         switch self {
-        case .lockedMap: return true
+        case .lockedMap, .hourlyWind: return true
         case .notificationToggle(let enabled): return enabled
         }
     }
