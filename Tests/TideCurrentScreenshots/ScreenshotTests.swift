@@ -90,7 +90,8 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertFalse(purchase.frame.isEmpty, "Purchase button has no frame")
         XCTAssertTrue(paywallViewport.contains(purchase.frame),
                       "Purchase button \(purchase.frame) is not inside the first viewport \(paywallViewport)")
-        XCTAssertFalse(purchase.isEnabled, "Screenshot demo must keep purchase disabled")
+        XCTAssertTrue(purchase.isEnabled, "Purchase button must be enabled in screenshot demo")
+        XCTAssertTrue(purchase.isHittable, "Purchase button must be hittable in the first paywall screen")
         capture("paywall", appearance: appearance)
     }
 

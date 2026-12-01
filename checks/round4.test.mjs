@@ -287,7 +287,7 @@ test('shared light and dark capture verifies the selected map time and reference
   assert.match(mapFlow, /XCTAssertEqual\(reference\.label, "基準点 南南西へ 0\.06 ノット"\)/);
 });
 
-test('both screenshot appearances open the paywall from the free map and scroll to verify the disabled purchase', () => {
+test('both screenshot appearances open the paywall from the free map and verify the enabled purchase button', () => {
   const uiTest = readFileSync(
     new URL('../Tests/TideCurrentScreenshots/ScreenshotTests.swift', import.meta.url), 'utf8',
   );
@@ -305,7 +305,25 @@ test('both screenshot appearances open the paywall from the free map and scroll 
     'Wait for the visible sheet before searching for an offscreen row');
   assert.match(paywallFlow, /let yearlyOption = element\("plan-yearly", in: app\)[\s\S]+?paywallViewport\.contains\(yearlyOption\.frame\)/);
   assert.match(paywallFlow, /let monthlyOption = element\("plan-monthly", in: app\)[\s\S]+?paywallViewport\.contains\(monthlyOption\.frame\)/);
-  assert.match(paywallFlow, /let purchase = app\.buttons\["purchase-plan"\][\s\S]+?paywallViewport\.contains\(purchase\.frame\)[\s\S]+?XCTAssertFalse\(purchase\.isEnabled[\s\S]+?capture\("paywall", appearance: appearance\)/);
+  assert.match(paywallFlow, /let purchase = app\.buttons\["purchase-plan"\][\s\S]+?paywallViewport\.contains\(purchase\.frame\)[\s\S]+?XCTAssertTrue\(purchase\.isEnabled[\s\S]+?XCTAssertTrue\(purchase\.isHittable[\s\S]+?capture\("paywall", appearance: appearance\)/);
+});
+
+test('paywall purchase button is a high-contrast filled primary button directly under the plan picker', () => {
+  const subscriptions = swiftSource('TideCurrent', 'Subscriptions');
+  const accentColors = JSON.parse(readFileSync(
+    new URL('../Sources/TideCurrent/Assets.xcassets/AccentColor.colorset/Contents.json', import.meta.url), 'utf8',
+  ));
+  assert.ok(accentColors.colors.length >= 2, 'AccentColor must define universal and dark appearances');
+  for (const entry of accentColors.colors) {
+    const { red, green, blue } = entry.color.components;
+    const linearize = v => (Number(v) <= 0.04045 ? Number(v) / 12.92 : ((Number(v) + 0.055) / 1.055) ** 2.4);
+    const luminance = 0.2126 * linearize(red) + 0.7152 * linearize(green) + 0.0722 * linearize(blue);
+    const contrastWithWhite = 1.05 / (luminance + 0.05);
+    assert.ok(contrastWithWhite >= 4.5, `AccentColor contrast with white (${contrastWithWhite.toFixed(2)}) must be >= 4.5`);
+  }
+  assert.match(subscriptions, /Picker\("契約期間", selection: \$selection\)[\s\S]+?\.pickerStyle\(\.inline\)\s*Button \{[\s\S]+?ProgressView\(\)[\s\S]+?\.foregroundStyle\(\.white\)[\s\S]+?\.frame\(maxWidth: \.infinity, minHeight: 52\)[\s\S]+?\.background\([\s\S]+?Color\.accentColor[\s\S]+?\.accessibilityIdentifier\("purchase-plan"\)\s*\.disabled\(purchaseDisabled\)/);
+  assert.match(subscriptions, /case \.yearly:\s*if trialShown \{ return "14日間無料で試す" \}[\s\S]+?case \.monthly:[\s\S]+?return "月額\\\(price\(\.monthly\)\)で始める"/);
+  assert.match(subscriptions, /private var purchaseDisabled: Bool \{\s*\(!ScreenshotDemo\.enabled && selectedProduct == nil\) \|\| busy \|\| loading \|\| subscriptions\.plan == \.pro/);
 });
 
 test('the home says its data is a demo in exactly one place', () => {

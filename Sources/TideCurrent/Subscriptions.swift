@@ -135,6 +135,22 @@ struct Paywall: View {
         selection == .yearly && (ScreenshotDemo.enabled || (selectedProduct != nil && annualTrial))
     }
 
+    private var purchaseDisabled: Bool {
+        (!ScreenshotDemo.enabled && selectedProduct == nil) || busy || loading || subscriptions.plan == .pro
+    }
+
+    private var purchaseButtonTitle: String {
+        switch selection {
+        case .yearly:
+            if trialShown { return "14日間無料で試す" }
+            guard selectedProduct != nil || ScreenshotDemo.enabled else { return "年額プランで始める" }
+            return "年額\(price(.yearly))で始める"
+        case .monthly:
+            guard selectedProduct != nil || ScreenshotDemo.enabled else { return "月額プランで始める" }
+            return "月額\(price(.monthly))で始める"
+        }
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -152,6 +168,32 @@ struct Paywall: View {
                         }
                     }
                     .pickerStyle(.inline)
+                    Button {
+                        Task { await purchase() }
+                    } label: {
+                        HStack(spacing: 8) {
+                            if loading || busy {
+                                ProgressView()
+                                    .tint(.white)
+                                Text(loading ? "料金を読み込み中" : "処理中")
+                            } else {
+                                Text(purchaseButtonTitle)
+                            }
+                        }
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .background(
+                            Color.accentColor.opacity(selectedProduct == nil && !ScreenshotDemo.enabled && !loading ? 0.45 : 1),
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+                    .listRowBackground(Color.clear)
+                    .accessibilityIdentifier("purchase-plan")
+                    .disabled(purchaseDisabled)
                     if let annualSavings {
                         Text(annualSavings).font(.footnote).foregroundStyle(.secondary)
                     }
@@ -162,14 +204,7 @@ struct Paywall: View {
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
-                    if loading { ProgressView("料金を読み込み中") }
                     if let message { Text(message).foregroundStyle(.secondary) }
-                    Button(trialShown ? "14日間無料で試す" : "登録する") {
-                        Task { await purchase() }
-                    }
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("purchase-plan")
-                    .disabled(selectedProduct == nil || busy || loading || subscriptions.plan == .pro)
                     if !ScreenshotDemo.enabled && !loading && products.count < SubscriptionOption.allCases.count {
                         Button("料金を再読み込み") { Task { await load() } }
                             .frame(minHeight: 44)

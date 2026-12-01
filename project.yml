@@ -84,6 +84,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.yutonishimura-v2.tidecurrent
         # Restore AppIcon when the approved icon is added to the asset catalog.
         ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         MSIL_RELAY_BASE_URL: ""
         CATCH_CLOUDKIT_CONTAINER: ""
         TARGETED_DEVICE_FAMILY: "1"
