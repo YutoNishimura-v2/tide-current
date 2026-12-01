@@ -829,6 +829,7 @@ private struct UnifiedTideCurrentSection: View {
     let windFailed: Bool
 
     @ScaledMetric(relativeTo: .caption2) private var slotWidth: CGFloat = 48
+    @State private var expanded = ScreenshotDemo.pro
     private var totalWidth: CGFloat { slotWidth * 24 }
     private var currentHour: Int { max(0, min(23, referenceMinute / 60)) }
 
@@ -852,7 +853,7 @@ private struct UnifiedTideCurrentSection: View {
         let hasAnyData = hasTideCurve || !currentRows.isEmpty
         if hasAnyData {
             Section {
-                DisclosureGroup("1時間ごとの潮位・潮流") {
+                DisclosureGroup("1時間ごとの潮位・潮流", isExpanded: $expanded) {
                     ScrollViewReader { proxy in
                         ScrollView(.horizontal, showsIndicators: true) {
                             hourlyStrip
@@ -886,6 +887,7 @@ private struct UnifiedTideCurrentSection: View {
                             }
                             HStack(spacing: 8) {
                                 Text(HourlyWindBatch.appleWeatherMark)
+                                    .accessibilityIdentifier("apple-weather-credit")
                                 Link("法的情報", destination: windBatch.legalURL)
                             }
                         }
@@ -964,6 +966,7 @@ private struct UnifiedTideCurrentSection: View {
                 .background(isNow ? Color.red.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
                 .id(hour)
                 .accessibilityElement(children: .ignore)
+                .accessibilityIdentifier("hourly-slot-\(hour)")
                 .accessibilityLabel("\(hour)時、\(speed)、\(tide)\(windVoice)\(turn)\(slack)")
             }
         }
@@ -1029,10 +1032,21 @@ private struct WeatherSection: View {
                                         .background(Color.orange.opacity(0.18), in: Capsule())
                                 }
                             }
+                            if let wave = forecast.todayWave {
+                                Text("波 \(wave)")
+                                    .font(.title3.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(2)
+                            } else if let weather = forecast.todayWeather {
+                                Text(weather)
+                                    .font(.title3.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(2)
+                            }
                             if let wind = forecast.todayWind {
                                 Text(wind)
                                     .font(.subheadline)
-                                    .foregroundStyle(.primary)
+                                    .foregroundStyle(.secondary)
                                     .lineLimit(2)
                             }
                         }

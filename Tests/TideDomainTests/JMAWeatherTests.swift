@@ -38,6 +38,9 @@ final class JMAWeatherTests: XCTestCase {
         XCTAssertEqual(forecast.days.map(\.weather), ["晴れ", "晴れ　昼前　から　くもり"])
         XCTAssertEqual(forecast.days.map(\.wind), ["南の風　後　北の風", "北の風　後　東の風"])
         XCTAssertEqual(forecast.days.map { $0.wave ?? "" }, ["０．５メートル", "０．５メートル"])
+        XCTAssertEqual(forecast.todayWave, "０．５メートル")
+        XCTAssertEqual(forecast.todayWeather, "晴れ")
+        XCTAssertEqual(forecast.todayWind, "南の風　後　北の風")
         XCTAssertEqual(forecast.pops.map(\.percent), ["0", "10"])
 
         XCTAssertFalse(forecast.isStale(at: forecast.reportDatetime.addingTimeInterval(24 * 3600)))

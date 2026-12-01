@@ -98,7 +98,7 @@ test('spot screen puts the tide countdown first and fits the whole tide curve ab
   assert.match(app, /\.task\(id: updatesCountdown\) \{[\s\S]*?Task\.sleep\(for: \.seconds\(delay\)\)/);
 
   const unified = app.match(/private struct UnifiedTideCurrentSection: View \{[\s\S]+?\n\}/)[0];
-  assert.match(unified, /Section \{\s*DisclosureGroup\("1時間ごとの潮位・潮流"\) \{[\s\S]+?ScrollView\(\.horizontal[\s\S]+?hourlyStrip/);
+  assert.match(unified, /Section \{\s*DisclosureGroup\("1時間ごとの潮位・潮流"(?:, isExpanded: \$expanded)?\) \{[\s\S]+?ScrollView\(\.horizontal[\s\S]+?hourlyStrip/);
   assert.doesNotMatch(unified, /Chart|tideCurve/);
   const chart = app.match(/private struct TideDayChart: View \{[\s\S]+?\n\}/)[0];
   assert.match(chart, /\.frame\(height: min\(chartHeight, 320\)\)\s+\.frame\(maxWidth: \.infinity\)/);

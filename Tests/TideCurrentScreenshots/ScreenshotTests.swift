@@ -42,6 +42,8 @@ final class ScreenshotTests: XCTestCase {
 
         let weatherCard = element("weather-card", in: app)
         reveal(weatherCard) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(weatherCard.label.contains("波 ０．５メートル"),
+                      "Expected JMA wave text on weather card: \(weatherCard.label)")
         let jmaWeatherCredit = element("jma-weather-credit", in: app)
         reveal(jmaWeatherCredit) { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(jmaWeatherCredit.label.contains("気象庁"),
@@ -103,6 +105,22 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(purchase.isEnabled, "Purchase button must be enabled in screenshot demo")
         XCTAssertTrue(purchase.isHittable, "Purchase button must be hittable in the first paywall screen")
         capture("paywall", appearance: appearance)
+
+        app.terminate()
+        app.launchArguments = [
+            "-screenshot-demo", "-screenshot-pro", "-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"
+        ]
+        if appearance == "dark" { app.launchArguments.append("-screenshot-dark") }
+        app.launch()
+        let appleWeather = element("apple-weather-credit", in: app)
+        reveal(appleWeather) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(appleWeather.label.contains("Weather"),
+                      "Expected Apple Weather attribution on hourly wind strip: \(appleWeather.label)")
+        let currentSlot = element("hourly-slot-9", in: app)
+        XCTAssertTrue(currentSlot.waitForExistence(timeout: 5), "Hourly strip slot 9 missing")
+        XCTAssertTrue(currentSlot.label.contains("風"), "Expected wind direction in hourly slot: \(currentSlot.label)")
+        XCTAssertTrue(currentSlot.label.contains("メートル"), "Expected wind speed in hourly slot: \(currentSlot.label)")
+        capture("hourly-wind", appearance: appearance)
     }
 
     @MainActor

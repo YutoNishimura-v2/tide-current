@@ -214,3 +214,36 @@ test('WeatherKit entitlement is configured and release builds never fall back to
   assert.match(appSwift, /if isPro, windFailed \{\s*Text\("風の予報を取得できませんでした"\)/);
   assert.match(appSwift, /if isPro, windBatch != nil \{/);
 });
+
+test('Home weather card leads with unmodified JMA wave text (or weather when no waves) and wind below', () => {
+  const jmaSwift = readRepoFile('Sources/TideDomain/JMAWeather.swift');
+  assert.match(jmaSwift, /public var todayWeather: String\? \{ days\.first\?\.weather \}/);
+  assert.match(jmaSwift, /public var todayWind: String\? \{ days\.first\?\.wind \}/);
+  assert.match(jmaSwift, /public var todayWave: String\? \{\s*guard let wave = days\.first\?\.wave, !wave\.isEmpty else \{ return nil \}\s*return wave\s*\}/);
+
+  const appSwift = readRepoFile('Sources/TideCurrent/TideCurrentApp.swift');
+  assert.match(
+    appSwift,
+    /if let wave = forecast\.todayWave \{\s*Text\("波 \\\(wave\)"\)\s*\.font\(\.title3\.weight\(\.semibold\)\)\s*\.foregroundStyle\(\.primary\)[\s\S]*?\} else if let weather = forecast\.todayWeather \{\s*Text\(weather\)\s*\.font\(\.title3\.weight\(\.semibold\)\)\s*\.foregroundStyle\(\.primary\)[\s\S]*?\}\s*if let wind = forecast\.todayWind \{\s*Text\(wind\)\s*\.font\(\.subheadline\)\s*\.foregroundStyle\(\.secondary\)/,
+  );
+  // JMA text must not be rewritten or converted in WeatherSection.
+  assert.doesNotMatch(appSwift, /forecast\.todayWave[^}]*replacingOccurrences|forecast\.todayWeather[^}]*replacingOccurrences/);
+});
+
+test('ScreenshotDemo supports -screenshot-pro and ScreenshotTests captures hourly-wind in light and dark', () => {
+  const demoSwift = readRepoFile('Sources/TideCurrent/ScreenshotDemo.swift');
+  assert.match(demoSwift, /static let pro = enabled && ProcessInfo\.processInfo\.arguments\.contains\("-screenshot-pro"\)/);
+
+  const appSwift = readRepoFile('Sources/TideCurrent/TideCurrentApp.swift');
+  assert.match(appSwift, /@State private var expanded = ScreenshotDemo\.pro/);
+  assert.match(appSwift, /DisclosureGroup\("1時間ごとの潮位・潮流", isExpanded: \$expanded\)/);
+  assert.match(appSwift, /\.accessibilityIdentifier\("apple-weather-credit"\)/);
+
+  const screenshotTests = readRepoFile('Tests/TideCurrentScreenshots/ScreenshotTests.swift');
+  assert.match(screenshotTests, /"-screenshot-pro"/);
+  assert.match(screenshotTests, /capture\("hourly-wind", appearance: appearance\)/);
+  assert.match(screenshotTests, /weatherCard\.label\.contains\("波 ０．５メートル"\)/);
+
+  const exportScript = readRepoFile('scripts/export-ci-shots.py');
+  assert.match(exportScript, /"hourly-wind":/);
+});

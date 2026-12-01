@@ -13,6 +13,7 @@ enum ScreenshotDemo {
     }()
 
     static let paywall = enabled && ProcessInfo.processInfo.arguments.contains("-screenshot-paywall")
+    static let pro = enabled && ProcessInfo.processInfo.arguments.contains("-screenshot-pro")
     static var colorScheme: ColorScheme? {
         guard enabled else { return nil }
         return ProcessInfo.processInfo.arguments.contains("-screenshot-dark") ? .dark : .light

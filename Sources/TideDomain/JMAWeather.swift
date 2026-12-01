@@ -39,7 +39,12 @@ public struct JMAWeatherForecast: Equatable, Sendable {
     public let days: [DayForecast]
     public let pops: [PrecipitationSlot]
 
+    public var todayWeather: String? { days.first?.weather }
     public var todayWind: String? { days.first?.wind }
+    public var todayWave: String? {
+        guard let wave = days.first?.wave, !wave.isEmpty else { return nil }
+        return wave
+    }
 
     public func isStale(at now: Date) -> Bool {
         now > reportDatetime.addingTimeInterval(24 * 3600)

@@ -10,6 +10,7 @@ from pathlib import Path
 APPEARANCES = ("light", "dark")
 SCREENS = {
     "home": "ホーム",
+    "hourly-wind": "1時間ごとの風・潮流",
     "current-detail": "潮流カードの詳細",
     "map-plus-3h": "潮流マップ（3時間後）",
     "catch-entry": "釣果の入力",
