@@ -155,7 +155,7 @@ struct Paywall: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("釣り場の風と潮流を、1時間ごとに同じ帯で")
+                    Text("風と潮が合う釣れる時間帯を1画面で")
                         .font(.headline)
                         .accessibilityAddTraits(.isHeader)
                 }
@@ -187,9 +187,9 @@ struct Paywall: View {
                     }
                 }
                 Section {
-                    Text("無料：東京湾20地点で7日先までの潮見表、潮流の表示例、釣果記録")
-                    Label("有料：30日先までの潮汐と、選んだ日の東京湾の毎時潮流", systemImage: "calendar")
-                    Label("釣り場ごとの1時間ごとの風（Apple Weather）", systemImage: "wind")
+                    Text("無料：東京湾20地点の7日先までの潮見表・今日の潮流（1時間ごと）・釣果記録")
+                    Label("有料：30日先の週末釣行を先読み（潮汐・東京湾の毎時潮流）", systemImage: "calendar")
+                    Label("釣り場ごとの1時間ごとの風を潮と並べて表示（Apple Weather）", systemImage: "wind")
                     Label("東京湾20地点限定の潮流マップと転流・潮止まり通知", systemImage: "map")
                     Label("伊勢湾・瀬戸内海・九州・沖縄の追加40地点の潮汐", systemImage: "water.waves")
                     Label("釣果の集計とCSV書き出し", systemImage: "chart.bar")

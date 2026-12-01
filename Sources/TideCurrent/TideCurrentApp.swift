@@ -262,9 +262,8 @@ private struct TideScreen: View {
                         snapshot: activeWeatherSnapshot,
                         failed: weatherFailed,
                         now: now,
-                        currentWind: subscriptions.plan == .pro
-                            ? activeWindBatch?.rows.first { $0.time == PaidPredictions.currentHourSlot(at: now) }
-                            : nil
+                        isPro: subscriptions.plan == .pro,
+                        currentWind: activeWindBatch?.rows.first { $0.time == PaidPredictions.currentHourSlot(at: now) }
                     ) {
                         weatherRetry += 1
                     }
@@ -337,7 +336,7 @@ private struct TideScreen: View {
                     let currentBatch = forecastCurrent ?? visibleNowCurrent
                     let tideSources = [activeTideTable, followingTideTable].compactMap { $0 }
                     let hasWeather = activeWeatherSnapshot != nil
-                    let hasAppleWind = subscriptions.plan == .pro && activeWindBatch != nil
+                    let hasAppleWind = activeWindBatch != nil
                     if !tideSources.isEmpty || currentBatch != nil || hasWeather || hasAppleWind {
                         Section {
                             DisclosureGroup("予測データの出典") {
@@ -349,7 +348,7 @@ private struct TideScreen: View {
                                 if hasWeather {
                                     jmaWeatherCredit()
                                 }
-                                if let windBatch = activeWindBatch, subscriptions.plan == .pro {
+                                if let windBatch = activeWindBatch {
                                     appleWeatherCredit(legalURL: windBatch.legalURL)
                                 }
                             }
@@ -556,7 +555,7 @@ private struct TideScreen: View {
     }
 
     private var activeWindBatch: HourlyWindBatch? {
-        guard subscriptions.plan == .pro, let state = windState, state.key == tideKey else { return nil }
+        guard let state = windState, state.key == tideKey else { return nil }
         return state.batch
     }
 
@@ -812,7 +811,7 @@ private struct TideScreen: View {
 
     @MainActor
     private func loadWind(for spot: MSILTide.Spot?, day: String) async {
-        guard subscriptions.plan == .pro, let spot else {
+        guard let spot else {
             windState = nil
             return
         }
@@ -1008,6 +1007,7 @@ private struct WeatherSection: View {
     let snapshot: JMAWeatherClient.Snapshot?
     let failed: Bool
     let now: Date
+    let isPro: Bool
     let currentWind: HourlyWind?
     let retry: () -> Void
 
@@ -1091,6 +1091,11 @@ private struct WeatherSection: View {
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(2)
+                            }
+                            if !isPro {
+                                Text("1時間ごとの風予報はPro")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                             }
                         }
                         .padding(.vertical, 4)
@@ -1342,7 +1347,7 @@ private struct CurrentSection: View {
                     .accessibilityIdentifier("current-detail")
                 }
                 if batch.isSample || issue != nil || isOffline {
-                    Text(displayTime(current.time)).font(.caption).foregroundStyle(.secondary)
+                    Text("\(displayHourMinute(current.time)) 時点").font(.caption).foregroundStyle(.secondary)
                 }
             }
             if fishingSpot != nil && area == nil {
@@ -1400,10 +1405,6 @@ private struct CurrentSection: View {
 
     private func displayHourMinute(_ time: String) -> String {
         "\(time.dropFirst(8).prefix(2)):\(time.suffix(2))"
-    }
-
-    private func displayTime(_ time: String) -> String {
-        "\(displayDate(time)) \(displayHourMinute(time))（日本時間）"
     }
 }
 

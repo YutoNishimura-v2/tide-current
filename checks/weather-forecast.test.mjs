@@ -306,3 +306,22 @@ test('Free hourly screenshot reaches hourly-wind-pro-offer and hourly/map layout
     `One-row speed legend (${totalLegendRowWidth}pt) must fit inside 390pt overlay (${maxAvailableWidth}pt)`,
   );
 });
+
+test('Free home weather card shows current wind m/s with Pro hourly contrast, and catch entry trims duplicate optional labels', () => {
+  const appSwift = readRepoFile('Sources/TideCurrent/TideCurrentApp.swift');
+  assert.match(
+    appSwift,
+    /WeatherSection\(\s*area: JMAWeatherArea\.area\(for: spot\.id\),\s*snapshot: activeWeatherSnapshot,\s*failed: weatherFailed,\s*now: now,\s*isPro: subscriptions\.plan == \.pro,\s*currentWind: activeWindBatch\?\.rows\.first \{ \$0\.time == PaidPredictions\.currentHourSlot\(at: now\) \}/,
+  );
+  assert.match(appSwift, /private var activeWindBatch: HourlyWindBatch\? \{\s*guard let state = windState, state\.key == tideKey else \{ return nil \}/);
+  assert.match(appSwift, /private func loadWind\(for spot: MSILTide\.Spot\?, day: String\) async \{\s*guard let spot else \{/);
+  assert.match(appSwift, /if !isPro \{\s*Text\("1時間ごとの風予報はPro"\)/);
+  assert.match(appSwift, /let hasAppleWind = activeWindBatch != nil/);
+  assert.match(appSwift, /if let windBatch = activeWindBatch \{\s*appleWeatherCredit\(legalURL: windBatch\.legalURL\)/);
+
+  const catchEntry = readRepoFile('Sources/TideCurrent/CatchEntryView.swift');
+  assert.match(catchEntry, /Section\("写真・メモ（任意）"\)/);
+  assert.equal((catchEntry.match(/（任意）/g) ?? []).length, 1);
+  assert.match(catchEntry, /Text\(photo == nil \? "写真を選ぶ" : "写真を変更"\)/);
+  assert.match(catchEntry, /TextField\("メモ", text: \$note, axis: \.vertical\)/);
+});

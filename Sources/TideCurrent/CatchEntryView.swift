@@ -89,7 +89,7 @@ struct CatchEntryView: View {
                 }
                 Section("写真・メモ（任意）") {
                     PhotosPicker(selection: $photoItem, matching: .images) {
-                        Text(photo == nil ? "写真を選ぶ（任意）" : "写真を変更").frame(minHeight: 44)
+                        Text(photo == nil ? "写真を選ぶ" : "写真を変更").frame(minHeight: 44)
                     }
                     if photoItem != processedPhotoItem { ProgressView("写真を読み込み中") }
                     if photo != nil {
@@ -100,7 +100,7 @@ struct CatchEntryView: View {
                         }
                         .frame(minHeight: 44)
                     }
-                    TextField("メモ（任意）", text: $note, axis: .vertical).lineLimit(1...4)
+                    TextField("メモ", text: $note, axis: .vertical).lineLimit(1...4)
                 }
             }
             .disabled(saving || savedWithoutTide)
