@@ -112,8 +112,8 @@ test('spot screen puts the tide countdown first and fits the whole tide curve ab
   assert.match(app, /ForEach\(0\.\.<24, id: \\\.self\) \{ hour in[\s\S]+?currentDirectionIcon\(row\.point\)[\s\S]+?String\(format: "%\.1fkt", row\.point\.speedKt\)[\s\S]+?Text\("\\\(Int\(height\.rounded\(\)\)\)cm"\)/);
   assert.match(app, /Link\(source\.text, destination: source\.url\)/);
 
-  // No app-made weather forecasts added.
-  assert.doesNotMatch(app, /風速|波高|水温|降水/);
+  // No app-made weather forecasts added (official JMA 降水確率 is shown as published).
+  assert.doesNotMatch(app, /風速|波高|水温/);
 });
 
 test('tide countdown labels high and low tides and rolls over to the next calendar day', () => {

@@ -198,9 +198,10 @@ public enum PaidPredictions {
         public let tideDays: [String]
         public let turns: [Date]
         public let currentEvents: [CurrentEvent]?
+        public let todayWind: String?
 
         public init(spotName: String, expires: Date, tables: [TideTable], events: [CurrentEvent],
-                    currentSupported: Bool? = nil) {
+                    currentSupported: Bool? = nil, todayWind: String? = nil) {
             self.spotName = spotName
             self.currentSupported = currentSupported
             self.expires = expires
@@ -219,6 +220,7 @@ public enum PaidPredictions {
             }
             self.turns = events.filter(\.turn).map(\.date).sorted()
             self.currentEvents = events.filter { $0.turn || $0.slack }.sorted { $0.date < $1.date }
+            self.todayWind = todayWind
         }
 
         public static var file: URL? {

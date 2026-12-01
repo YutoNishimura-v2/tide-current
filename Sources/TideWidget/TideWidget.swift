@@ -61,7 +61,13 @@ private struct TideWidgetView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                predictionCredit(tides: tides, hasTurn: turn != nil)
+                if let wind = data.todayWind, !wind.isEmpty {
+                    Text("風：\(wind)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                predictionCredit(tides: tides, hasTurn: turn != nil, hasWind: data.todayWind.map { !$0.isEmpty } ?? false)
                 if turn == nil, countdown != nil, !tides.contains(where: { $0.isJMA == false }) {
                     Text("海上保安庁・海しるAPI（表示の保証なし）")
                         .font(.caption2)
@@ -77,14 +83,15 @@ private struct TideWidgetView: View {
     }
 
     @ViewBuilder
-    private func predictionCredit(tides: [PaidPredictions.WidgetData.Tide], hasTurn: Bool) -> some View {
+    private func predictionCredit(tides: [PaidPredictions.WidgetData.Tide], hasTurn: Bool, hasWind: Bool) -> some View {
         let hasMSIL = hasTurn || tides.contains { $0.isJMA == false }
         let hasJMA = tides.contains { $0.isJMA == true }
         let hasLegacyTides = tides.contains { $0.isJMA == nil }
-        if hasMSIL || hasJMA || hasLegacyTides {
+        if hasMSIL || hasJMA || hasLegacyTides || hasWind {
             let sources = [
                 hasMSIL ? "海上保安庁・海しるAPI" : nil,
                 hasJMA ? "気象庁（加工）" : nil,
+                hasWind ? "気象庁" : nil,
                 hasLegacyTides ? "潮汐の出典はアプリ参照" : nil
             ].compactMap { $0 }.joined(separator: "、")
             Text("\(sources)（表示の保証なし）")

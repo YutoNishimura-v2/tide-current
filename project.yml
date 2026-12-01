@@ -59,6 +59,12 @@ targets:
         buildPhase: resources
       - path: Resources/jma-tide-stations.json
         buildPhase: resources
+      - path: Resources/jma-forecast-sample-130000.json
+        buildPhase: resources
+      - path: Resources/jma-warning-sample-130000.json
+        buildPhase: resources
+      - path: Resources/wind-sample-tokyo-bay.json
+        buildPhase: resources
     dependencies:
       - target: TideDomain
       - target: TideWidget
@@ -79,6 +85,7 @@ targets:
       path: Generated/TideCurrent.entitlements
       properties:
         com.apple.security.application-groups: [group.io.github.yutonishimura-v2.tidecurrent]
+        com.apple.developer.weatherkit: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.yutonishimura-v2.tidecurrent

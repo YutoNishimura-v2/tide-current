@@ -63,7 +63,7 @@ test('cold launch refreshes full-day forecasts for Pro users with saved alerts',
 
 test('the home forecasts need fewer than 30 distinct current and tide slots even across midnight', () => {
   const initial = app.split('.refreshable {')[1].split('private func loadTides')[0];
-  assert.match(initial, /guard !ScreenshotDemo\.enabled, let spot else \{ return \}[\s\S]+?await \(currents, tides, forecast\)\s+_ = await paidUpdates\.refresh/);
+  assert.match(initial, /guard !ScreenshotDemo\.enabled, let spot else \{ return \}[\s\S]+?await \(currents, tides, forecast, weather, wind\)\s+_ = await paidUpdates\.refresh/);
   assert.match(updates, /private func handle[\s\S]+?let completed = await paidUpdates\.refresh/);
   assert.match(app, /guard subscriptions\.plan == \.pro, day != self\.day/);
   assert.match(app, /let fullDay = try await client\.hourly\(in: area, day: day\)/);
@@ -255,9 +255,9 @@ test('the widget credits each provider whose predictions are shown and decodes o
   const widget = swiftSource('TideWidget', 'TideWidget');
   assert.match(data, /struct Tide: Codable, Sendable \{[^}]+public let isJMA: Bool\?/);
   assert.match(data, /Tide\(date: start\.addingTimeInterval[^\n]+\n\s*isJMA: table\.attribution != nil\)/);
-  assert.match(widget, /let tides = data\.today\(at: entry\.date\) \?\? \[\]\s*let turn = data\.nextTurn\(at: entry\.date\)[\s\S]+?predictionCredit\(tides: tides, hasTurn: turn != nil\)/);
+  assert.match(widget, /let tides = data\.today\(at: entry\.date\) \?\? \[\]\s*let turn = data\.nextTurn\(at: entry\.date\)[\s\S]+?predictionCredit\(tides: tides, hasTurn: turn != nil, hasWind: data\.todayWind\.map \{ !\$0\.isEmpty \} \?\? false\)/);
   assert.match(widget, /let hasMSIL = hasTurn \|\| tides\.contains \{ \$0\.isJMA == false \}\s*let hasJMA = tides\.contains \{ \$0\.isJMA == true \}\s*let hasLegacyTides = tides\.contains \{ \$0\.isJMA == nil \}/);
-  assert.match(widget, /hasMSIL \? "海上保安庁・海しるAPI" : nil,\s*hasJMA \? "気象庁（加工）" : nil,\s*hasLegacyTides \? "潮汐の出典はアプリ参照" : nil[\s\S]+?Text\("\\\(sources\)（表示の保証なし）"\)/);
+  assert.match(widget, /hasMSIL \? "海上保安庁・海しるAPI" : nil,\s*hasJMA \? "気象庁（加工）" : nil,\s*hasWind \? "気象庁" : nil,\s*hasLegacyTides \? "潮汐の出典はアプリ参照" : nil[\s\S]+?Text\("\\\(sources\)（表示の保証なし）"\)/);
 });
 
 // Round 5 checks. Mirror the Swift astronomical equations for the Node-only runner.
@@ -428,5 +428,5 @@ test('round 5: the shared chart and hourly strip expose tide values and current 
   assert.match(section, /@ScaledMetric\(relativeTo: \.caption2\) private var slotWidth/);
   const chart = app.match(/private struct TideDayChart: View \{[\s\S]+?\n\}/)[0];
   assert.match(chart, /func chart[\s\S]+?"最高[\s\S]+?"最低 [\s\S]+?"満潮" : "干潮"[\s\S]+?\.accessibilityValue\(\(extremes \+ turns\)/);
-  assert.match(section, /var hourlyStrip[\s\S]+?currentArrowLabel\(\$0\.point\)[\s\S]+?\.minimumScaleFactor\(0\.7\)[\s\S]+?\.accessibilityLabel\("\\\(hour\)時、\\\(speed\)、\\\(tide\)\\\(turn\)\\\(slack\)"/);
+  assert.match(section, /var hourlyStrip[\s\S]+?currentArrowLabel\(\$0\.point\)[\s\S]+?\.minimumScaleFactor\(0\.7\)[\s\S]+?\.accessibilityLabel\("\\\(hour\)時、\\\(speed\)、\\\(tide\)\\\(windVoice\)\\\(turn\)\\\(slack\)"/);
 });

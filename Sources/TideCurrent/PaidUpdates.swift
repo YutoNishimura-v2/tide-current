@@ -170,9 +170,13 @@ final class PaidUpdates: ObservableObject {
 
         let data = subscriptions.validUntil.flatMap { expiry in
             selectedSpot.map { spot in
-                PaidPredictions.WidgetData(spotName: spot.name, expires: expiry,
+                let todayWind = JMAWeatherArea.area(for: spot.id).flatMap {
+                    JMAWeatherClient().cachedSnapshot(for: $0, now: now)?.forecast.todayWind
+                }
+                return PaidPredictions.WidgetData(spotName: spot.name, expires: expiry,
                     tables: MSILTideClient().cachedPredictions(for: spot, day: today),
-                    events: events(for: spot), currentSupported: Self.currentArea(for: spot) != nil)
+                    events: events(for: spot), currentSupported: Self.currentArea(for: spot) != nil,
+                    todayWind: todayWind)
             }
         }
         let widgetSaved = publishWidget(data)

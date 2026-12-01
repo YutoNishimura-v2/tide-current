@@ -1,0 +1,216 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { readFishingSpots, readProFishingSpots } from '../test/helpers/no-real-root.mjs';
+
+function readRepoFile(relativePath) {
+  return readFileSync(new URL(`../${relativePath}`, import.meta.url), 'utf8');
+}
+
+function decodeJMAForecast(jsonText, areaCode) {
+  let entries;
+  try {
+    entries = JSON.parse(jsonText);
+  } catch {
+    throw new TypeError('Invalid JSON');
+  }
+  if (!Array.isArray(entries) || entries.length === 0) throw new TypeError('Missing forecast');
+  const shortTerm = entries[0];
+  const reportDatetime = Date.parse(shortTerm?.reportDatetime);
+  if (!Number.isFinite(reportDatetime) || !Array.isArray(shortTerm?.timeSeries) || shortTerm.timeSeries.length === 0) {
+    throw new TypeError('Missing forecast');
+  }
+  const weatherSeries = shortTerm.timeSeries[0];
+  const areaEntry = weatherSeries?.areas?.find(item => item?.area?.code === areaCode);
+  if (!areaEntry) throw new TypeError('Missing area');
+  const { timeDefines } = weatherSeries;
+  const { weathers, winds, waves } = areaEntry;
+  if (!Array.isArray(timeDefines) || timeDefines.length === 0 ||
+      !Array.isArray(weathers) || !Array.isArray(winds) ||
+      weathers.length !== timeDefines.length || winds.length !== timeDefines.length ||
+      (waves != null && waves.length !== timeDefines.length)) {
+    throw new TypeError('Malformed series');
+  }
+  const pops = [];
+  if (shortTerm.timeSeries.length > 1) {
+    const popSeries = shortTerm.timeSeries[1];
+    const popArea = popSeries?.areas?.find(item => item?.area?.code === areaCode);
+    if (popArea && Array.isArray(popArea.pops)) {
+      if (popArea.pops.length !== popSeries.timeDefines.length) throw new TypeError('Malformed pop series');
+      for (let i = 0; i < popArea.pops.length; i++) {
+        pops.push({ time: popSeries.timeDefines[i], percent: popArea.pops[i] });
+      }
+    }
+  }
+  return {
+    reportDatetime,
+    areaName: areaEntry.area.name,
+    areaCode: areaEntry.area.code,
+    days: timeDefines.map((time, i) => ({
+      time,
+      weather: weathers[i],
+      wind: winds[i],
+      wave: waves ? waves[i] : null,
+    })),
+    pops,
+  };
+}
+
+function isJMAStale(reportDatetimeMs, nowMs) {
+  return nowMs > reportDatetimeMs + 24 * 3600 * 1000;
+}
+
+test('decoding a saved JMA forecast fixture yields weather, wind, wave and pop per area unchanged', () => {
+  const fixture = readRepoFile('Resources/jma-forecast-sample-130000.json');
+  const tokyo = decodeJMAForecast(fixture, '130010');
+  assert.equal(tokyo.areaName, '東京地方');
+  assert.deepEqual(tokyo.days.map(d => d.weather), [
+    '晴れ',
+    '晴れ　昼前　から　くもり',
+    'くもり　時々　晴れ',
+  ]);
+  assert.deepEqual(tokyo.days.map(d => d.wind), [
+    '南の風　後　北の風',
+    '北の風　後　東の風',
+    '南の風　後　やや強く',
+  ]);
+  assert.deepEqual(tokyo.days.map(d => d.wave), [
+    '０．５メートル',
+    '０．５メートル',
+    '０．５メートル　後　１メートル',
+  ]);
+  assert.deepEqual(tokyo.pops.map(p => p.percent), ['0', '0', '0', '10', '20']);
+
+  const izu = decodeJMAForecast(fixture, '130020');
+  assert.equal(izu.areaName, '伊豆諸島北部');
+  assert.equal(izu.days[0].wave, '３メートル　後　２．５メートル');
+
+  assert.throws(() => decodeJMAForecast('{invalid', '130010'));
+  assert.throws(() => decodeJMAForecast(fixture, '999999'));
+});
+
+test('JMA stale threshold rejects data older than reportDatetime + 24h and Swift UI hides the card on failure', () => {
+  const fixture = readRepoFile('Resources/jma-forecast-sample-130000.json');
+  const parsed = decodeJMAForecast(fixture, '130010');
+  const exact24h = parsed.reportDatetime + 24 * 3600 * 1000;
+  assert.equal(isJMAStale(parsed.reportDatetime, exact24h), false);
+  assert.equal(isJMAStale(parsed.reportDatetime, exact24h + 1), true);
+
+  const jmaSwift = readRepoFile('Sources/TideDomain/JMAWeather.swift');
+  assert.match(jmaSwift, /now > reportDatetime\.addingTimeInterval\(24 \* 3600\)/);
+  assert.match(jmaSwift, /気象庁の予報を取得できませんでした/);
+
+  const appSwift = readRepoFile('Sources/TideCurrent/TideCurrentApp.swift');
+  assert.match(appSwift, /if let snapshot, !snapshot\.forecast\.isStale\(at: now\)/);
+  assert.match(appSwift, /else if failed \{\s*VStack[\s\S]*JMAWeatherClient\.failureMessage/);
+});
+
+test('spot-to-office table in JMAWeatherArea covers every bundled free and Pro spot', () => {
+  const freeSpots = JSON.parse(readFishingSpots()).flatMap(group => group.spots);
+  const proSpots = JSON.parse(readProFishingSpots()).flatMap(group => group.spots);
+  const allSpots = [...freeSpots, ...proSpots];
+  assert.equal(allSpots.length, 60);
+
+  const areaSwift = readRepoFile('Sources/TideDomain/JMAWeatherArea.swift');
+  const defs = new Map();
+  for (const match of areaSwift.matchAll(/private static let (\w+) = JMAWeatherArea\(officeCode: "(\d{6})", areaCode: "(\d{6})", areaName: "([^"]+)"\)/g)) {
+    defs.set(match[1], { officeCode: match[2], areaCode: match[3], areaName: match[4] });
+  }
+  const mapped = new Map();
+  for (const match of areaSwift.matchAll(/"([a-z0-9-]+)": (\w+),/g)) {
+    const area = defs.get(match[2]);
+    assert.ok(area, `Unknown area constant ${match[2]} for spot ${match[1]}`);
+    mapped.set(match[1], area);
+  }
+
+  for (const spot of allSpots) {
+    assert.ok(mapped.has(spot.id), `Missing JMA office/area mapping for spot ${spot.id}`);
+  }
+  for (const id of ['wakasu', 'jonanjima', 'oi', 'shinkiba', 'keihinjima']) {
+    assert.equal(mapped.get(id).officeCode, '130000');
+  }
+  for (const id of ['higashi-ogishima', 'daikoku', 'honmoku', 'isogo', 'fukuura', 'nojima', 'umikaze', 'yokosuka-umibe', 'kannonzaki']) {
+    assert.equal(mapped.get(id).officeCode, '140000');
+  }
+  for (const id of ['takasunishi', 'mihama', 'chiba-port', 'ichihara', 'kisarazu', 'futtsu']) {
+    assert.equal(mapped.get(id).officeCode, '120000');
+  }
+});
+
+test('WeatherKit wind is mapped to the hourly strip and falls back to fixture labelled 仮のデータ without entitlement', () => {
+  const windSample = JSON.parse(readRepoFile('Resources/wind-sample-tokyo-bay.json'));
+  assert.equal(windSample.hourly.length, 24);
+  assert.equal(windSample.hourly[0].time, '202611260000');
+  assert.equal(windSample.hourly[23].time, '202611262300');
+
+  const windClient = readRepoFile('Sources/TideCurrent/WeatherKitWindClient.swift');
+  assert.match(windClient, /WeatherService\.shared\.weather\(for: location, including: \.hourly\)/);
+  assert.match(windClient, /HourlyWindBatch\.strip\(for: day, samples: samples\)/);
+  assert.match(windClient, /HourlyWindBatch\(rows: Self\.loadSampleRows\(for: day\), isSample: true\)/);
+
+  // Production must never show fixture wind: every fixture return is ScreenshotDemo- or DEBUG/simulator-guarded.
+  const fixtureReturn = 'return HourlyWindBatch(rows: Self.loadSampleRows(for: day), isSample: true)';
+  const lines = windClient.split('\n');
+  const fixtureLines = lines.flatMap((line, i) => (line.includes(fixtureReturn) ? [i] : []));
+  assert.equal(fixtureLines.length, 3);
+  for (const i of fixtureLines) {
+    const before = lines.slice(Math.max(0, i - 2), i).join('\n');
+    assert.match(before, /if ScreenshotDemo\.enabled \{|#if DEBUG \|\| targetEnvironment\(simulator\)|\/\/ Without a WeatherKit entitlement/);
+  }
+  assert.equal((windClient.match(/#if DEBUG \|\| targetEnvironment\(simulator\)\n(?:\s+\/\/[^\n]*\n)?\s+return HourlyWindBatch\(rows: Self\.loadSampleRows\(for: day\), isSample: true\)\n\s+#else\n\s+return nil\n\s+#endif/g) ?? []).length, 2);
+  assert.match(windClient, /Self\.logger\.error\("WeatherKit hourly wind fetch failed/);
+  assert.match(readRepoFile('project.yml'), /com\.apple\.developer\.weatherkit: true/);
+  assert.match(readRepoFile('Sources/TideCurrent/TideCurrentApp.swift'), /Text\("風の予報を取得できませんでした"\)/);
+  assert.match(readRepoFile('docs/release-checklist.md'), /WeatherKit 有効化/);
+
+  const appSwift = readRepoFile('Sources/TideCurrent/TideCurrentApp.swift');
+  assert.match(appSwift, /if windBatch\.isSample \{\s*Text\("風：\\\(HourlyWindBatch\.sampleLabel\)"\)/);
+  const hourlyWindSwift = readRepoFile('Sources/TideDomain/HourlyWind.swift');
+  assert.match(hourlyWindSwift, /public static let sampleLabel = "仮のデータ"/);
+});
+
+test('Screenshot test verifies weather card and 気象庁 attribution on home in light and dark', () => {
+  const screenshotTests = readRepoFile('Tests/TideCurrentScreenshots/ScreenshotTests.swift');
+  assert.match(screenshotTests, /func testLightScreens\(\)/);
+  assert.match(screenshotTests, /func testDarkScreens\(\)/);
+  assert.match(screenshotTests, /element\("weather-card", in: app\)/);
+  assert.match(screenshotTests, /element\("jma-weather-credit", in: app\)/);
+  assert.match(screenshotTests, /jmaWeatherCredit\.label\.contains\("気象庁"\)/);
+});
+
+test('Data-source screen and README list JMA (公共データ利用規約 1.0) and Apple Weather attribution', () => {
+  const settings = readRepoFile('Sources/TideCurrent/SettingsView.swift');
+  assert.match(settings, /JMAWeatherClient\.attributionLine/);
+  assert.match(settings, /公共データ利用規約（第1\.0版）/);
+  assert.match(settings, /HourlyWindBatch\.appleWeatherMark/);
+  assert.match(settings, /HourlyWindBatch\.appleWeatherLegalURL/);
+
+  const readme = readRepoFile('README.md');
+  assert.match(readme, /出典：気象庁ホームページ/);
+  assert.match(readme, /公共データ利用規約 1\.0/);
+  assert.match(readme, / Weather/);
+  assert.match(readme, /仮のデータ/);
+});
+
+test('WeatherKit entitlement is configured and release builds never fall back to sample wind rows', () => {
+  const projectYml = readRepoFile('project.yml');
+  assert.match(projectYml, /com\.apple\.developer\.weatherkit:\s*true/);
+
+  const checklist = readRepoFile('docs/release-checklist.md');
+  assert.match(checklist, /WeatherKit/);
+
+  const windClient = readRepoFile('Sources/TideCurrent/WeatherKitWindClient.swift');
+  assert.match(windClient, /Logger\(/);
+  const emptyBranch = windClient.match(/guard !rows\.isEmpty else \{([\s\S]*?)\n\s{12}\}/);
+  assert.ok(emptyBranch, 'Missing guard !rows.isEmpty branch in WeatherKitWindClient');
+  assert.match(emptyBranch[1], /#if DEBUG \|\| targetEnvironment\(simulator\)[\s\S]*loadSampleRows[\s\S]*#else[\s\S]*return nil[\s\S]*#endif/);
+
+  const catchBranch = windClient.match(/\} catch \{([\s\S]*?)\n\s{8}\}/);
+  assert.ok(catchBranch, 'Missing catch branch in WeatherKitWindClient');
+  assert.match(catchBranch[1], /Self\.logger\.error/);
+  assert.match(catchBranch[1], /#if DEBUG \|\| targetEnvironment\(simulator\)[\s\S]*loadSampleRows[\s\S]*#else[\s\S]*return nil[\s\S]*#endif/);
+
+  const appSwift = readRepoFile('Sources/TideCurrent/TideCurrentApp.swift');
+  assert.match(appSwift, /if isPro, windFailed \{\s*Text\("風の予報を取得できませんでした"\)/);
+  assert.match(appSwift, /if isPro, windBatch != nil \{/);
+});

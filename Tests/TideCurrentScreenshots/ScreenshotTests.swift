@@ -40,6 +40,13 @@ final class ScreenshotTests: XCTestCase {
                       "Current tide level \(currentTide.frame) is not inside the first viewport \(viewport)")
         capture("home", appearance: appearance)
 
+        let weatherCard = element("weather-card", in: app)
+        reveal(weatherCard) { app.swipeUp(velocity: .slow) }
+        let jmaWeatherCredit = element("jma-weather-credit", in: app)
+        reveal(jmaWeatherCredit) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(jmaWeatherCredit.label.contains("気象庁"),
+                      "Expected 気象庁 attribution on weather card: \(jmaWeatherCredit.label)")
+
         // List may not expose rows below the viewport until they are scrolled into view.
         let current = element("current-detail", in: app)
         tap(current, in: app)

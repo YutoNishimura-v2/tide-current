@@ -1,0 +1,29 @@
+{
+  "day": "2026-11-26",
+  "hourly": [
+    { "time": "202611260000", "speedMs": 3.2, "directionDegrees": 180 },
+    { "time": "202611260100", "speedMs": 3.0, "directionDegrees": 185 },
+    { "time": "202611260200", "speedMs": 2.8, "directionDegrees": 190 },
+    { "time": "202611260300", "speedMs": 2.5, "directionDegrees": 200 },
+    { "time": "202611260400", "speedMs": 2.4, "directionDegrees": 210 },
+    { "time": "202611260500", "speedMs": 2.6, "directionDegrees": 225 },
+    { "time": "202611260600", "speedMs": 3.1, "directionDegrees": 225 },
+    { "time": "202611260700", "speedMs": 3.5, "directionDegrees": 210 },
+    { "time": "202611260800", "speedMs": 4.0, "directionDegrees": 195 },
+    { "time": "202611260900", "speedMs": 4.5, "directionDegrees": 180 },
+    { "time": "202611261000", "speedMs": 4.8, "directionDegrees": 175 },
+    { "time": "202611261100", "speedMs": 5.1, "directionDegrees": 170 },
+    { "time": "202611261200", "speedMs": 5.3, "directionDegrees": 165 },
+    { "time": "202611261300", "speedMs": 5.0, "directionDegrees": 160 },
+    { "time": "202611261400", "speedMs": 4.6, "directionDegrees": 150 },
+    { "time": "202611261500", "speedMs": 4.2, "directionDegrees": 135 },
+    { "time": "202611261600", "speedMs": 3.8, "directionDegrees": 90 },
+    { "time": "202611261700", "speedMs": 3.4, "directionDegrees": 45 },
+    { "time": "202611261800", "speedMs": 3.1, "directionDegrees": 20 },
+    { "time": "202611261900", "speedMs": 2.9, "directionDegrees": 10 },
+    { "time": "202611262000", "speedMs": 2.7, "directionDegrees": 0 },
+    { "time": "202611262100", "speedMs": 2.5, "directionDegrees": 350 },
+    { "time": "202611262200", "speedMs": 2.4, "directionDegrees": 340 },
+    { "time": "202611262300", "speedMs": 2.2, "directionDegrees": 330 }
+  ]
+}

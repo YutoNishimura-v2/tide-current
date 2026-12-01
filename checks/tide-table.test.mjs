@@ -12,6 +12,7 @@ import './round4.test.mjs';
 import './swift-format-styles.test.mjs';
 import './swiftdata-model-defaults.test.mjs';
 import './swiftui-view-builders.test.mjs';
+import './weather-forecast.test.mjs';
 import {
   cachedCurrentEvents, currentAreaAt, notificationPlan, opensPaywall, personalCatchStatistics, widgetTimeline,
 } from './paid-features.mjs';

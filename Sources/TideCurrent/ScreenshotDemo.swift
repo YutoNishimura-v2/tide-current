@@ -35,4 +35,21 @@ enum ScreenshotDemo {
             })
         }
     }()
+
+    static func jmaWeather(for area: JMAWeatherArea) -> JMAWeatherClient.Snapshot? {
+        guard let forecastURL = Bundle.main.url(forResource: "jma-forecast-sample-130000", withExtension: "json"),
+              let forecastData = try? Data(contentsOf: forecastURL),
+              let forecast = try? JMAWeatherForecast.parse(forecastData, areaCode: area.areaCode) else {
+            return nil
+        }
+        let warnings: [JMAWarning.ActiveWarning] = {
+            guard let warningURL = Bundle.main.url(forResource: "jma-warning-sample-130000", withExtension: "json"),
+                  let warningData = try? Data(contentsOf: warningURL),
+                  let parsed = try? JMAWarning.parse(warningData, areaCode: area.areaCode) else {
+                return []
+            }
+            return parsed.activeWarnings
+        }()
+        return JMAWeatherClient.Snapshot(forecast: forecast, warnings: warnings, savedAt: forecast.reportDatetime)
+    }
 }

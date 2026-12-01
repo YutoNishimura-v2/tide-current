@@ -14,6 +14,7 @@
 ## App Store Connectと署名
 
 - バンドルIDはアプリが `io.github.yutonishimura-v2.tidecurrent`、ウィジェットが `io.github.yutonishimura-v2.tidecurrent.widget`。両方に `group.io.github.yutonishimura-v2.tidecurrent` を付け、同じチームで署名します。初回提出では `CATCH_CLOUDKIT_CONTAINER` を空のままにします。[App Groupsの登録](https://developer.apple.com/help/account/identifiers/register-an-app-group/)
+- アプリのバンドルID `io.github.yutonishimura-v2.tidecurrent` に対し、Apple Developer Portal の Identifiers で **WeatherKit** の Capability と App Service を有効化します（Xcode プロジェクト生成時は `project.yml` の `com.apple.developer.weatherkit` で付与されます）。[App Services](https://developer.apple.com/help/account/reference/app-services/)
 - 同じサブスクリプショングループに `io.github.yutonishimura-v2.tidecurrent.pro.monthly` と `io.github.yutonishimura-v2.tidecurrent.pro.yearly` を作ります。日本語の表示名・説明、確定価格（月額¥350・年額¥3,500、自動更新サブスクリプションのみ）、審査用画像、年額の14日間の無料体験を設定し、初回バージョンに両方を添付します。[最初のアプリ内課金の提出](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/submit-an-in-app-purchase/)
 - [ ] 選ばれた1024 × 1024 pxのPNGを `Sources/TideCurrent/Assets.xcassets/AppIcon.appiconset` のiOS共通画像として登録し、`project.yml` のアプリターゲットの `ASSETCATALOG_COMPILER_APPICON_NAME` を `AppIcon` に戻します。現在はアイコンを選ぶまで空欄にしています。[アイコン制作指示](app-store/icon-brief.ja.md)
 - Appleの提出要件を満たすXcodeで `xcodegen generate` を実行し、アプリとウィジェットを署名します。版は `1.0.0`、ビルドは `1` です。再アップロード時は `project.yml` の `CURRENT_PROJECT_VERSION` を増やします。Releaseでアーカイブを作成し、アプリアイコンを確認します。[提出要件](https://developer.apple.com/news/upcoming-requirements/)

@@ -64,6 +64,11 @@ private struct TideScreen: View {
     @State private var showsPaywall = false
     @State private var showsSpotPicker = false
     @State private var changingAlerts = false
+    @State private var weatherState: (spotID: String, snapshot: JMAWeatherClient.Snapshot?, failed: Bool)?
+    @State private var weatherRequestID = UUID()
+    @State private var weatherRetry = 0
+    @State private var windState: (key: String, batch: HourlyWindBatch?, failed: Bool)?
+    @State private var windRequestID = UUID()
 
     private var now: Date { ScreenshotDemo.enabled ? ScreenshotDemo.now : currentTime }
     private var updatesCountdown: Bool { !ScreenshotDemo.enabled && isScreenVisible && scenePhase == .active }
@@ -230,7 +235,10 @@ private struct TideScreen: View {
                         referenceMinute: activeTideMinute,
                         tideTable: activeTideTable,
                         currentRows: currentRows(for: spot, batch: forecastCurrent),
-                        currentSupported: supportedCurrentArea != nil
+                        currentSupported: supportedCurrentArea != nil,
+                        isPro: subscriptions.plan == .pro,
+                        windBatch: activeWindBatch,
+                        windFailed: isWindFailed
                     )
                     if !isToday, subscriptions.plan == .pro, supportedCurrentArea != nil {
                         if selectedCurrent?.key != tideKey {
@@ -240,6 +248,15 @@ private struct TideScreen: View {
                                 tideRetry += 1
                             }
                         }
+                    }
+
+                    WeatherSection(
+                        area: JMAWeatherArea.area(for: spot.id),
+                        snapshot: activeWeatherSnapshot,
+                        failed: weatherFailed,
+                        now: now
+                    ) {
+                        weatherRetry += 1
                     }
 
                     CurrentSection(batch: visibleNowCurrent, issue: currentSpotID == spot.id ? currentIssue : nil,
@@ -309,7 +326,9 @@ private struct TideScreen: View {
                 if spot != nil {
                     let currentBatch = forecastCurrent ?? visibleNowCurrent
                     let tideSources = [activeTideTable, followingTideTable].compactMap { $0 }
-                    if !tideSources.isEmpty || currentBatch != nil {
+                    let hasWeather = activeWeatherSnapshot != nil
+                    let hasAppleWind = subscriptions.plan == .pro && activeWindBatch != nil
+                    if !tideSources.isEmpty || currentBatch != nil || hasWeather || hasAppleWind {
                         Section {
                             DisclosureGroup("予測データの出典") {
                                 let jmaSources = tideSources.compactMap(\.attribution)
@@ -323,6 +342,12 @@ private struct TideScreen: View {
                                     && tideSources.contains { $0.attribution == nil }
                                 if currentBatch != nil || usesMSILTides {
                                     MSILPredictionCredit()
+                                }
+                                if hasWeather {
+                                    jmaWeatherCredit()
+                                }
+                                if let windBatch = activeWindBatch, subscriptions.plan == .pro {
+                                    appleWeatherCredit(legalURL: windBatch.legalURL)
                                 }
                             }
                         }
@@ -374,7 +399,9 @@ private struct TideScreen: View {
                 async let currents: Void = loadCurrent(for: spot)
                 async let tides: Void = loadTides(for: spot, day: selectedDay)
                 async let forecast: Void = loadSelectedCurrent(for: spot, day: selectedDay)
-                _ = await (currents, tides, forecast)
+                async let weather: Void = loadWeather(for: spot)
+                async let wind: Void = loadWind(for: spot, day: selectedDay)
+                _ = await (currents, tides, forecast, weather, wind)
                 _ = await paidUpdates.refresh(subscriptions: subscriptions)
             }
         }
@@ -434,6 +461,16 @@ private struct TideScreen: View {
                 async let tides: Void = loadTides(for: spot, day: selectedDay)
                 async let forecast: Void = loadSelectedCurrent(for: spot, day: selectedDay)
                 _ = await (tides, forecast)
+            }
+        }
+        .task(id: scenePhase == .active ? "\(spot?.id ?? "")-\(weatherRetry)" : nil) {
+            if scenePhase == .active {
+                await loadWeather(for: spot)
+            }
+        }
+        .task(id: scenePhase == .active ? "\(tideKey)-\(subscriptions.plan == .pro)" : nil) {
+            if scenePhase == .active {
+                await loadWind(for: spot, day: selectedDay)
             }
         }
     }
@@ -500,10 +537,36 @@ private struct TideScreen: View {
         }
     }
 
+    private var activeWeatherSnapshot: JMAWeatherClient.Snapshot? {
+        guard let spot, let state = weatherState, state.spotID == spot.id,
+              let snapshot = state.snapshot, !snapshot.forecast.isStale(at: now) else {
+            return nil
+        }
+        return snapshot
+    }
+
+    private var weatherFailed: Bool {
+        guard let spot, let state = weatherState, state.spotID == spot.id else { return false }
+        if state.failed { return true }
+        if let snapshot = state.snapshot, snapshot.forecast.isStale(at: now) { return true }
+        return false
+    }
+
+    private var activeWindBatch: HourlyWindBatch? {
+        guard subscriptions.plan == .pro, let state = windState, state.key == tideKey else { return nil }
+        return state.batch
+    }
+
+    private var isWindFailed: Bool {
+        guard subscriptions.plan == .pro, let state = windState, state.key == tideKey else { return false }
+        return state.failed
+    }
+
     /// The one place the home says its numbers are demo data, whichever source is a sample.
     private var showsSampleLabel: Bool {
         (ScreenshotDemo.enabled && loadedSpotID != spot?.id)
             || forecastCurrent?.isSample == true || visibleNowCurrent?.isSample == true
+            || activeWindBatch?.isSample == true
     }
 
     /// Spot, forecast day, tide name, daylight and the demo-data label in one compact block.
@@ -717,6 +780,40 @@ private struct TideScreen: View {
             currentIssue = PredictionIssue(error)
         }
     }
+
+    @MainActor
+    private func loadWeather(for spot: MSILTide.Spot?) async {
+        guard let spot, let area = JMAWeatherArea.area(for: spot.id) else { return }
+        if ScreenshotDemo.enabled {
+            let snapshot = ScreenshotDemo.jmaWeather(for: area)
+            weatherState = (spot.id, snapshot, snapshot == nil)
+            return
+        }
+        let id = UUID()
+        weatherRequestID = id
+        do {
+            let snapshot = try await JMAWeatherClient().fetch(for: area, now: now)
+            guard !Task.isCancelled, id == weatherRequestID else { return }
+            weatherState = (spot.id, snapshot, false)
+        } catch {
+            guard !Task.isCancelled, id == weatherRequestID else { return }
+            weatherState = (spot.id, nil, true)
+        }
+    }
+
+    @MainActor
+    private func loadWind(for spot: MSILTide.Spot?, day: String) async {
+        guard subscriptions.plan == .pro, let spot else {
+            windState = nil
+            return
+        }
+        let key = "\(spot.id)-\(day)"
+        let id = UUID()
+        windRequestID = id
+        let batch = await WeatherKitWindClient.shared.hourlyWind(for: spot, day: day, now: now)
+        guard !Task.isCancelled, id == windRequestID, tideKey == key else { return }
+        windState = (key, batch, batch == nil)
+    }
 }
 
 private struct UnifiedTideCurrentSection: View {
@@ -727,6 +824,9 @@ private struct UnifiedTideCurrentSection: View {
     let tideTable: TideTable?
     let currentRows: [MSILCurrent.Reading]
     let currentSupported: Bool
+    let isPro: Bool
+    let windBatch: HourlyWindBatch?
+    let windFailed: Bool
 
     @ScaledMetric(relativeTo: .caption2) private var slotWidth: CGFloat = 48
     private var totalWidth: CGFloat { slotWidth * 24 }
@@ -735,6 +835,12 @@ private struct UnifiedTideCurrentSection: View {
     private func reading(for hour: Int) -> MSILCurrent.Reading? {
         let target = day.replacingOccurrences(of: "-", with: "") + String(format: "%02d00", hour)
         return currentRows.first { $0.time == target }
+    }
+
+    private func wind(for hour: Int) -> HourlyWind? {
+        guard let windBatch else { return nil }
+        let target = day.replacingOccurrences(of: "-", with: "") + String(format: "%02d00", hour)
+        return windBatch.rows.first { $0.time == target }
     }
 
     private func tideHeight(for hour: Int) -> Double? {
@@ -766,6 +872,26 @@ private struct UnifiedTideCurrentSection: View {
                     Text("↗ 上げ潮　↘ 下げ潮")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
+                    if isPro, windFailed {
+                        Text("風の予報を取得できませんでした")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("wind-failed-note")
+                    }
+                    if isPro, let windBatch {
+                        VStack(alignment: .leading, spacing: 2) {
+                            if windBatch.isSample {
+                                Text("風：\(HourlyWindBatch.sampleLabel)")
+                                    .accessibilityIdentifier("wind-sample-label")
+                            }
+                            HStack(spacing: 8) {
+                                Text(HourlyWindBatch.appleWeatherMark)
+                                Link("法的情報", destination: windBatch.legalURL)
+                            }
+                        }
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    }
                 }
             }
         }
@@ -776,9 +902,13 @@ private struct UnifiedTideCurrentSection: View {
             ForEach(0..<24, id: \.self) { hour in
                 let isNow = isToday && hour == currentHour
                 let row = currentSupported ? reading(for: hour) : nil
+                let windRow = isPro ? wind(for: hour) : nil
                 let height = tideHeight(for: hour)
                 let speed = row.map { currentArrowLabel($0.point) } ?? "潮流データなし"
                 let tide = height.map { "潮位 \(Int($0.rounded()))センチ" } ?? "潮位データなし"
+                let windVoice = windRow.map {
+                    "、風 \(HourlyWind.directionLabel(degrees: $0.directionDegrees)) \(String(format: "%.1f", $0.speedMs))メートル"
+                } ?? ""
                 let turn = row?.isTurn == true ? "、転流" : ""
                 let slack = row?.isSlack == true ? "、潮止まり" : ""
                 VStack(spacing: 4) {
@@ -811,6 +941,21 @@ private struct UnifiedTideCurrentSection: View {
                     } else {
                         Text("—").font(.caption2).foregroundStyle(.secondary)
                     }
+                    if isPro, windBatch != nil {
+                        if let windRow {
+                            Image(systemName: "arrow.down")
+                                .rotationEffect(.degrees(windRow.directionDegrees))
+                                .font(.caption2)
+                                .foregroundStyle(.teal)
+                                .accessibilityHidden(true)
+                            Text(String(format: "%.1fm/s", windRow.speedMs))
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text("—").font(.caption2).foregroundStyle(.secondary)
+                            Text(" ").font(.caption2)
+                        }
+                    }
                 }
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -819,9 +964,119 @@ private struct UnifiedTideCurrentSection: View {
                 .background(isNow ? Color.red.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
                 .id(hour)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(hour)時、\(speed)、\(tide)\(turn)\(slack)")
+                .accessibilityLabel("\(hour)時、\(speed)、\(tide)\(windVoice)\(turn)\(slack)")
             }
         }
+    }
+}
+
+private struct WeatherSection: View {
+    let area: JMAWeatherArea?
+    let snapshot: JMAWeatherClient.Snapshot?
+    let failed: Bool
+    let now: Date
+    let retry: () -> Void
+
+    var body: some View {
+        if area != nil {
+            Section {
+                if let snapshot, !snapshot.forecast.isStale(at: now) {
+                    let forecast = snapshot.forecast
+                    DisclosureGroup {
+                        if snapshot.warnings.isEmpty {
+                            Text("発表中の警報・注意報はありません")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(snapshot.warnings, id: \.code) { warning in
+                                Text("\(warning.name)（\(warning.status)）")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.orange)
+                            }
+                        }
+                        ForEach(Array(forecast.days.enumerated()), id: \.offset) { index, day in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(dayTitle(index: index, date: day.date))
+                                    .font(.subheadline.weight(.semibold))
+                                Text("天気：\(day.weather)")
+                                Text("風：\(day.wind)")
+                                if let wave = day.wave {
+                                    Text("波：\(wave)")
+                                }
+                            }
+                            .font(.footnote)
+                            .padding(.vertical, 2)
+                        }
+                        if !forecast.pops.isEmpty {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("降水確率")
+                                    .font(.subheadline.weight(.semibold))
+                                ForEach(forecast.pops, id: \.date) { slot in
+                                    Text("\(popLabel(slot.date))：\(slot.percent)%")
+                                }
+                            }
+                            .font(.footnote)
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("天気・風・波").font(.headline)
+                                if let firstWarning = snapshot.warnings.first {
+                                    Text(firstWarning.name)
+                                        .font(.caption.weight(.semibold))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Color.orange.opacity(0.18), in: Capsule())
+                                }
+                            }
+                            if let wind = forecast.todayWind {
+                                Text(wind)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(2)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("weather-card")
+                    }
+                    Link(JMAWeatherClient.attributionLine, destination: JMAWeatherClient.forecastPageURL)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("jma-weather-credit")
+                } else if failed {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(JMAWeatherClient.failureMessage)
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("weather-error")
+                        Button("もう一度読み込む", action: retry)
+                            .buttonStyle(.borderless)
+                            .frame(minHeight: 44)
+                    }
+                } else {
+                    ProgressView("気象庁の予報を読み込み中")
+                }
+            } header: {
+                Text(area?.areaName ?? "気象庁の予報")
+            }
+        }
+    }
+
+    private func dayTitle(index: Int, date: Date) -> String {
+        let prefix = switch index {
+        case 0: "今日"
+        case 1: "明日"
+        case 2: "明後日"
+        default: ""
+        }
+        let parts = PaidPredictions.calendar.dateComponents([.month, .day], from: date)
+        let dateText = "\(parts.month ?? 0)/\(parts.day ?? 0)"
+        return prefix.isEmpty ? dateText : "\(prefix)（\(dateText)）"
+    }
+
+    private func popLabel(_ date: Date) -> String {
+        let parts = PaidPredictions.calendar.dateComponents([.day, .hour], from: date)
+        return String(format: "%d日 %02d時〜", parts.day ?? 0, parts.hour ?? 0)
     }
 }
 
@@ -1124,6 +1379,26 @@ private func jmaTideCredit(_ source: TideTable.Attribution) -> some View {
         Text("航海には使用しないでください。")
     }
     .font(.footnote)
+}
+
+private func jmaWeatherCredit() -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+        Link(JMAWeatherClient.attributionLine, destination: JMAWeatherClient.forecastPageURL)
+            .frame(minHeight: 44)
+        Text("気象庁の予報・警報・注意報は\(JMAWeatherClient.termsName)に基づき加工せずに表示しています。")
+    }
+    .font(.footnote)
+    .foregroundStyle(.secondary)
+}
+
+private func appleWeatherCredit(legalURL: URL) -> some View {
+    HStack(spacing: 8) {
+        Text(HourlyWindBatch.appleWeatherMark)
+        Link("Apple Weather 法的情報", destination: legalURL)
+            .frame(minHeight: 44)
+    }
+    .font(.footnote)
+    .foregroundStyle(.secondary)
 }
 
 struct TideSections: View {
