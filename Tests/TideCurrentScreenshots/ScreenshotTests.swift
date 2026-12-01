@@ -85,8 +85,12 @@ final class ScreenshotTests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
 
         tap(element("catch-log", in: app), in: app)
+        let summary = element("catch-pattern-summary", in: app)
+        XCTAssertTrue(summary.waitForExistence(timeout: 5), "Catch pattern summary card missing on catch log")
+        capture("catch-log", appearance: appearance)
         tap(app.buttons["catch-entry"], in: app)
         XCTAssertTrue(app.buttons["catch-save"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["size-preset-20"].exists, "Size preset chip missing on catch entry")
         capture("catch-entry", appearance: appearance)
 
         app.terminate()

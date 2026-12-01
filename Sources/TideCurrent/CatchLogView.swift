@@ -19,6 +19,7 @@ struct CatchLogView: View {
 
     var body: some View {
         List {
+            catchPatternSection
             if subscriptions.plan == .pro {
                 statisticsSection
                 Button {
@@ -96,6 +97,37 @@ struct CatchLogView: View {
     private var tripDateFormat: Date.FormatStyle {
         .init(date: .abbreviated, time: .omitted, locale: Locale(identifier: "ja_JP"),
               calendar: PaidPredictions.calendar, timeZone: PaidPredictions.calendar.timeZone)
+    }
+
+    @ViewBuilder private var catchPatternSection: some View {
+        let inputs = catches.map {
+            PersonalCatches.CatchPatternInput(
+                date: $0.date,
+                location: $0.location,
+                tideTrend: $0.tideTrend,
+                nextTurnMinute: $0.nextTurnMinute,
+                currentSpeed: $0.currentSpeed
+            )
+        }
+        Section("よく釣れた潮と時間帯") {
+            if let summary = PersonalCatches.summarize(inputs) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(summary.headline)
+                        .font(.headline)
+                    Spacer()
+                    Text(summary.countText)
+                        .font(.title3.weight(.semibold).monospacedDigit())
+                }
+                .frame(minHeight: 44)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("catch-pattern-summary")
+            } else {
+                Text("2件以上記録すると、よく釣れた潮回りと時間帯が表示されます")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("catch-pattern-empty")
+            }
+        }
     }
 
     @ViewBuilder private var statisticsSection: some View {

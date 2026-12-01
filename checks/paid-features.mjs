@@ -231,3 +231,58 @@ export function catchCSV(rows) {
   }
   return Buffer.from('\uFEFF' + [catchColumns, ...rows].map(row => row.map(encode).join(',') + '\r\n').join(''));
 }
+
+const phaseOrder = ['rising', 'falling', 'slack'];
+const phaseLabels = { rising: '上げ', falling: '下げ', slack: '潮止まり' };
+const tideNameOrder = ['大潮', '中潮', '小潮', '長潮', '若潮'];
+
+export function summarizeCatchPatterns(catches) {
+  if (!Array.isArray(catches) || catches.length < 2) return null;
+  const phaseCounts = new Map();
+  const tideNameCounts = new Map();
+  const bandCounts = new Map();
+
+  for (const item of catches) {
+    const jst = new Date(item.date + japanOffset);
+    const hour = jst.getUTCHours();
+    const minuteOfDay = hour * 60 + jst.getUTCMinutes();
+    const bandIndex = Math.floor((((hour % 24) + 24) % 24) / 3);
+    bandCounts.set(bandIndex, (bandCounts.get(bandIndex) ?? 0) + 1);
+
+    if (item.tideName) {
+      tideNameCounts.set(item.tideName, (tideNameCounts.get(item.tideName) ?? 0) + 1);
+    }
+
+    let phase = null;
+    if (Number.isFinite(item.currentSpeed) && item.currentSpeed >= 0 && item.currentSpeed < 0.3) {
+      phase = 'slack';
+    } else if (Number.isInteger(item.nextTurnMinute) && Math.abs(item.nextTurnMinute - minuteOfDay) <= 30) {
+      phase = 'slack';
+    } else if (item.tideTrend === 'rising' || item.tideTrend === 'falling') {
+      phase = item.tideTrend;
+    }
+    if (phase) {
+      phaseCounts.set(phase, (phaseCounts.get(phase) ?? 0) + 1);
+    }
+  }
+
+  const maxPhase = phaseCounts.size ? Math.max(...phaseCounts.values()) : 0;
+  const topPhase = maxPhase > 0 ? phaseOrder.find(p => phaseCounts.get(p) === maxPhase) ?? null : null;
+  const maxName = tideNameCounts.size ? Math.max(...tideNameCounts.values()) : 0;
+  const topTideName = maxName > 0 ? tideNameOrder.find(n => tideNameCounts.get(n) === maxName) ?? null : null;
+  const maxBand = Math.max(...bandCounts.values());
+  const topBandIndex = Array.from({ length: 8 }, (_, i) => i).find(i => bandCounts.get(i) === maxBand) ?? 0;
+  const topBandLabel = `${topBandIndex * 3}〜${topBandIndex * 3 + 3}時`;
+  const topCount = topPhase ? phaseCounts.get(topPhase) : maxBand;
+  const headline = [topTideName, topPhase ? phaseLabels[topPhase] : null, topBandLabel].filter(Boolean).join('・');
+
+  return {
+    tidePhase: topPhase,
+    tideName: topTideName,
+    timeBand: topBandLabel,
+    total: catches.length,
+    topCount,
+    headline,
+    countText: `${catches.length}件中${topCount}件`,
+  };
+}

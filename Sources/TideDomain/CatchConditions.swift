@@ -10,6 +10,11 @@ public enum CatchConditions {
     public struct TideState {
         public let trend: Trend
         public let nextTurn: TideTable.Event?
+
+        public init(trend: Trend, nextTurn: TideTable.Event?) {
+            self.trend = trend
+            self.nextTurn = nextTurn
+        }
     }
 
     public static func tideState(in table: TideTable, day: String, minute: Int) -> TideState? {

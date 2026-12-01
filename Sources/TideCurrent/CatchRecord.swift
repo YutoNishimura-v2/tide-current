@@ -50,6 +50,7 @@ final class CatchRecord {
 
     var location: MSILCurrent.Location { .init(latitude: latitude, longitude: longitude) }
 
+    @MainActor
     static func makeContainer() throws -> ModelContainer {
         let schema = Schema([CatchRecord.self])
         let identifier = Bundle.main.object(forInfoDictionaryKey: "CatchCloudKitContainer") as? String
@@ -57,6 +58,10 @@ final class CatchRecord {
             identifier.flatMap { $0.hasPrefix("iCloud.") ? .private($0) : nil } ?? .none
         let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: ScreenshotDemo.enabled,
                                                cloudKitDatabase: ScreenshotDemo.enabled ? .none : cloud)
-        return try ModelContainer(for: schema, configurations: [configuration])
+        let container = try ModelContainer(for: schema, configurations: [configuration])
+        if ScreenshotDemo.enabled {
+            ScreenshotDemo.seedCatches(into: container.mainContext)
+        }
+        return container
     }
 }

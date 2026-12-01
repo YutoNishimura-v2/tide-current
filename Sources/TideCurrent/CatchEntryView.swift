@@ -39,6 +39,7 @@ struct CatchEntryView: View {
     private static let locations = (try? client.tokyoBaySample())?
         .predictions.first?.points.map(\.location) ?? []
     private static let commonSpecies = ["アジ", "サバ", "イワシ", "シーバス", "クロダイ", "カサゴ", "キス", "メバル"]
+    private static let sizePresets = [15, 20, 25, 30, 40, 50]
 
     static let calendar = PaidPredictions.calendar
 
@@ -79,6 +80,7 @@ struct CatchEntryView: View {
                             .multilineTextAlignment(.trailing)
                             .accessibilityLabel("サイズ（センチメートル）")
                     }
+                    sizePresetsRow
                     LabeledContent("匹数") {
                         TextField("匹数", text: $count).keyboardType(.numberPad)
                             .multilineTextAlignment(.trailing)
@@ -142,6 +144,25 @@ struct CatchEntryView: View {
             }
         } message: {
             Text(message ?? "")
+        }
+    }
+
+    private var sizePresetsRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Self.sizePresets, id: \.self) { preset in
+                    if Double(size.trimmingCharacters(in: .whitespaces)) == Double(preset) {
+                        Button("\(preset) cm") { size = "\(preset)" }
+                            .buttonStyle(.borderedProminent)
+                            .accessibilityIdentifier("size-preset-\(preset)")
+                    } else {
+                        Button("\(preset) cm") { size = "\(preset)" }
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier("size-preset-\(preset)")
+                    }
+                }
+            }
+            .padding(.vertical, 4)
         }
     }
 

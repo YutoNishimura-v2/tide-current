@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  catchCSV, currentAreaAt, notificationPlan, parseCurrentAreas, personalCatchStatistics, widgetTimeline,
+  catchCSV, currentAreaAt, notificationPlan, parseCurrentAreas, personalCatchStatistics,
+  summarizeCatchPatterns, widgetTimeline,
 } from './paid-features.mjs';
 import { readFishingSpots, readProFishingSpots } from '../test/helpers/no-real-root.mjs';
 import { currentMapCacheKey, currentMapHourlyTimes } from './tide-table.mjs';
@@ -187,4 +188,62 @@ test('exports UTF-8 BOM, Japanese headers, CRLF records and escaped spreadsheet 
     '"2027-01-15T10:00:00+09:00","四日市港",34.964,136.657,"アジ",22.5,3,"メモ, ""朝""\n岸",' +
     '"四日市","上げ潮","満潮","11:00","10:00",0.5,180,"予測","予測"\r\n' +
     `"' =2+2","'@SUM(1)",-2,,"'\t式","'+42","'-42"\r\n`);
+});
+
+test('catch pattern summary picks the most frequent tide phase and time band and is hidden under 2 catches', () => {
+  const jst = (day, hour, minute = 0) => Date.parse(`2026-11-${String(day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00+09:00`);
+
+  assert.equal(summarizeCatchPatterns([]), null);
+  assert.equal(summarizeCatchPatterns([
+    { date: jst(26, 7), tideTrend: 'falling', tideName: '大潮', currentSpeed: 0.8 },
+  ]), null);
+
+  const sample = [
+    { date: jst(26, 6, 30), tideTrend: 'falling', tideName: '大潮', currentSpeed: 0.9 },
+    { date: jst(25, 7, 15), tideTrend: 'falling', tideName: '大潮', currentSpeed: 1.0 },
+    { date: jst(24, 8, 10), tideTrend: 'falling', tideName: '大潮', currentSpeed: 0.7 },
+    { date: jst(23, 7, 45), tideTrend: 'falling', tideName: '中潮', currentSpeed: 0.8 },
+    { date: jst(22, 16, 0), tideTrend: 'rising', tideName: '小潮', currentSpeed: 0.6 },
+    { date: jst(21, 17, 20), tideTrend: 'rising', tideName: '小潮', currentSpeed: 0.1 },
+  ];
+  const summary = summarizeCatchPatterns(sample);
+  assert.deepEqual(summary, {
+    tidePhase: 'falling',
+    tideName: '大潮',
+    timeBand: '6〜9時',
+    total: 6,
+    topCount: 4,
+    headline: '大潮・下げ・6〜9時',
+    countText: '6件中4件',
+  });
+
+  const slackDominant = [
+    { date: jst(26, 10, 50), tideTrend: 'rising', tideName: '中潮', nextTurnMinute: 660, currentSpeed: 0.5 },
+    { date: jst(25, 11, 10), tideTrend: 'falling', tideName: '中潮', currentSpeed: 0.2 },
+    { date: jst(24, 15, 0), tideTrend: 'rising', tideName: '大潮', currentSpeed: 1.2 },
+  ];
+  assert.equal(summarizeCatchPatterns(slackDominant).tidePhase, 'slack');
+  assert.equal(summarizeCatchPatterns(slackDominant).headline, '中潮・潮止まり・9〜12時');
+  assert.equal(summarizeCatchPatterns(slackDominant).countText, '3件中2件');
+
+  const logSwift = source('Sources/TideCurrent/CatchLogView.swift');
+  assert.match(logSwift, /catchPatternSection/);
+  assert.match(logSwift, /PersonalCatches\.summarize\(/);
+  assert.match(logSwift, /2件以上記録すると/);
+  assert.match(logSwift, /\.accessibilityIdentifier\("catch-pattern-summary"\)/);
+
+  const entrySwift = source('Sources/TideCurrent/CatchEntryView.swift');
+  assert.match(entrySwift, /sizePresets\s*=\s*\[15,\s*20,\s*25,\s*30,\s*40,\s*50\]/);
+  assert.match(entrySwift, /sizePresetsRow/);
+  assert.match(entrySwift, /\.accessibilityIdentifier\("size-preset-\\\(preset\)"\)/);
+});
+
+test('CatchConditions.TideState exposes a public initializer when constructed from the app target', () => {
+  const appDir = new URL('../Sources/TideCurrent/', import.meta.url);
+  const usesTideStateInit = readdirSync(appDir)
+    .filter(name => name.endsWith('.swift'))
+    .some(name => readFileSync(new URL(name, appDir), 'utf8').includes('CatchConditions.TideState('));
+  if (usesTideStateInit) {
+    assert.match(source('Sources/TideDomain/CatchConditions.swift'), /struct TideState[\s\S]*?public init\(trend:/);
+  }
 });

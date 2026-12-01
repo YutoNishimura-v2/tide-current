@@ -1,5 +1,6 @@
 
 import Foundation
+import SwiftData
 import SwiftUI
 import TideDomain
 
@@ -52,5 +53,48 @@ enum ScreenshotDemo {
             return parsed.activeWarnings
         }()
         return JMAWeatherClient.Snapshot(forecast: forecast, warnings: warnings, savedAt: forecast.reportDatetime)
+    }
+
+    @MainActor
+    static func seedCatches(into context: ModelContext) {
+        guard (try? context.fetchCount(FetchDescriptor<CatchRecord>())) == 0 else { return }
+        let location = MSILCurrent.Location(latitude: 35.619, longitude: 139.835)
+        let calendar = PaidPredictions.calendar
+        let startOfToday = calendar.startOfDay(for: now)
+        func jst(dayOffset: Int, hour: Int, minute: Int) -> Date {
+            let day = calendar.date(byAdding: .day, value: dayOffset, to: startOfToday) ?? startOfToday
+            return calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day) ?? day
+        }
+        let samples: [(Date, String, Double, Int, CatchConditions.Trend, Double)] = [
+            (jst(dayOffset: 0, hour: 7, minute: 30), "アジ", 24, 3, .falling, 0.9),
+            (jst(dayOffset: -2, hour: 6, minute: 45), "シーバス", 52, 1, .falling, 1.1),
+            (jst(dayOffset: -2, hour: 8, minute: 15), "アジ", 22, 4, .falling, 0.8),
+            (jst(dayOffset: -3, hour: 7, minute: 10), "クロダイ", 38, 1, .falling, 0.7),
+            (jst(dayOffset: -4, hour: 16, minute: 20), "カサゴ", 20, 2, .rising, 0.6),
+            (jst(dayOffset: -5, hour: 17, minute: 5), "メバル", 19, 2, .rising, 0.5),
+        ]
+        for (date, species, size, count, trend, speed) in samples {
+            let tide = CatchConditions.TideState(trend: trend, nextTurn: nil)
+            let point = MSILCurrent.Point(location: location, direction: 180, speedMs: speed * 0.5144, speedKt: speed)
+            let hour = calendar.component(.hour, from: date)
+            let record = CatchRecord(
+                date: date,
+                spotName: "若洲海浜公園",
+                location: location,
+                species: species,
+                size: size,
+                count: count,
+                note: "",
+                photo: nil,
+                tideStation: "東京",
+                tide: tide,
+                isSampleTide: false,
+                current: point,
+                currentHour: hour,
+                isSampleCurrent: false
+            )
+            context.insert(record)
+        }
+        try? context.save()
     }
 }
