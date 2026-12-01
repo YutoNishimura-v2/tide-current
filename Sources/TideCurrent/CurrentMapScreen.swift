@@ -52,13 +52,19 @@ struct CurrentMapScreen: View {
         let issue = isOffline ? PredictionIssue.offline : current?.issue
 
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
                 if plan == .pro {
-                    DatePicker("予測日（日本時間）", selection: $date, displayedComponents: .date)
-                        .environment(\.calendar, Self.calendar)
-                        .environment(\.timeZone, Self.calendar.timeZone)
-                        .environment(\.locale, Locale(identifier: "ja_JP"))
-                        .frame(minHeight: 44)
+                    HStack {
+                        DatePicker("予測日", selection: $date, displayedComponents: .date)
+                            .environment(\.calendar, Self.calendar)
+                            .environment(\.timeZone, Self.calendar.timeZone)
+                            .environment(\.locale, Locale(identifier: "ja_JP"))
+                            .frame(minHeight: 44)
+                        if current?.batch?.isSample == true {
+                            Spacer()
+                            Text("仮のデータ").font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
                     if let fishingSpot {
                         tidePanel(for: fishingSpot, day: day)
                     }
@@ -75,9 +81,6 @@ struct CurrentMapScreen: View {
                     .controlSize(.large)
                     .accessibilityIdentifier("map-upgrade")
                 } else {
-                    if current?.batch?.isSample == true {
-                        Text("仮のデータ").font(.footnote).foregroundStyle(.secondary)
-                    }
                     if let issue {
                         PredictionNotice(issue: issue, topic: "潮流マップ", savedAt: current?.batch?.savedAt) { retry += 1 }
                     } else if let savedAt = current?.batch?.savedAt {
@@ -221,23 +224,44 @@ struct CurrentMapScreen: View {
     private func mapReading(_ prediction: MSILCurrent.Prediction) -> some View {
         let point = currentReference.flatMap { MSILCurrent.nearestPoint(to: $0, in: prediction.points) }
             ?? prediction.points.first
-        if let point {
-            let reading = "基準点 \(currentArrowLabel(point))"
-            Label(reading, systemImage: CurrentMapLandmark.reference.symbol)
-                .font(.headline)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(reading)
-                .accessibilityIdentifier("map-reference-reading")
-        }
-        if let fishingSpot {
-            Label("釣り場 \(fishingSpot.name)", systemImage: CurrentMapLandmark.fishingSpot.symbol)
-                .font(.subheadline)
-                .accessibilityIdentifier("map-fishing-spot")
-        }
         liveMap(points: prediction.points, currentReference: point?.location)
-            .frame(height: 320)
+            .frame(height: 540)
             .clipShape(RoundedRectangle(cornerRadius: 12))
-        speedLegend
+            .overlay(alignment: .topLeading) {
+                if point != nil || fishingSpot != nil {
+                    VStack(alignment: .leading, spacing: 2) {
+                        if let point {
+                            let reading = "基準点 \(currentArrowLabel(point))"
+                            Label(reading, systemImage: CurrentMapLandmark.reference.symbol)
+                                .font(.footnote.weight(.semibold))
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel(reading)
+                                .accessibilityIdentifier("map-reference-reading")
+                        }
+                        if let fishingSpot {
+                            Label("釣り場 \(fishingSpot.name)", systemImage: CurrentMapLandmark.fishingSpot.symbol)
+                                .font(.caption)
+                                .accessibilityIdentifier("map-fishing-spot")
+                        }
+                    }
+                    .padding(8)
+                    .background(.background.opacity(0.88), in: RoundedRectangle(cornerRadius: 8))
+                    .padding(8)
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 4) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) { markLegend }
+                        VStack(alignment: .leading, spacing: 4) { markLegend }
+                    }
+                    speedLegend
+                }
+                .font(.caption)
+                .padding(8)
+                .background(.background.opacity(0.88), in: RoundedRectangle(cornerRadius: 8))
+                .padding(8)
+            }
         MSILPredictionCredit()
     }
 
@@ -260,16 +284,18 @@ struct CurrentMapScreen: View {
         let month = Self.calendar.component(.month, from: date)
         let day = Self.calendar.component(.day, from: date)
         let time = String(format: "%02d:00", hour)
+        let mark = marks.first(where: { $0.hour == hour })
         let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 6))
         return VStack(alignment: .leading, spacing: 4) {
-            Text("\(month)月\(day)日 \(time) 日本時間")
-                .font(.headline.monospacedDigit())
-                .accessibilityIdentifier("map-hour")
             layout {
-                if let mark = marks.first(where: { $0.hour == hour }) {
-                    if mark.isSlack { Text("潮止まり").font(.caption) }
-                    if mark.isTurn { Text("転流").font(.caption) }
+                Text("\(month)月\(day)日 \(time) 日本時間")
+                    .font(.headline.monospacedDigit())
+                    .accessibilityIdentifier("map-hour")
+                if let mark {
+                    if mark.isSlack { Text("潮止まり").font(.caption).foregroundStyle(.secondary) }
+                    if mark.isTurn { Text("転流").font(.caption).foregroundStyle(.secondary) }
                 }
                 if !dynamicTypeSize.isAccessibilitySize { Spacer() }
                 Button {
@@ -293,10 +319,6 @@ struct CurrentMapScreen: View {
                 .accessibilityLabel(isPlaying ? "一時停止" : "再生")
             }
             CurrentHourSlider(hour: $hour, marks: marks) { isPlaying = false }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { markLegend }
-                VStack(alignment: .leading, spacing: 4) { markLegend }
-            }
         }
         .font(.caption)
     }
@@ -479,6 +501,7 @@ private struct TokyoBayCurrentMap: View {
                 Annotation("潮流の基準点", coordinate: mapCoordinate(currentReference),
                            anchor: CurrentMapLandmark.reference.anchor(fishingSpot: fishingSpot, reference: currentReference)) {
                     CurrentMapPin(title: "潮流の基準点", landmark: .reference)
+                        .offset(x: -30)
                         .accessibilityIdentifier("map-reference-pin")
                 }
             }
@@ -486,6 +509,7 @@ private struct TokyoBayCurrentMap: View {
                 Annotation(fishingSpot.name, coordinate: mapCoordinate(fishingSpot.location),
                            anchor: CurrentMapLandmark.fishingSpot.anchor(fishingSpot: fishingSpot, reference: currentReference)) {
                     CurrentMapPin(title: fishingSpot.name, landmark: .fishingSpot)
+                        .offset(x: 30)
                         .accessibilityIdentifier("map-spot-pin")
                 }
             }

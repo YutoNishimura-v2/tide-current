@@ -243,7 +243,7 @@ test('live and preview map arrows expose an individual Japanese direction and sp
 
 test('current and tide readings display the provider credit and disclaimer alongside the values', () => {
   assert.match(app, /DisclosureGroup\("予測データの出典"\)[\s\S]+?if currentBatch != nil \|\| usesMSILTides \{\s*MSILPredictionCredit\(\)/);
-  assert.match(map, /private func mapReading[\s\S]+?speedLegend\s+MSILPredictionCredit\(\)/);
+  assert.match(map, /private func mapReading[\s\S]+?speedLegend[\s\S]+?MSILPredictionCredit\(\)/);
   assert.match(app, /struct MSILPredictionCredit[\s\S]+?海洋状況表示システム（海しる）API[\s\S]+?海上保安庁が保証したものではありません/);
   assert.match(app, /var summary: some View[\s\S]+?\} footer: \{\s*tideAttribution\(for: nextToday == nil && nextTomorrow != nil \? followingDay \?\? table : table\)/);
   assert.match(app, /private func jmaTideCredit\([\s\S]+?Link\(source\.text, destination: source\.url\)[\s\S]+?気象庁は加工後の表示内容を保証していません/);

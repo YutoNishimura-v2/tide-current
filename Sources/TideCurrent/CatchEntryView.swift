@@ -47,6 +47,12 @@ struct CatchEntryView: View {
             Form {
                 Section("いつ・どこで") {
                     DatePicker("釣った日時", selection: $date, in: ...ScreenshotDemo.referenceTime)
+                    if let tideSummary {
+                        Text(tideSummary)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("catch-tide-summary")
+                    }
                     Picker("釣り場", selection: $spot) {
                         Text("選ぶ").tag(nil as Spot?)
                         if let preferredSpot, subscriptions.plan == .pro {
@@ -68,7 +74,7 @@ struct CatchEntryView: View {
                     }
                     .pickerStyle(.menu)
                     if species.isEmpty { TextField("魚種を入力", text: $customSpecies) }
-                    LabeledContent("サイズ（cm）") {
+                    LabeledContent("サイズ（cm・必須）") {
                         TextField("cm", text: $size).keyboardType(.decimalPad)
                             .multilineTextAlignment(.trailing)
                             .accessibilityLabel("サイズ（センチメートル）")
@@ -168,6 +174,20 @@ struct CatchEntryView: View {
             }
             .frame(minHeight: 44)
         }
+    }
+
+    private var tideSummary: String? {
+        let dayKey = PaidPredictions.day(date)
+        guard let activeTable = table, activeTable.day == dayKey else { return nil }
+        let hour = Self.calendar.component(.hour, from: date)
+        let minute = Self.calendar.component(.minute, from: date)
+        let minuteOfDay = hour * 60 + minute
+        guard let height = activeTable.heightCm(at: minuteOfDay) else { return nil }
+        let rounded = Int(height.rounded())
+        if let state = CatchConditions.tideState(in: activeTable, day: dayKey, minute: minuteOfDay) {
+            return "潮位 \(rounded)cm \(state.trend == .rising ? "上げ" : "下げ")"
+        }
+        return "潮位 \(rounded)cm"
     }
 
     private func coordinates(_ location: MSILCurrent.Location) -> String {

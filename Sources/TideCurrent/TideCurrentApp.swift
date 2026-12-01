@@ -1253,11 +1253,16 @@ private struct CurrentSection: View {
                         Text(countdown.text).accessibilityIdentifier("current-countdown")
                     }
                     ForEach(rows, id: \.time) { row in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(displayTime(row.time)).font(.subheadline)
+                        HStack(spacing: 8) {
+                            Text(displayHourMinute(row.time)).font(.subheadline.monospacedDigit())
+                            Spacer()
                             currentReading(row.point)
-                            if row.isSlack { Text("潮止まり") }
-                            if row.isTurn { Text("転流") }
+                            if row.isSlack || row.point.speedKt < 0.005 {
+                                Text("潮止まり").font(.caption).foregroundStyle(.secondary)
+                            }
+                            if row.isTurn {
+                                Text("転流").font(.caption).foregroundStyle(.secondary)
+                            }
                         }
                         .padding(.vertical, 4)
                         .accessibilityElement(children: .combine)
@@ -1301,35 +1306,47 @@ private struct CurrentSection: View {
             }
             .accessibilityIdentifier("current-map")
         } header: {
-            Text(area?.name ?? "潮流")
+            if let firstTime = rows.first?.time {
+                Text("\(area?.name ?? "潮流")・\(displayDate(firstTime))（日本時間）")
+            } else {
+                Text(area?.name ?? "潮流")
+            }
         }
     }
 
     private func currentReading(_ point: MSILCurrent.Point) -> some View {
+        let isZero = point.speedKt < 0.005
         let knots = point.speedKt.formatted(.number.precision(.fractionLength(2)))
         return ViewThatFits(in: .horizontal) {
             HStack {
-                currentDirectionIcon(point)
+                if !isZero { currentDirectionIcon(point) }
                 Text("\(knots) ノット")
             }
             .fixedSize(horizontal: true, vertical: false)
             VStack(alignment: .leading, spacing: 2) {
-                currentDirectionIcon(point)
+                if !isZero { currentDirectionIcon(point) }
                 Text(knots).lineLimit(1).minimumScaleFactor(0.6)
                 Text("ノット").font(.body)
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(currentArrowLabel(point))
+        .accessibilityLabel(isZero ? "流れなし、0 ノット" : currentArrowLabel(point))
     }
 
     private func coordinates(_ location: MSILCurrent.Location) -> String {
         String(format: "北緯%.4f° 東経%.4f°", location.latitude, location.longitude)
     }
 
+    private func displayDate(_ time: String) -> String {
+        "\(time.prefix(4))/\(time.dropFirst(4).prefix(2))/\(time.dropFirst(6).prefix(2))"
+    }
+
+    private func displayHourMinute(_ time: String) -> String {
+        "\(time.dropFirst(8).prefix(2)):\(time.suffix(2))"
+    }
+
     private func displayTime(_ time: String) -> String {
-        "\(time.prefix(4))/\(time.dropFirst(4).prefix(2))/\(time.dropFirst(6).prefix(2)) " +
-            "\(time.dropFirst(8).prefix(2)):\(time.suffix(2))（日本時間）"
+        "\(displayDate(time)) \(displayHourMinute(time))（日本時間）"
     }
 }
 
