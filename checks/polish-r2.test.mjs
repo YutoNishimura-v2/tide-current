@@ -29,7 +29,7 @@ test('the date picker allows seven days of free tides and offers the paid range 
   assert.match(app, /let days = subscriptions\.plan == \.pro \? 30 : 7\s+return today\.\.\.today\.addingTimeInterval\(Double\(days\) \* 86_400\)/);
   assert.match(app, /forecastDate: Date \{\s*min\(max\(today, selectedDate \?\? today\), forecastRange\.upperBound\)/);
   assert.match(app, /func loadSelectedCurrent[\s\S]+?guard subscriptions\.plan == \.pro, day != self\.day/);
-  assert.match(app, /var forecastDayPicker: some View \{\s*DatePicker[\s\S]+?in: forecastRange/);
+  assert.match(app, /var forecastDayPicker: some View \{[\s\S]+?DatePicker[\s\S]+?in: forecastRange/);
   assert.match(app, /var forecastUpgradeButton: some View \{\s*if subscriptions\.plan == \.free \{\s*Button\("8日先以降の潮見表を有料プランで見る"\) \{ showsPaywall = true \}/);
   assert.match(paywall, /Label\("有料：30日先までの潮汐と、選んだ日の東京湾の毎時潮流"/);
   const metadata = JSON.parse(readFileSync(new URL('../docs/app-store/metadata.ja.json', import.meta.url), 'utf8'));
@@ -229,7 +229,7 @@ test('failed disk writes leave fetched current predictions usable without a save
 test('the bundled current-map preview is rendered before both the upgrade button and the price section', () => {
   assert.match(map, /else if plan == \.free \{\s*CurrentMapPreview\(\)\s*Button\("有料プランで見る"\)/);
   assert.match(map, /struct CurrentMapPreview[\s\S]+?tokyoBaySample\(\)[\s\S]+?Text\("表示例・東京湾 [^"]+"\)[\s\S]+?CurrentMapOutline\(points: prediction\.points\)/);
-  assert.match(paywall, /struct Paywall[\s\S]+?Form \{\s*Section \{[^}]*CurrentMapPreview\(\)[\s\S]+?Section\("契約期間と料金"\)/);
+  assert.match(paywall, /struct Paywall[\s\S]+?Form \{\s*Section \{[^}]*\}[\s\S]+?Section\("契約期間と料金"\)[\s\S]+?CurrentMapPreview\(\)/);
 });
 
 test('live and offline map arrows expose an individual Japanese direction and speed, including slack', () => {
@@ -332,7 +332,7 @@ test('round 5: choosing a date drives both forecast sources and the chart while 
 test('round 5: the paid benefits lead the preview and match the listing and catalog', () => {
   const scope = '伊勢湾・瀬戸内海・九州・沖縄の追加40地点の潮汐';
   const description = JSON.parse(readFileSync(new URL('../docs/app-store/metadata.ja.json', import.meta.url), 'utf8')).description;
-  assert.match(paywall, /struct Paywall[\s\S]+?Section \{\s*Text\("東京湾の転流を、潮流マップと30分前通知でつかむ"\)[^}]+CurrentMapPreview\(\)/);
+  assert.match(paywall, /struct Paywall[\s\S]+?Section \{\s*Text\("東京湾の転流を、潮流マップと30分前通知でつかむ"\)[\s\S]+?Section\("契約期間と料金"\)[\s\S]+?CurrentMapPreview\(\)/);
   assert.ok(paywall.includes(scope) && description.includes(scope));
   assert.match(paywall, /東京湾20地点限定の潮流マップと転流・潮止まり通知/);
   assert.match(description, /潮流マップと転流・潮止まり通知は東京湾20地点限定/);

@@ -86,6 +86,27 @@ public struct TideTable: Sendable {
         day == self.day ? events : []
     }
 
+    public func heightCm(at minute: Int) -> Double? {
+        guard (0..<1440).contains(minute), !hourly.isEmpty else { return nil }
+        let points = (hourly.map { ($0.minute, $0.heightCm) } + events.map { ($0.minute, $0.heightCm) })
+            .sorted { $0.0 < $1.0 }
+        if let exact = points.first(where: { $0.0 == minute }) {
+            return exact.1
+        }
+        guard let afterIndex = points.firstIndex(where: { $0.0 > minute }) else {
+            return points.last?.1
+        }
+        if afterIndex == 0 {
+            return points.first?.1
+        }
+        let before = points[afterIndex - 1]
+        let after = points[afterIndex]
+        let span = after.0 - before.0
+        guard span > 0 else { return before.1 }
+        let ratio = Double(minute - before.0) / Double(span)
+        return before.1 + (after.1 - before.1) * ratio
+    }
+
     public func nextTurn(on day: String, after minute: Int) -> Event? {
         guard (0..<1440).contains(minute) else { return nil }
         return dailyHighLow(on: day).first { $0.minute > minute }

@@ -32,6 +32,12 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertFalse(chart.frame.isEmpty, "Tide chart has no frame")
         XCTAssertTrue(viewport.contains(chart.frame),
                       "Tide chart \(chart.frame) is not fully inside the first viewport \(viewport)")
+        let currentTide = element("current-tide-level", in: app)
+        XCTAssertTrue(currentTide.waitForExistence(timeout: 5), "Current tide level label missing on home")
+        XCTAssertTrue(currentTide.label.contains("現在"), "Expected 現在 in current tide label: \(currentTide.label)")
+        XCTAssertTrue(currentTide.label.contains("cm"), "Expected current tide cm value in label: \(currentTide.label)")
+        XCTAssertTrue(viewport.contains(currentTide.frame),
+                      "Current tide level \(currentTide.frame) is not inside the first viewport \(viewport)")
         capture("home", appearance: appearance)
 
         // List may not expose rows below the viewport until they are scrolled into view.
@@ -68,16 +74,24 @@ final class ScreenshotTests: XCTestCase {
         tap(app.buttons["map-upgrade"], in: app)
         let paywall = app.navigationBars["有料プラン"]
         XCTAssertTrue(paywall.waitForExistence(timeout: 5), "Free map upgrade did not present the paywall")
-        capture("paywall", appearance: appearance)
-
-        // The scrollable Form may not expose its purchase row until it comes into view.
+        let paywallViewport = app.windows.firstMatch.frame
+        let yearlyOption = element("plan-yearly", in: app)
+        XCTAssertTrue(yearlyOption.waitForExistence(timeout: 5), "Yearly plan price and period missing on paywall")
+        XCTAssertFalse(yearlyOption.frame.isEmpty, "Yearly plan option has no frame")
+        XCTAssertTrue(paywallViewport.contains(yearlyOption.frame),
+                      "Yearly plan \(yearlyOption.frame) is not inside the first viewport \(paywallViewport)")
+        let monthlyOption = element("plan-monthly", in: app)
+        XCTAssertTrue(monthlyOption.exists, "Monthly plan price and period missing on paywall")
+        XCTAssertFalse(monthlyOption.frame.isEmpty, "Monthly plan option has no frame")
+        XCTAssertTrue(paywallViewport.contains(monthlyOption.frame),
+                      "Monthly plan \(monthlyOption.frame) is not inside the first viewport \(paywallViewport)")
         let purchase = app.buttons["purchase-plan"]
-        for _ in 0..<4 {
-            if purchase.exists { break }
-            app.swipeUp(velocity: .slow)
-        }
-        XCTAssertTrue(purchase.exists, "Purchase button missing after scrolling the paywall")
+        XCTAssertTrue(purchase.exists, "Purchase button missing on the first paywall screen")
+        XCTAssertFalse(purchase.frame.isEmpty, "Purchase button has no frame")
+        XCTAssertTrue(paywallViewport.contains(purchase.frame),
+                      "Purchase button \(purchase.frame) is not inside the first viewport \(paywallViewport)")
         XCTAssertFalse(purchase.isEnabled, "Screenshot demo must keep purchase disabled")
+        capture("paywall", appearance: appearance)
     }
 
     @MainActor

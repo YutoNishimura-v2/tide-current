@@ -303,9 +303,9 @@ test('both screenshot appearances open the paywall from the free map and scroll 
   assert.match(paywallFlow, /app\.launch\(\)\s*tap\(element\("current-map", in: app\), in: app\)\s*tap\(app\.buttons\["map-upgrade"\], in: app\)/);
   assert.match(paywallFlow, /tap\(app\.buttons\["map-upgrade"\], in: app\)\s*let paywall = app\.navigationBars\["有料プラン"\]\s*XCTAssertTrue\(paywall\.waitForExistence\(/,
     'Wait for the visible sheet before searching for an offscreen row');
-  assert.match(paywallFlow, /capture\("paywall", appearance: appearance\)\s*let purchase = app\.buttons\["purchase-plan"\]/);
-  assert.match(paywallFlow, /for _ in 0\.\.<4 \{\s*if purchase\.exists \{ break \}\s*app\.swipeUp\([^)]+\)\s*\}/);
-  assert.match(paywallFlow, /\}\s*XCTAssertTrue\(purchase\.exists,[^\n]+\)\s*XCTAssertFalse\(purchase\.isEnabled/);
+  assert.match(paywallFlow, /let yearlyOption = element\("plan-yearly", in: app\)[\s\S]+?paywallViewport\.contains\(yearlyOption\.frame\)/);
+  assert.match(paywallFlow, /let monthlyOption = element\("plan-monthly", in: app\)[\s\S]+?paywallViewport\.contains\(monthlyOption\.frame\)/);
+  assert.match(paywallFlow, /let purchase = app\.buttons\["purchase-plan"\][\s\S]+?paywallViewport\.contains\(purchase\.frame\)[\s\S]+?XCTAssertFalse\(purchase\.isEnabled[\s\S]+?capture\("paywall", appearance: appearance\)/);
 });
 
 test('the home says its data is a demo in exactly one place', () => {
@@ -345,4 +345,24 @@ test('home puts the day curve with times and the 現在 line in the first screen
   assert.match(beforeHome, /let viewport = app\.windows\.firstMatch\.frame[\s\S]+?XCTAssertTrue\(viewport\.contains\(chart\.frame\)/);
   assert.match(uiTest, /func testLightScreens\(\) \{\s*captureScreens\(appearance: "light"\)/);
   assert.match(uiTest, /func testDarkScreens\(\) \{\s*captureScreens\(appearance: "dark"\)/);
+});
+
+test('home shows readable 現在 label with current tide level and prev/next day controls', () => {
+  const app = swiftSource('TideCurrent', 'TideCurrentApp');
+  const table = swiftSource('TideDomain', 'TideTable');
+  const uiTest = readFileSync(
+    new URL('../Tests/TideCurrentScreenshots/ScreenshotTests.swift', import.meta.url), 'utf8',
+  );
+  assert.match(table, /public func heightCm\(at minute: Int\) -> Double\?/);
+  const chart = app.match(/private struct TideDayChart: View \{[\s\S]+?\n\}/)[0];
+  assert.match(chart, /table\.heightCm\(at: referenceMinute\)/);
+  assert.match(chart, /\.accessibilityIdentifier\("current-tide-level"\)/);
+  assert.match(chart, /Text\("現在"\)[\s\S]+?\.fixedSize\(\)/);
+  const picker = app.match(/private var forecastDayPicker: some View \{[\s\S]+?\n    \}/)[0];
+  assert.match(picker, /\.accessibilityIdentifier\("forecast-prev-day"\)/);
+  assert.match(picker, /\.accessibilityIdentifier\("forecast-next-day"\)/);
+  assert.match(picker, /else if subscriptions\.plan == \.free \{\s*showsPaywall = true/);
+  assert.match(uiTest, /let currentTide = element\("current-tide-level", in: app\)/);
+  assert.match(uiTest, /currentTide\.label\.contains\("現在"\)/);
+  assert.match(uiTest, /currentTide\.label\.contains\("cm"\)/);
 });

@@ -142,21 +142,13 @@ struct Paywall: View {
                     Text("東京湾の転流を、潮流マップと30分前通知でつかむ")
                         .font(.headline)
                         .accessibilityAddTraits(.isHeader)
-                    CurrentMapPreview()
-                }
-                Section {
-                    Text("無料：東京湾20地点で7日先までの潮見表、潮流の表示例、釣果記録")
-                    Label("有料：30日先までの潮汐と、選んだ日の東京湾の毎時潮流", systemImage: "calendar")
-                    Label("東京湾20地点限定の潮流マップと転流・潮止まり通知", systemImage: "map")
-                    Label("伊勢湾・瀬戸内海・九州・沖縄の追加40地点の潮汐", systemImage: "water.waves")
-                    Label("釣果の集計とCSV書き出し", systemImage: "chart.bar")
-                } header: {
-                    Text("無料と有料でできること")
                 }
                 Section("契約期間と料金") {
                     Picker("契約期間", selection: $selection) {
                         ForEach(SubscriptionOption.allCases) { option in
-                            Text(option.title + " " + price(option)).tag(option)
+                            Text(option.title + " " + price(option))
+                                .accessibilityIdentifier("plan-\(option.rawValue)")
+                                .tag(option)
                         }
                     }
                     .pickerStyle(.inline)
@@ -183,6 +175,18 @@ struct Paywall: View {
                             .frame(minHeight: 44)
                             .disabled(busy)
                     }
+                }
+                Section {
+                    Text("無料：東京湾20地点で7日先までの潮見表、潮流の表示例、釣果記録")
+                    Label("有料：30日先までの潮汐と、選んだ日の東京湾の毎時潮流", systemImage: "calendar")
+                    Label("東京湾20地点限定の潮流マップと転流・潮止まり通知", systemImage: "map")
+                    Label("伊勢湾・瀬戸内海・九州・沖縄の追加40地点の潮汐", systemImage: "water.waves")
+                    Label("釣果の集計とCSV書き出し", systemImage: "chart.bar")
+                } header: {
+                    Text("無料と有料でできること")
+                }
+                Section {
+                    CurrentMapPreview()
                 }
                 Section {
                     Button("購入を復元") { Task { await restore() } }

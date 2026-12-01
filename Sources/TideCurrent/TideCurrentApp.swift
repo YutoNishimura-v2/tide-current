@@ -438,17 +438,57 @@ private struct TideScreen: View {
         }
     }
 
+    private var previousForecastDay: Date? {
+        guard let prev = PaidPredictions.calendar.date(byAdding: .day, value: -1, to: forecastDate),
+              prev >= forecastRange.lowerBound else { return nil }
+        return prev
+    }
+
+    private var nextForecastDay: Date? {
+        guard let next = PaidPredictions.calendar.date(byAdding: .day, value: 1, to: forecastDate),
+              next <= forecastRange.upperBound else { return nil }
+        return next
+    }
+
     private var forecastDayPicker: some View {
-        DatePicker("予測日（日本時間）", selection: Binding(
-            get: { forecastDate },
-            set: { selectedDate = $0 }
-        ), in: forecastRange, displayedComponents: .date)
-        .labelsHidden()
-        .environment(\.calendar, PaidPredictions.calendar)
-        .environment(\.timeZone, PaidPredictions.calendar.timeZone)
-        .environment(\.locale, Locale(identifier: "ja_JP"))
-        .frame(minHeight: 44)
-        .disabled(ScreenshotDemo.enabled)
+        HStack(spacing: 4) {
+            Button {
+                if let prev = previousForecastDay { selectedDate = prev }
+            } label: {
+                Image(systemName: "chevron.left")
+                    .frame(minWidth: 32, minHeight: 44)
+            }
+            .buttonStyle(.borderless)
+            .disabled(ScreenshotDemo.enabled || previousForecastDay == nil)
+            .accessibilityLabel("前日")
+            .accessibilityIdentifier("forecast-prev-day")
+
+            DatePicker("予測日（日本時間）", selection: Binding(
+                get: { forecastDate },
+                set: { selectedDate = $0 }
+            ), in: forecastRange, displayedComponents: .date)
+            .labelsHidden()
+            .environment(\.calendar, PaidPredictions.calendar)
+            .environment(\.timeZone, PaidPredictions.calendar.timeZone)
+            .environment(\.locale, Locale(identifier: "ja_JP"))
+            .frame(minHeight: 44)
+            .disabled(ScreenshotDemo.enabled)
+
+            Button {
+                if let next = nextForecastDay {
+                    selectedDate = next
+                } else if subscriptions.plan == .free {
+                    showsPaywall = true
+                }
+            } label: {
+                Image(systemName: "chevron.right")
+                    .frame(minWidth: 32, minHeight: 44)
+            }
+            .buttonStyle(.borderless)
+            .disabled(ScreenshotDemo.enabled || (nextForecastDay == nil && subscriptions.plan == .pro))
+            .accessibilityLabel("翌日")
+            .accessibilityIdentifier("forecast-next-day")
+        }
     }
 
     @ViewBuilder
@@ -791,13 +831,25 @@ private struct TideDayChart: View {
     let isToday: Bool
     let referenceMinute: Int
 
-    @ScaledMetric(relativeTo: .caption2) private var chartHeight: CGFloat = 210
+    @ScaledMetric(relativeTo: .caption2) private var chartHeight: CGFloat = 190
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private var nowHour: Double { Double(max(0, min(1439, referenceMinute))) / 60.0 }
 
     var body: some View {
         let events = table.dailyHighLow(on: table.day)
         VStack(alignment: .leading, spacing: 4) {
+            if isToday, let currentHeight = table.heightCm(at: referenceMinute) {
+                let state = CatchConditions.tideState(in: table, day: table.day, minute: referenceMinute)
+                let trendLabel = state.map { $0.trend == .rising ? "↑上げ" : "↓下げ" } ?? ""
+                let displayText = trendLabel.isEmpty
+                    ? "現在 \(Int(currentHeight.rounded()))cm"
+                    : "現在 \(Int(currentHeight.rounded()))cm \(trendLabel)"
+                Text(displayText)
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(Color.red)
+                    .accessibilityLabel(displayText)
+                    .accessibilityIdentifier("current-tide-level")
+            }
             chart(events: events)
             if dynamicTypeSize.isAccessibilitySize {
                 // The in-chart labels are hidden at accessibility sizes, so list the turns as text.
@@ -861,9 +913,11 @@ private struct TideDayChart: View {
                                 overflowResolution: edgeFit) {
                         Text("現在")
                             .font(.caption2.weight(.semibold))
-                            .foregroundStyle(Color.red)
-                            .padding(.horizontal, 3)
-                            .background(.regularMaterial, in: Capsule())
+                            .foregroundStyle(.white)
+                            .fixedSize()
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.red, in: Capsule())
                     }
             }
         }
