@@ -27,6 +27,10 @@ public struct BestFishingWindow: Equatable, Sendable {
         "\(isToday ? "今日の狙い目" : "この日の狙い目") \(timeRangeText)"
     }
 
+    public var shortReason: String {
+        "\(trend.label)・潮位変化 最大\(Int(maxTideChangeCm.rounded()))cm/時"
+    }
+
     public var reasonLines: [String] {
         var lines = [
             "潮位変化：\(trend.label)（最大 \(Int(maxTideChangeCm.rounded()))cm/時）"
@@ -40,8 +44,6 @@ public struct BestFishingWindow: Equatable, Sendable {
             lines.append(
                 String(format: "風：最大 %.1fm/s（基準 6.0m/s以下）", maxWindMs)
             )
-        } else if windExcludedAsSample {
-            lines.append("風：仮のデータのため判定対象外")
         } else if !isPro {
             lines.append("風：Proプランで予報を加味")
         } else {

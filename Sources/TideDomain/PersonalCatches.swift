@@ -72,6 +72,7 @@ public enum PersonalCatches {
         public let timeBand: TimeBand
         public let total: Int
         public let topCount: Int
+        public let matchingIndices: [Int]
 
         public var headline: String {
             [tideName, tidePhase?.label, timeBand.label]
@@ -84,59 +85,44 @@ public enum PersonalCatches {
         }
     }
 
-    public static func summarize(_ catches: [CatchPatternInput]) -> CatchPatternSummary? {
-        guard catches.count >= 2 else { return nil }
-        var phaseCounts: [TidePhase: Int] = [:]
-        var tideNameCounts: [String: Int] = [:]
-        var bandCounts: [TimeBand: Int] = [:]
+    private struct Pattern: Hashable {
+        let tidePhase: TidePhase?
+        let tideName: String?
+        let timeBand: TimeBand
 
-        for item in catches {
-            let components = PaidPredictions.calendar.dateComponents([.hour, .minute], from: item.date)
+        init(_ catchInput: CatchPatternInput) {
+            let components = PaidPredictions.calendar.dateComponents([.hour, .minute], from: catchInput.date)
             let hour = components.hour ?? 0
             let minuteOfDay = hour * 60 + (components.minute ?? 0)
-            bandCounts[TimeBand(hour: hour), default: 0] += 1
+            timeBand = TimeBand(hour: hour)
+            tideName = catchInput.location.isValid
+                ? DaylightTide(date: catchInput.date, location: catchInput.location).tideName : nil
 
-            if item.location.isValid {
-                let name = DaylightTide(date: item.date, location: item.location).tideName
-                tideNameCounts[name, default: 0] += 1
-            }
-
-            let phase: TidePhase?
-            if let speed = item.currentSpeed, speed.isFinite, speed >= 0, speed < 0.3 {
-                phase = .slack
-            } else if let turnMinute = item.nextTurnMinute, abs(turnMinute - minuteOfDay) <= 30 {
-                phase = .slack
-            } else if item.tideTrend == CatchConditions.Trend.rising.rawValue {
-                phase = .rising
-            } else if item.tideTrend == CatchConditions.Trend.falling.rawValue {
-                phase = .falling
+            if let speed = catchInput.currentSpeed, speed.isFinite, speed >= 0, speed < 0.3 {
+                tidePhase = .slack
+            } else if let turnMinute = catchInput.nextTurnMinute, abs(turnMinute - minuteOfDay) <= 30 {
+                tidePhase = .slack
             } else {
-                phase = nil
-            }
-            if let phase {
-                phaseCounts[phase, default: 0] += 1
+                tidePhase = catchInput.tideTrend.flatMap { TidePhase(rawValue: $0) }
             }
         }
+    }
 
-        let maxPhaseCount = phaseCounts.values.max()
-        let topPhase = maxPhaseCount.flatMap { max in
-            TidePhase.allCases.first { phaseCounts[$0] == max }
-        }
-        let tideNameOrder = ["大潮", "中潮", "小潮", "長潮", "若潮"]
-        let maxNameCount = tideNameCounts.values.max()
-        let topTideName = maxNameCount.flatMap { max in
-            tideNameOrder.first { tideNameCounts[$0] == max }
-        }
-        let maxBandCount = bandCounts.values.max() ?? 0
-        let topBand = TimeBand.allCases.first { bandCounts[$0] == maxBandCount } ?? .h0to3
-        let topCount = topPhase.flatMap { phaseCounts[$0] } ?? maxBandCount
-
+    public static func summarize(_ catches: [CatchPatternInput]) -> CatchPatternSummary? {
+        guard catches.count >= 2 else { return nil }
+        let patterns = catches.map(Pattern.init)
+        let groups = Dictionary(grouping: patterns.indices, by: { patterns[$0] })
+        guard let winner = groups.max(by: { left, right in
+            if left.value.count != right.value.count { return left.value.count < right.value.count }
+            return left.value[0] > right.value[0]
+        }) else { return nil }
         return CatchPatternSummary(
-            tidePhase: topPhase,
-            tideName: topTideName,
-            timeBand: topBand,
+            tidePhase: winner.key.tidePhase,
+            tideName: winner.key.tideName,
+            timeBand: winner.key.timeBand,
             total: catches.count,
-            topCount: topCount
+            topCount: winner.value.count,
+            matchingIndices: winner.value
         )
     }
 

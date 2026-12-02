@@ -26,7 +26,16 @@ actor WeatherKitWindClient {
 
     func hourlyWind(for spot: MSILTide.Spot, day: String, now: Date = .now) async -> HourlyWindBatch? {
         if ScreenshotDemo.enabled {
-            return HourlyWindBatch(rows: Self.loadSampleRows(for: day), isSample: true)
+            guard spot.id == "wakasu",
+                  let url = Bundle.main.url(forResource: "wind-replay-wakasu", withExtension: "json") else {
+                return nil
+            }
+            do {
+                return try HourlyWindBatch.replayOpenMeteo(Data(contentsOf: url), day: day)
+            } catch {
+                Self.logger.error("Recorded wind could not be decoded: \(error.localizedDescription, privacy: .public)")
+                return nil
+            }
         }
 
         let key = CacheKey(spotID: spot.id, day: day)
@@ -47,41 +56,17 @@ actor WeatherKitWindClient {
             let rows = HourlyWindBatch.strip(for: day, samples: samples)
             guard !rows.isEmpty else {
                 Self.logger.notice("WeatherKit returned no hourly wind rows for spot=\(spot.id, privacy: .public) day=\(day, privacy: .public)")
-                #if DEBUG || targetEnvironment(simulator)
-                return HourlyWindBatch(rows: Self.loadSampleRows(for: day), isSample: true)
-                #else
                 return nil
-                #endif
             }
             let legalURL = (try? await WeatherService.shared.attribution)?.legalPageURL
                 ?? HourlyWindBatch.appleWeatherLegalURL
-            let batch = HourlyWindBatch(rows: rows, isSample: false, legalURL: legalURL)
-            cache[key] = CacheEntry(savedAt: now, batch: batch)
+            let fetchedAt = Date.now
+            let batch = HourlyWindBatch(rows: rows, isSample: false, legalURL: legalURL, fetchedAt: fetchedAt)
+            cache[key] = CacheEntry(savedAt: fetchedAt, batch: batch)
             return batch
         } catch {
             Self.logger.error("WeatherKit hourly wind fetch failed for spot=\(spot.id, privacy: .public) day=\(day, privacy: .public): \(error.localizedDescription, privacy: .public)")
-            #if DEBUG || targetEnvironment(simulator)
-            // Without a WeatherKit entitlement (CI, simulator), fall back to the bundled fixture labelled 仮のデータ.
-            return HourlyWindBatch(rows: Self.loadSampleRows(for: day), isSample: true)
-            #else
             return nil
-            #endif
-        }
-    }
-
-    static func loadSampleRows(for day: String) -> [HourlyWind] {
-        guard let url = Bundle.main.url(forResource: "wind-sample-tokyo-bay", withExtension: "json"),
-              let data = try? Data(contentsOf: url),
-              let rows = try? HourlyWindBatch.parseSample(data) else {
-            return []
-        }
-        let targetPrefix = day.replacingOccurrences(of: "-", with: "")
-        return rows.map { row in
-            HourlyWind(
-                time: targetPrefix + String(row.time.suffix(4)),
-                speedMs: row.speedMs,
-                directionDegrees: row.directionDegrees
-            )
         }
     }
 }

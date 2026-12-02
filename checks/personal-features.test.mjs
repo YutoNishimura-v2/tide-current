@@ -212,9 +212,10 @@ test('catch pattern summary picks the most frequent tide phase and time band and
     tideName: '大潮',
     timeBand: '6〜9時',
     total: 6,
-    topCount: 4,
+    topCount: 3,
+    matchingIndices: [0, 1, 2],
     headline: '大潮・下げ・6〜9時',
-    countText: '6件中4件',
+    countText: '6件中3件',
   });
 
   const slackDominant = [
@@ -231,11 +232,24 @@ test('catch pattern summary picks the most frequent tide phase and time band and
   assert.match(logSwift, /PersonalCatches\.summarize\(/);
   assert.match(logSwift, /2件以上記録すると/);
   assert.match(logSwift, /\.accessibilityIdentifier\("catch-pattern-summary"\)/);
+  assert.match(logSwift, /let matches = summary\.matchingIndices\.map \{ records\[\$0\] \}/);
+  assert.match(logSwift, /ForEach\(matches\)/);
+  assert.match(logSwift, /NavigationLink\("この釣り場の潮見表"\) \{\s*CatchTideTableView\(record: record\)/);
+  assert.match(logSwift, /near: record\.location, day: day, includeFollowingDay: false/);
 
   const entrySwift = source('Sources/TideCurrent/CatchEntryView.swift');
   assert.match(entrySwift, /sizePresets\s*=\s*\[15,\s*20,\s*25,\s*30,\s*40,\s*50\]/);
   assert.match(entrySwift, /sizePresetsRow/);
   assert.match(entrySwift, /\.accessibilityIdentifier\("size-preset-\\\(preset\)"\)/);
+});
+
+test('paywall trip example uses the shared window and appears before prices', () => {
+  const paywall = source('Sources/TideCurrent/Subscriptions.swift');
+  const example = paywall.indexOf('"paywall-trip-example"');
+  assert.ok(example >= 0 && example < paywall.indexOf('Section("契約期間と料金")'));
+  assert.match(paywall, /date\.formatted\(dateFormat\)[^\n]*example\.timeRangeText/);
+  assert.match(paywall, /MSILTideClient\(\)\.predictions\(for: spot, day: day/);
+  assert.match(paywall, /loadedWindow = BestFishingWindow\.evaluate\(day: day, tideTable: tables\?\.first/);
 });
 
 test('CatchConditions.TideState exposes a public initializer when constructed from the app target', () => {

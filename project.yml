@@ -64,7 +64,7 @@ targets:
         buildPhase: resources
       - path: Resources/jma-warning-sample-130000.json
         buildPhase: resources
-      - path: Resources/wind-sample-tokyo-bay.json
+      - path: Resources/wind-replay-wakasu.json
         buildPhase: resources
     dependencies:
       - target: TideDomain

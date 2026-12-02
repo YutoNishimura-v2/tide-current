@@ -167,7 +167,9 @@ struct CurrentMapScreen: View {
             hour = day == PaidPredictions.day(now) ? Self.calendar.component(.hour, from: now) : 0
         }
         .onDisappear { isPlaying = false }
-        .sheet(isPresented: $showsUpgrade) { Paywall(subscriptions: subscriptions) }
+        .sheet(isPresented: $showsUpgrade) {
+            Paywall(subscriptions: subscriptions, spot: fishingSpot, date: date)
+        }
     }
 
     @MainActor
@@ -283,7 +285,9 @@ struct CurrentMapScreen: View {
 
     private func hourControls(marks: [CurrentMapDay.Mark]) -> some View {
         let dayString = PaidPredictions.day(date)
-        let wind = windResult?.key == loadKey ? windResult?.batch?.wind(for: dayString, hour: hour) : nil
+        let windLoaded = windResult?.key == loadKey
+        let windBatch = windLoaded ? windResult?.batch : nil
+        let wind = windBatch?.wind(for: dayString, hour: hour)
         let month = Self.calendar.component(.month, from: date)
         let day = Self.calendar.component(.day, from: date)
         let time = String(format: "%02d:00", hour)
@@ -326,6 +330,10 @@ struct CurrentMapScreen: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("map-wind-reading")
+                if let windBatch { windCredit(for: windBatch) }
+            } else if windLoaded {
+                Text(HourlyWindBatch.failureMessage)
+                    .foregroundStyle(.secondary)
             }
             CurrentHourSlider(hour: $hour, marks: marks) { isPlaying = false }
         }

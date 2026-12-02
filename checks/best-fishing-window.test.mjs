@@ -212,7 +212,7 @@ test('home line, slack/wind chart marks, rule docs, and sample-wind exclusion ar
   const domain = readRepoFile('Sources/TideDomain/BestFishingWindow.swift');
   assert.match(domain, /今日の狙い目/);
   assert.match(domain, /windBatch\?\.isSample == false/);
-  assert.match(domain, /仮のデータのため判定対象外/);
+  assert.match(domain, /shortReason[\s\S]*?潮位変化/);
 
   const app = readRepoFile('Sources/TideCurrent/TideCurrentApp.swift');
   const spotBranch = app.match(/\} else if let spot \{([\s\S]+?)\n\s+\} else \{/)?.[1];
@@ -222,6 +222,7 @@ test('home line, slack/wind chart marks, rule docs, and sample-wind exclusion ar
   assert.match(app, /struct BestFishingWindowLine: View/);
   assert.match(app, /\.accessibilityIdentifier\("best-fishing-window"\)/);
   assert.match(app, /\.accessibilityIdentifier\("best-fishing-window-reason"\)/);
+  assert.match(app, /Text\(window\.headline\(isToday: isToday\)\)[\s\S]*?Text\(window\.shortReason\)/);
 
   const chart = app.match(/private struct TideDayChart: View \{[\s\S]+?\n\}/)?.[0];
   assert.ok(chart, 'TideDayChart must exist');

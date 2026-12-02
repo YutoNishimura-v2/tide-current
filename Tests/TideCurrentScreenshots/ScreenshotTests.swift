@@ -39,6 +39,9 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(currentTide.label.contains("cm"), "Expected current tide cm value in label: \(currentTide.label)")
         XCTAssertTrue(viewport.contains(currentTide.frame),
                       "Current tide level \(currentTide.frame) is not inside the first viewport \(viewport)")
+        let bestWindow = element("best-fishing-window", in: app)
+        expectExists(bestWindow, in: app, "Best-time window missing", timeout: 5)
+        XCTAssertTrue(bestWindow.label.contains("潮位変化"))
         let current = element("current-detail", in: app)
         XCTAssertTrue(element("sample-data-label", in: app).waitForNonExistence(timeout: 20),
                       "Home must not show 仮のデータ when live tide and current are loaded")
@@ -94,11 +97,11 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertEqual(hour.label, "11月26日 09:00 日本時間")
         let mapWind = element("map-wind-reading", in: app)
         expectExists(mapWind, in: app, "Pro map wind line missing", timeout: 5)
-        XCTAssertEqual(mapWind.label, "風：南 4.5m/s")
+        XCTAssertEqual(mapWind.label, "風：北北西 1.8m/s")
         let next = app.buttons["map-next-hour"]
         for _ in 0..<3 { tap(next, in: app) }
         XCTAssertEqual(hour.label, "11月26日 12:00 日本時間")
-        XCTAssertEqual(mapWind.label, "風：南南東 5.3m/s")
+        XCTAssertEqual(mapWind.label, "風：北北西 0.8m/s")
         let reference = element("map-reference-reading", in: app)
         expectExists(reference, in: app, "Expected element missing", timeout: 2)
         XCTAssertTrue(reference.label.contains("基準点"), "Expected reference reading: \(reference.label)")
@@ -126,6 +129,13 @@ final class ScreenshotTests: XCTestCase {
         let summary = element("catch-pattern-summary", in: app)
         expectExists(summary, in: app, "Catch pattern summary card missing on catch log", timeout: 5)
         capture("catch-log", appearance: appearance)
+        tap(summary, in: app)
+        expectExists(app.navigationBars["一致した釣果"], in: app, "Matching catches did not open", timeout: 5)
+        tap(element("catch-pattern-tide-link", in: app), in: app)
+        expectExists(app.staticTexts["若洲海浜公園 ・ 2026-11-26"], in: app, "Tide table spot or date is wrong", timeout: 5)
+        expectExists(app.buttons["満潮・干潮"], in: app, "Tide predictions did not load", timeout: 15)
+        app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars.buttons.firstMatch.tap()
         tap(app.buttons["catch-entry"], in: app)
         expectExists(app.buttons["catch-save"], in: app, "Expected element missing", timeout: 5)
         expectExists(app.buttons["size-preset-20"], in: app, "Size preset chip missing on catch entry", timeout: 2)
@@ -141,6 +151,10 @@ final class ScreenshotTests: XCTestCase {
         let paywallViewport = app.windows.firstMatch.frame
         let yearlyOption = element("plan-yearly", in: app)
         expectExists(yearlyOption, in: app, "Yearly plan price and period missing on paywall", timeout: 5)
+        let trip = element("paywall-trip-example", in: app)
+        expectExists(trip, in: app, "Trip example missing on paywall", timeout: 15)
+        XCTAssertTrue(trip.label.contains("若洲海浜公園") && trip.label.contains("11月26日") && trip.label.contains("〜"))
+        XCTAssertLessThan(trip.frame.maxY, yearlyOption.frame.midY)
         XCTAssertFalse(yearlyOption.frame.isEmpty, "Yearly plan option has no frame")
         XCTAssertTrue(paywallViewport.contains(yearlyOption.frame),
                       "Yearly plan \(yearlyOption.frame) is not inside the first viewport \(paywallViewport)")
@@ -164,14 +178,16 @@ final class ScreenshotTests: XCTestCase {
         ]
         if appearance == "dark" { app.launchArguments.append("-screenshot-dark") }
         app.launch()
-        let appleWeather = element("apple-weather-credit", in: app)
-        reveal(appleWeather) { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(appleWeather.label.contains("Weather"),
-                      "Expected Apple Weather attribution on hourly wind strip: \(appleWeather.label)")
+        let windSource = element("wind-source-time", in: app)
+        reveal(windSource) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(windSource.label.contains("Open-Meteo") && windSource.label.contains("取得"),
+                      "Expected source and fetch time on hourly wind strip: \(windSource.label)")
+        XCTAssertFalse(app.staticTexts["風：仮のデータ"].exists)
         let currentSlot = element("hourly-slot-9", in: app)
         expectExists(currentSlot, in: app, "Hourly strip slot 9 missing", timeout: 5)
         XCTAssertTrue(currentSlot.label.contains("風"), "Expected wind direction in hourly slot: \(currentSlot.label)")
         XCTAssertTrue(currentSlot.label.contains("メートル"), "Expected wind speed in hourly slot: \(currentSlot.label)")
+        XCTAssertTrue(currentSlot.label.contains("北北西 1.8"), "Expected recorded 09:00 wind: \(currentSlot.label)")
         let scrollCue = element("hourly-scroll-cue", in: app)
         expectExists(scrollCue, in: app, "Hourly strip scroll cue missing", timeout: 2)
         XCTAssertTrue(scrollCue.isHittable, "The scroll cue must be visible alongside the hourly strip")

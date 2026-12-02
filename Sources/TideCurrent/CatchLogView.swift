@@ -59,7 +59,9 @@ struct CatchLogView: View {
         .sheet(isPresented: $adding) {
             CatchEntryView(table: table, subscriptions: subscriptions, preferredSpot: preferredSpot)
         }
-        .sheet(isPresented: $showsUpgrade) { Paywall(subscriptions: subscriptions) }
+        .sheet(isPresented: $showsUpgrade) {
+            Paywall(subscriptions: subscriptions, spot: preferredSpot, date: ScreenshotDemo.referenceTime)
+        }
         .fileExporter(isPresented: $exporting, document: exportDocument,
                       contentType: .commaSeparatedText, defaultFilename: "釣果記録") { result in
             exportDocument = nil
@@ -100,7 +102,8 @@ struct CatchLogView: View {
     }
 
     @ViewBuilder private var catchPatternSection: some View {
-        let inputs = catches.map {
+        let records = catches
+        let inputs = records.map {
             PersonalCatches.CatchPatternInput(
                 date: $0.date,
                 location: $0.location,
@@ -111,15 +114,31 @@ struct CatchLogView: View {
         }
         Section("よく釣れた潮と時間帯") {
             if let summary = PersonalCatches.summarize(inputs) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(summary.headline)
-                        .font(.headline)
-                    Spacer()
-                    Text(summary.countText)
-                        .font(.title3.weight(.semibold).monospacedDigit())
+                let matches = summary.matchingIndices.map { records[$0] }
+                NavigationLink {
+                    List {
+                        ForEach(matches) { record in
+                            Section {
+                                catchRow(record)
+                                NavigationLink("この釣り場の潮見表") {
+                                    CatchTideTableView(record: record)
+                                }
+                                .frame(minHeight: 44)
+                                .accessibilityIdentifier("catch-pattern-tide-link")
+                            }
+                        }
+                    }
+                    .navigationTitle("一致した釣果")
+                    .accessibilityIdentifier("catch-pattern-matches")
+                } label: {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(summary.headline).font(.headline)
+                        Spacer()
+                        Text(summary.countText)
+                            .font(.title3.weight(.semibold).monospacedDigit())
+                    }
+                    .frame(minHeight: 44)
                 }
-                .frame(minHeight: 44)
-                .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("catch-pattern-summary")
             } else {
                 Text("2件以上記録すると、よく釣れた潮回りと時間帯が表示されます")
@@ -184,6 +203,44 @@ struct CatchLogView: View {
             .text(record.currentSpeed == nil ? "" : (record.isSampleCurrent ? "仮のデータ" : "予測")),
             .text(record.tideTrend == nil ? "" : (record.isSampleTide == false ? "予測" : "仮のデータ"))
         ]
+    }
+}
+
+private struct CatchTideTableView: View {
+    let record: CatchRecord
+    @State private var table: TideTable?
+    @State private var issue: PredictionIssue?
+    @State private var retry = 0
+
+    private var day: String { PaidPredictions.day(record.date) }
+
+    var body: some View {
+        List {
+            Text("\(record.spotName) ・ \(day)")
+            if let table {
+                TideSections(table: table, referenceMinute: 0, isSample: false, followingDay: nil)
+            } else if let issue {
+                PredictionNotice(issue: issue, topic: "潮見表", savedAt: nil) { retry += 1 }
+            } else {
+                ProgressView("潮見表を読み込み中")
+            }
+        }
+        .navigationTitle("潮見表")
+        .accessibilityIdentifier("catch-pattern-tide-table")
+        .task(id: retry) {
+            issue = nil
+            do {
+                let tables = try await MSILTideClient().predictions(
+                    near: record.location, day: day, includeFollowingDay: false
+                )
+                try Task.checkCancellation()
+                table = tables.first
+                if table == nil { issue = .empty }
+            } catch {
+                guard !Task.isCancelled else { return }
+                issue = PredictionIssue(error)
+            }
+        }
     }
 }
 

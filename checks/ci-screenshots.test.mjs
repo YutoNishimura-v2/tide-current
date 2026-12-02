@@ -335,16 +335,17 @@ test('ScreenshotTests waits for sample-data-label non-existence before every no-
   assert.ok(major > 22 || (major === 22 && minor >= 13), `screenshots.yml must pin Node >= 22.13, got ${major}.${minor}`);
 });
 
-test('home sample-data-label excludes wind while the wind strip keeps its own HourlyWindBatch.sampleLabel', () => {
+test('screenshots assert the recorded wind source, speed and missing placeholder label', () => {
   const uiTest = readFileSync(new URL('../Tests/TideCurrentScreenshots/ScreenshotTests.swift', import.meta.url), 'utf8');
   assert.match(uiTest, /XCTAssertFalse\(element\("sample-data-label", in: app\)\.exists/);
 
   const appSwift = readFileSync(new URL('../Sources/TideCurrent/TideCurrentApp.swift', import.meta.url), 'utf8');
   const showsSampleMatch = /private var showsSampleLabel: Bool \{([\s\S]*?)\n    \}/.exec(appSwift);
   assert.ok(showsSampleMatch, 'showsSampleLabel must exist in TideCurrentApp.swift');
-  assert.doesNotMatch(showsSampleMatch[1], /activeWindBatch\?\.isSample/,
-    'showsSampleLabel must leave out wind so home does not fail ScreenshotTests while wind is sample-labelled');
-  assert.match(appSwift, /if windBatch\.isSample \{\s*Text\("風：\\\(HourlyWindBatch\.sampleLabel\)"\)/);
+  assert.doesNotMatch(showsSampleMatch[1], /activeWindBatch/);
+  assert.match(uiTest, /windSource\.label\.contains\("Open-Meteo"\)/);
+  assert.match(uiTest, /currentSlot\.label\.contains\("北北西 1\.8"\)/);
+  assert.match(uiTest, /XCTAssertFalse\(app\.staticTexts\["風：仮のデータ"\]\.exists\)/);
 });
 
 test('Build and capture screens runs replay relay start inside the tee block with pipefail and fixtures step checks secret', () => {

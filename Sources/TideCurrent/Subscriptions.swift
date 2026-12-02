@@ -1,6 +1,7 @@
 import Foundation
 import StoreKit
 import SwiftUI
+import TideDomain
 
 enum Plan: Equatable {
     case free, pro
@@ -122,7 +123,11 @@ final class Subscriptions: ObservableObject {
 
 struct Paywall: View {
     @ObservedObject var subscriptions: Subscriptions
+    let spot: MSILTide.Spot?
+    let date: Date
+    var window: BestFishingWindow? = nil
     @Environment(\.dismiss) private var dismiss
+    @State private var loadedWindow: BestFishingWindow?
     @State private var selection = SubscriptionOption.yearly
     @State private var products: [Product] = []
     @State private var annualTrial = false
@@ -131,6 +136,7 @@ struct Paywall: View {
     @State private var message: String?
 
     private var selectedProduct: Product? { products.first { $0.id == selection.id } }
+    private var tripSpot: MSILTide.Spot? { spot ?? PaidUpdates.spotGroups.first?.spots.first }
     private var trialShown: Bool {
         selection == .yearly && (ScreenshotDemo.enabled || (selectedProduct != nil && annualTrial))
     }
@@ -155,9 +161,22 @@ struct Paywall: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("風と潮が合う釣れる時間帯を1画面で")
-                        .font(.headline)
-                        .accessibilityAddTraits(.isHeader)
+                    if let tripSpot, let example = window ?? loadedWindow {
+                        let dateFormat = Date.FormatStyle(locale: Locale(identifier: "ja_JP"),
+                                                          timeZone: PaidPredictions.calendar.timeZone)
+                            .month(.wide).day()
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("釣行例　\(tripSpot.name)").font(.headline)
+                            Text("\(date.formatted(dateFormat))の狙い目 \(example.timeRangeText)")
+                                .font(.subheadline.monospacedDigit())
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("paywall-trip-example")
+                    } else {
+                        Text("風と潮が合う釣れる時間帯を1画面で")
+                            .font(.headline)
+                            .accessibilityAddTraits(.isHeader)
+                    }
                 }
                 Section("契約期間と料金") {
                     Picker("契約期間", selection: $selection) {
@@ -214,7 +233,18 @@ struct Paywall: View {
             .navigationTitle("有料プラン")
             .toolbar { Button("閉じる") { dismiss() } }
             .task { if !ScreenshotDemo.enabled { await load() } }
+            .task(id: "\(tripSpot?.id ?? "")-\(PaidPredictions.day(date))") { await loadTripExample() }
         }
+    }
+
+    private func loadTripExample() async {
+        loadedWindow = nil
+        guard window == nil, let spot = tripSpot else { return }
+        let day = PaidPredictions.day(date)
+        let tables = try? await MSILTideClient().predictions(for: spot, day: day, includeFollowingDay: false)
+        guard !Task.isCancelled else { return }
+        loadedWindow = BestFishingWindow.evaluate(day: day, tideTable: tables?.first,
+                                                  currentRows: [], windBatch: nil, isPro: false)
     }
 
     private var purchaseButton: some View {

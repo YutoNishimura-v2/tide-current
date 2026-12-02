@@ -137,36 +137,31 @@ test('spot-to-office table in JMAWeatherArea covers every bundled free and Pro s
   }
 });
 
-test('WeatherKit wind is mapped to the hourly strip and falls back to fixture labelled 仮のデータ without entitlement', () => {
-  const windSample = JSON.parse(readRepoFile('Resources/wind-sample-tokyo-bay.json'));
-  assert.equal(windSample.hourly.length, 24);
-  assert.equal(windSample.hourly[0].time, '202611260000');
-  assert.equal(windSample.hourly[23].time, '202611262300');
+test('Hourly wind uses WeatherKit or the single recorded screenshot response', () => {
+  const recording = JSON.parse(readRepoFile('Resources/wind-replay-wakasu.json'));
+  const { hourly, hourly_units, timezone } = recording.response;
+  assert.equal(timezone, 'Asia/Tokyo');
+  assert.equal(hourly_units.wind_speed_10m, 'm/s');
+  assert.equal(hourly.time.length, 24);
+  assert.equal(hourly.time[9], '2026-11-26T09:00');
+  assert.equal(hourly.wind_speed_10m[9], 1.8);
+  assert.equal(hourly.wind_direction_10m[9], 341);
+  assert.ok(Date.parse(recording.fetchedAt));
+  assert.equal(new URL(recording.requestURL).hostname, 'historical-forecast-api.open-meteo.com');
 
-  const windClient = readRepoFile('Sources/TideCurrent/WeatherKitWindClient.swift');
-  assert.match(windClient, /WeatherService\.shared\.weather\(for: location, including: \.hourly\)/);
-  assert.match(windClient, /HourlyWindBatch\.strip\(for: day, samples: samples\)/);
-  assert.match(windClient, /HourlyWindBatch\(rows: Self\.loadSampleRows\(for: day\), isSample: true\)/);
+  const client = readRepoFile('Sources/TideCurrent/WeatherKitWindClient.swift');
+  assert.match(client, /if ScreenshotDemo\.enabled \{[\s\S]*?wind-replay-wakasu[\s\S]*?replayOpenMeteo/);
+  assert.match(client, /WeatherService\.shared\.weather\(for: location, including: \.hourly\)/);
+  assert.match(client, /HourlyWindBatch\.strip\(for: day, samples: samples\)/);
+  const project = readRepoFile('project.yml');
+  assert.match(project, /Resources\/wind-replay-wakasu\.json/);
+  assert.doesNotMatch(project, /wind-sample/);
 
-  // Production must never show fixture wind: every fixture return is ScreenshotDemo- or DEBUG/simulator-guarded.
-  const fixtureReturn = 'return HourlyWindBatch(rows: Self.loadSampleRows(for: day), isSample: true)';
-  const lines = windClient.split('\n');
-  const fixtureLines = lines.flatMap((line, i) => (line.includes(fixtureReturn) ? [i] : []));
-  assert.equal(fixtureLines.length, 3);
-  for (const i of fixtureLines) {
-    const before = lines.slice(Math.max(0, i - 2), i).join('\n');
-    assert.match(before, /if ScreenshotDemo\.enabled \{|#if DEBUG \|\| targetEnvironment\(simulator\)|\/\/ Without a WeatherKit entitlement/);
+  for (const path of ['Sources/TideCurrent/TideCurrentApp.swift', 'Sources/TideCurrent/CurrentMapScreen.swift',
+    'Sources/TideDomain/HourlyWind.swift', 'Sources/TideDomain/BestFishingWindow.swift']) {
+    assert.doesNotMatch(readRepoFile(path), /wind-sample-label|HourlyWindBatch\.sampleLabel|風[：:].*仮のデータ/);
   }
-  assert.equal((windClient.match(/#if DEBUG \|\| targetEnvironment\(simulator\)\n(?:\s+\/\/[^\n]*\n)?\s+return HourlyWindBatch\(rows: Self\.loadSampleRows\(for: day\), isSample: true\)\n\s+#else\n\s+return nil\n\s+#endif/g) ?? []).length, 2);
-  assert.match(windClient, /Self\.logger\.error\("WeatherKit hourly wind fetch failed/);
-  assert.match(readRepoFile('project.yml'), /com\.apple\.developer\.weatherkit: true/);
-  assert.match(readRepoFile('Sources/TideCurrent/TideCurrentApp.swift'), /Text\("風の予報を取得できませんでした"\)/);
-  assert.match(readRepoFile('docs/release-checklist.md'), /WeatherKit 有効化/);
-
-  const appSwift = readRepoFile('Sources/TideCurrent/TideCurrentApp.swift');
-  assert.match(appSwift, /if windBatch\.isSample \{\s*Text\("風：\\\(HourlyWindBatch\.sampleLabel\)"\)/);
-  const hourlyWindSwift = readRepoFile('Sources/TideDomain/HourlyWind.swift');
-  assert.match(hourlyWindSwift, /public static let sampleLabel = "仮のデータ"/);
+  assert.doesNotMatch(client, /loadSampleRows|isSample: true/);
 });
 
 test('Screenshot test verifies weather card and 気象庁 attribution on home in light and dark', () => {
@@ -192,27 +187,15 @@ test('Data-source screen and README list JMA (公共データ利用規約 1.0) a
   assert.match(readme, /仮のデータ/);
 });
 
-test('WeatherKit entitlement is configured and release builds never fall back to sample wind rows', () => {
-  const projectYml = readRepoFile('project.yml');
-  assert.match(projectYml, /com\.apple\.developer\.weatherkit:\s*true/);
-
-  const checklist = readRepoFile('docs/release-checklist.md');
-  assert.match(checklist, /WeatherKit/);
-
+test('WeatherKit entitlement is configured and missing rows or failed requests report unavailable wind', () => {
+  assert.match(readRepoFile('project.yml'), /com\.apple\.developer\.weatherkit:\s*true/);
+  assert.match(readRepoFile('docs/release-checklist.md'), /WeatherKit/);
   const windClient = readRepoFile('Sources/TideCurrent/WeatherKitWindClient.swift');
-  assert.match(windClient, /Logger\(/);
-  const emptyBranch = windClient.match(/guard !rows\.isEmpty else \{([\s\S]*?)\n\s{12}\}/);
-  assert.ok(emptyBranch, 'Missing guard !rows.isEmpty branch in WeatherKitWindClient');
-  assert.match(emptyBranch[1], /#if DEBUG \|\| targetEnvironment\(simulator\)[\s\S]*loadSampleRows[\s\S]*#else[\s\S]*return nil[\s\S]*#endif/);
-
-  const catchBranch = windClient.match(/\} catch \{([\s\S]*?)\n\s{8}\}/);
-  assert.ok(catchBranch, 'Missing catch branch in WeatherKitWindClient');
-  assert.match(catchBranch[1], /Self\.logger\.error/);
-  assert.match(catchBranch[1], /#if DEBUG \|\| targetEnvironment\(simulator\)[\s\S]*loadSampleRows[\s\S]*#else[\s\S]*return nil[\s\S]*#endif/);
-
-  const appSwift = readRepoFile('Sources/TideCurrent/TideCurrentApp.swift');
-  assert.match(appSwift, /if isPro, windFailed \{\s*Text\("風の予報を取得できませんでした"\)/);
-  assert.match(appSwift, /if isPro, windBatch != nil \{/);
+  assert.match(windClient, /guard !rows\.isEmpty else \{[^}]*return nil/);
+  assert.match(windClient, /catch \{\s*Self\.logger\.error\("WeatherKit hourly wind fetch failed[^}]*return nil/);
+  const app = readRepoFile('Sources/TideCurrent/TideCurrentApp.swift');
+  assert.match(app, /if isPro, windFailed \{\s*Text\(HourlyWindBatch\.failureMessage\)/);
+  assert.match(app, /if isPro, let windBatch \{\s*windCredit\(for: windBatch\)/);
 });
 
 test('Home weather card leads with unmodified JMA wave text (or weather when no waves) and wind below', () => {
@@ -237,7 +220,7 @@ test('ScreenshotDemo supports -screenshot-pro and ScreenshotTests captures hourl
   const appSwift = readRepoFile('Sources/TideCurrent/TideCurrentApp.swift');
   assert.match(appSwift, /@State private var expanded = ScreenshotDemo\.pro/);
   assert.match(appSwift, /DisclosureGroup\("1時間ごとの潮位・潮流", isExpanded: \$expanded\)/);
-  assert.match(appSwift, /\.accessibilityIdentifier\("apple-weather-credit"\)/);
+  assert.match(appSwift, /\.accessibilityIdentifier\("wind-source-time"\)/);
 
   const screenshotTests = readRepoFile('Tests/TideCurrentScreenshots/ScreenshotTests.swift');
   assert.match(screenshotTests, /"-screenshot-pro"/);
@@ -314,7 +297,7 @@ test('Free home weather card shows current wind m/s with Pro hourly contrast, an
   assert.match(appSwift, /private func loadWind\(for spot: MSILTide\.Spot\?, day: String\) async \{\s*guard let spot else \{/);
   assert.match(appSwift, /if !isPro \{\s*Text\("1時間ごとの風予報はPro"\)/);
   assert.match(appSwift, /let hasAppleWind = activeWindBatch != nil/);
-  assert.match(appSwift, /if let windBatch = activeWindBatch \{\s*appleWeatherCredit\(legalURL: windBatch\.legalURL\)/);
+  assert.match(appSwift, /if let windBatch = activeWindBatch \{\s*windCredit\(for: windBatch\)/);
 
   const catchEntry = readRepoFile('Sources/TideCurrent/CatchEntryView.swift');
   assert.match(catchEntry, /Section\("写真・メモ（任意）"\)/);

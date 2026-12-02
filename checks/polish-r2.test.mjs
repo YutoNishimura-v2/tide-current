@@ -334,7 +334,8 @@ test('round 5: choosing a date drives both forecast sources and the chart while 
 test('round 5: the paid benefits lead the preview and match the listing and catalog', () => {
   const scope = '伊勢湾・瀬戸内海・九州・沖縄の追加40地点の潮汐';
   const description = JSON.parse(readFileSync(new URL('../docs/app-store/metadata.ja.json', import.meta.url), 'utf8')).description;
-  assert.match(paywall, /struct Paywall[\s\S]+?Section \{\s*Text\("風と潮が合う釣れる時間帯を1画面で"\)[\s\S]+?Section\("契約期間と料金"\)[\s\S]+?Label\("釣り場ごとの1時間ごとの風を潮と並べて表示（Apple Weather）", systemImage: "wind"\)[\s\S]+?CurrentMapPreview\(\)/);
+  assert.match(paywall, /Form \{\s*Section \{\s*if let tripSpot, let example = window \?\? loadedWindow \{[\s\S]+?\.accessibilityIdentifier\("paywall-trip-example"\)\s*\} else \{\s*Text\("風と潮が合う釣れる時間帯を1画面で"\)[^}]+\}\s*\}\s*Section\("契約期間と料金"\)/);
+  assert.match(paywall, /Section\("契約期間と料金"\)[\s\S]+?Label\("釣り場ごとの1時間ごとの風を潮と並べて表示（Apple Weather）", systemImage: "wind"\)[\s\S]+?CurrentMapPreview\(\)/);
   assert.ok(paywall.includes(scope) && description.includes(scope));
   assert.match(paywall, /東京湾20地点限定の潮流マップと転流・潮止まり通知/);
   assert.match(description, /潮流マップと転流・潮止まり通知は東京湾20地点限定/);

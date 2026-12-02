@@ -29,7 +29,7 @@ final class PersonalCatchesSummaryTests: XCTestCase {
         XCTAssertNil(PersonalCatches.summarize([single]))
     }
 
-    func testSummaryPicksMostFrequentTidePhaseAndTimeBand() {
+    func testSummaryMatchesTideNamePhaseAndTimeBandTogether() {
         let catches = [
             PersonalCatches.CatchPatternInput(date: jst(day: 24, hour: 6, minute: 30), location: tokyoBay,
                                               tideTrend: "falling", nextTurnMinute: nil, currentSpeed: 0.9),
@@ -50,7 +50,16 @@ final class PersonalCatchesSummaryTests: XCTestCase {
         XCTAssertEqual(summary?.timeBand, .h6to9)
         XCTAssertEqual(summary?.total, 6)
         XCTAssertEqual(summary?.topCount, 4)
+        XCTAssertEqual(summary?.matchingIndices, [0, 1, 2, 3])
         XCTAssertEqual(summary?.headline, "大潮・下げ・6〜9時")
         XCTAssertEqual(summary?.countText, "6件中4件")
+
+        let differentTideName = PersonalCatches.CatchPatternInput(
+            date: jst(day: 21, hour: 7), location: tokyoBay,
+            tideTrend: "falling", nextTurnMinute: nil, currentSpeed: 0.7
+        )
+        let extended = PersonalCatches.summarize(catches + [differentTideName])
+        XCTAssertEqual(extended?.matchingIndices, [0, 1, 2, 3])
+        XCTAssertEqual(extended?.countText, "7件中4件")
     }
 }

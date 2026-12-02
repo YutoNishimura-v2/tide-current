@@ -61,6 +61,7 @@ final class BestFishingWindowTests: XCTestCase {
         XCTAssertEqual(risingWindow?.endHour, 10)
         XCTAssertEqual(risingWindow?.trend, .rising)
         XCTAssertEqual(risingWindow?.headline(), "今日の狙い目 06:00〜10:00")
+        XCTAssertEqual(risingWindow?.shortReason, "上げ潮・潮位変化 最大25cm/時")
 
         // Falling tide 13:00..16:00 (-20cm/h), flat elsewhere
         var fallingHeights = Array(repeating: 160.0, count: 24)
@@ -74,6 +75,7 @@ final class BestFishingWindowTests: XCTestCase {
         XCTAssertEqual(fallingWindow?.endHour, 16)
         XCTAssertEqual(fallingWindow?.trend, .falling)
         XCTAssertEqual(fallingWindow?.headline(), "今日の狙い目 13:00〜16:00")
+        XCTAssertEqual(fallingWindow?.shortReason, "下げ潮・潮位変化 最大20cm/時")
     }
 
     func testStrongCurrentAndHighWindFilterOutUnsafeHours() throws {
@@ -125,7 +127,7 @@ final class BestFishingWindowTests: XCTestCase {
         XCTAssertEqual(window?.endHour, 10)
         XCTAssertEqual(window?.windExcludedAsSample, true)
         XCTAssertNil(window?.maxWindMs)
-        XCTAssertTrue(window?.reasonLines.contains("風：仮のデータのため判定対象外") == true)
+        XCTAssertTrue(window?.reasonLines.contains("風：予報なしのため潮位・潮流で判定") == true)
 
         // No data -> nil
         XCTAssertNil(BestFishingWindow.evaluate(

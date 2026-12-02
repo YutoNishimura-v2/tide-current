@@ -23,7 +23,6 @@ public struct HourlyWind: Codable, Equatable, Sendable {
 }
 
 public struct HourlyWindBatch: Equatable, Sendable {
-    public static let sampleLabel = "仮のデータ"
     public static let failureMessage = "風の予報を取得できませんでした"
     public static let appleWeatherMark = " Weather"
     public static let appleWeatherLegalURL = URL(string: "https://weatherkit.apple.com/legal-attribution.html")!
@@ -31,11 +30,19 @@ public struct HourlyWindBatch: Equatable, Sendable {
     public let rows: [HourlyWind]
     public let isSample: Bool
     public let legalURL: URL
+    public let sourceName: String
+    public let fetchedAt: Date?
+    public var sourceURL: URL {
+        sourceName == Self.appleWeatherMark ? legalURL : URL(string: "https://open-meteo.com/")!
+    }
 
-    public init(rows: [HourlyWind], isSample: Bool, legalURL: URL = HourlyWindBatch.appleWeatherLegalURL) {
+    public init(rows: [HourlyWind], isSample: Bool, legalURL: URL = HourlyWindBatch.appleWeatherLegalURL,
+                sourceName: String = HourlyWindBatch.appleWeatherMark, fetchedAt: Date? = nil) {
         self.rows = rows
         self.isSample = isSample
         self.legalURL = legalURL
+        self.sourceName = sourceName
+        self.fetchedAt = fetchedAt
     }
 
     public func wind(for day: String, hour: Int) -> HourlyWind? {
@@ -43,9 +50,27 @@ public struct HourlyWindBatch: Equatable, Sendable {
         return rows.first { $0.time == target }
     }
 
-    public static func parseSample(_ data: Data) throws -> [HourlyWind] {
-        let file = try JSONDecoder().decode(SampleFile.self, from: data)
-        return file.hourly
+    public static func replayOpenMeteo(_ data: Data, day: String) throws -> HourlyWindBatch? {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let recording = try decoder.decode(Recording.self, from: data)
+        let hourly = recording.response.hourly
+        guard recording.response.timezone == "Asia/Tokyo",
+              recording.response.hourly_units["wind_speed_10m"] == "m/s",
+              recording.response.hourly_units["wind_direction_10m"] == "°",
+              hourly.time.count == hourly.wind_speed_10m.count,
+              hourly.time.count == hourly.wind_direction_10m.count else { return nil }
+        let rows = hourly.time.indices.compactMap { index -> HourlyWind? in
+            let time = hourly.time[index]
+            guard time.hasPrefix(day + "T"), time.count == 16, time.hasSuffix(":00"),
+                  let speed = hourly.wind_speed_10m[index], speed.isFinite, speed >= 0,
+                  let direction = hourly.wind_direction_10m[index], direction.isFinite else { return nil }
+            return HourlyWind(time: time.filter(\.isNumber), speedMs: speed, directionDegrees: direction)
+        }
+        guard !rows.isEmpty else { return nil }
+        return HourlyWindBatch(rows: rows, isSample: false,
+                               legalURL: URL(string: "https://open-meteo.com/en/licence")!,
+                               sourceName: "Open-Meteo", fetchedAt: recording.fetchedAt)
     }
 
     /// Maps timestamped wind samples onto the JST `yyyyMMddHHmm` hourly strip for `day` (`yyyy-MM-dd`).
@@ -57,7 +82,8 @@ public struct HourlyWindBatch: Equatable, Sendable {
         var byTime: [String: HourlyWind] = [:]
         for sample in samples {
             let slot = PaidPredictions.currentHourSlot(at: sample.date)
-            guard slot.hasPrefix(targetPrefix), byTime[slot] == nil else { continue }
+            guard slot.hasPrefix(targetPrefix), byTime[slot] == nil,
+                  sample.speedMs.isFinite, sample.speedMs >= 0, sample.directionDegrees.isFinite else { continue }
             byTime[slot] = HourlyWind(
                 time: slot,
                 speedMs: sample.speedMs,
@@ -67,7 +93,20 @@ public struct HourlyWindBatch: Equatable, Sendable {
         return byTime.values.sorted { $0.time < $1.time }
     }
 
-    private struct SampleFile: Decodable {
-        let hourly: [HourlyWind]
+    private struct Recording: Decodable {
+        struct Response: Decodable {
+            struct Hourly: Decodable {
+                let time: [String]
+                let wind_speed_10m: [Double?]
+                let wind_direction_10m: [Double?]
+            }
+
+            let timezone: String
+            let hourly_units: [String: String]
+            let hourly: Hourly
+        }
+
+        let fetchedAt: Date
+        let response: Response
     }
 }

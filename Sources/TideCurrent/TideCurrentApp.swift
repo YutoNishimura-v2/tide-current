@@ -222,13 +222,7 @@ private struct TideScreen: View {
                 } else if let spot {
                     Section {
                         countdownCard()
-                        if let bestWindow = BestFishingWindow.evaluate(
-                            day: selectedDay,
-                            tideTable: activeTideTable,
-                            currentRows: currentRows(for: spot, batch: forecastCurrent),
-                            windBatch: activeWindBatch,
-                            isPro: subscriptions.plan == .pro
-                        ) {
+                        if let bestWindow = bestWindow(for: spot) {
                             BestFishingWindowLine(window: bestWindow, isToday: isToday)
                         }
                         if let locationReason { Text(locationReason).foregroundStyle(.secondary) }
@@ -365,7 +359,7 @@ private struct TideScreen: View {
                                     jmaWeatherCredit()
                                 }
                                 if let windBatch = activeWindBatch {
-                                    appleWeatherCredit(legalURL: windBatch.legalURL)
+                                    windCredit(for: windBatch)
                                 }
                             }
                         }
@@ -423,7 +417,10 @@ private struct TideScreen: View {
                 _ = await paidUpdates.refresh(subscriptions: subscriptions)
             }
         }
-        .sheet(isPresented: $showsPaywall) { Paywall(subscriptions: subscriptions) }
+        .sheet(isPresented: $showsPaywall) {
+            Paywall(subscriptions: subscriptions, spot: spot, date: forecastDate,
+                    window: spot.flatMap { bestWindow(for: $0) })
+        }
         .task(id: updatesCountdown) {
             guard updatesCountdown else { return }
             currentTime = .now
@@ -568,6 +565,12 @@ private struct TideScreen: View {
         if state.failed { return true }
         if let snapshot = state.snapshot, snapshot.forecast.isStale(at: now) { return true }
         return false
+    }
+
+    private func bestWindow(for spot: MSILTide.Spot) -> BestFishingWindow? {
+        BestFishingWindow.evaluate(day: selectedDay, tideTable: activeTideTable,
+                                   currentRows: currentRows(for: spot, batch: forecastCurrent),
+                                   windBatch: activeWindBatch, isPro: subscriptions.plan == .pro)
     }
 
     private var activeWindBatch: HourlyWindBatch? {
@@ -906,25 +909,13 @@ private struct UnifiedTideCurrentSection: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     if isPro, windFailed {
-                        Text("風の予報を取得できませんでした")
+                        Text(HourlyWindBatch.failureMessage)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                             .accessibilityIdentifier("wind-failed-note")
                     }
                     if isPro, let windBatch {
-                        VStack(alignment: .leading, spacing: 2) {
-                            if windBatch.isSample {
-                                Text("風：\(HourlyWindBatch.sampleLabel)")
-                                    .accessibilityIdentifier("wind-sample-label")
-                            }
-                            HStack(spacing: 8) {
-                                Text(HourlyWindBatch.appleWeatherMark)
-                                    .accessibilityIdentifier("apple-weather-credit")
-                                Link("法的情報", destination: windBatch.legalURL)
-                            }
-                        }
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        windCredit(for: windBatch)
                     } else if !isPro {
                         Button {
                             onOpenPaywall()
@@ -1201,6 +1192,10 @@ private struct BestFishingWindowLine: View {
                     Text(window.headline(isToday: isToday))
                         .font(.subheadline.weight(.semibold).monospacedDigit())
                         .foregroundStyle(Color.accentColor)
+                    Text(window.shortReason)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                     Spacer()
                     Image(systemName: expanded ? "chevron.down" : "chevron.right")
                         .font(.caption2)
@@ -1637,13 +1632,20 @@ private func jmaWeatherCredit() -> some View {
     .foregroundStyle(.secondary)
 }
 
-private func appleWeatherCredit(legalURL: URL) -> some View {
-    HStack(spacing: 8) {
-        Text(HourlyWindBatch.appleWeatherMark)
-        Link("Apple Weather 法的情報", destination: legalURL)
+func windCredit(for batch: HourlyWindBatch) -> some View {
+    let format = Date.FormatStyle(locale: Locale(identifier: "ja_JP"),
+                                  timeZone: PaidPredictions.calendar.timeZone)
+        .year().month().day().hour().minute()
+    let source = batch.fetchedAt.map { "\(batch.sourceName)・\($0.formatted(format))取得" } ?? batch.sourceName
+    return HStack(spacing: 8) {
+        Link(source, destination: batch.sourceURL)
+            .frame(minHeight: 44)
+            .accessibilityIdentifier("wind-source-time")
+        Link("法的情報", destination: batch.legalURL)
             .frame(minHeight: 44)
     }
-    .font(.footnote)
+    .buttonStyle(.borderless)
+    .font(.caption2)
     .foregroundStyle(.secondary)
 }
 
