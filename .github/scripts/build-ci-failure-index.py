@@ -13,6 +13,7 @@ STEP_ORDER = [
     ("simulator", "Select and boot an iPhone simulator"),
     ("install", "Install XcodeGen"),
     ("xcodegen", "Generate Xcode project"),
+    ("fixtures", "Prepare MSIL replay fixtures"),
     ("build", "Build and capture screens"),
     ("export", "Export and validate ten PNGs"),
     ("publish", "Publish fresh orphan branch"),

@@ -8,7 +8,8 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import worker, { CurrentRelay } from '../relay/worker.mjs';
-import { createRelayClock, createRelayHandler } from '../.github/scripts/run-ci-relay.mjs';
+import { createFixtureFetch, createRelayClock, createRelayHandler } from '../.github/scripts/run-ci-relay.mjs';
+import { demoRequiredRequests, recordFixtures, verifyManifestCoverage } from '../.github/scripts/record-ci-fixtures.mjs';
 import { readCurrentSample } from '../test/helpers/no-real-root.mjs';
 
 const now = Date.parse('2026-11-26T00:00:00Z');
@@ -565,4 +566,238 @@ test('run-ci-relay.mjs starts with a dummy key, writes port file, and serves a J
 
   child.kill('SIGTERM');
   await Promise.race([exitPromise, new Promise(resolve => setTimeout(resolve, 2000))]);
+});
+
+test('recordFixtures saves verbatim key-free MSIL responses with manifest covering all demo requests, and replay mode serves hits and logs status=MISSING 502 on misses', async t => {
+  const sandbox = mkdtempSync(join(tmpdir(), 'ci-replay-test-'));
+  t.after(() => rmSync(sandbox, { recursive: true, force: true }));
+
+  const secret = 'test-recording-secret-value';
+  const stationBody = JSON.stringify({
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [139.77, 35.65] },
+        properties: { stationCode: '0114', nameJa: '東京' },
+      },
+    ],
+  });
+  const tideBody = JSON.stringify({
+    stationCode: '0114',
+    interval: 60,
+    tide: Array.from({ length: 1440 }, (_, i) => i % 200),
+  });
+  const currentBody = readCurrentSample();
+
+  const mockFetch = async (url, init) => {
+    assert.equal(init?.headers?.['Ocp-Apim-Subscription-Key'], secret);
+    const parsed = new URL(String(url));
+    if (parsed.pathname === '/tide-prediction/v3/station') {
+      return new Response(stationBody, { status: 200 });
+    }
+    if (parsed.pathname === '/tide-prediction/v3/data') {
+      return new Response(tideBody, { status: 200 });
+    }
+    if (parsed.pathname === '/tidal-current-prediction/v3/data') {
+      return new Response(currentBody, { status: 200 });
+    }
+    return new Response('not found', { status: 404 });
+  };
+
+  const manifest = await recordFixtures({
+    outDir: sandbox,
+    key: secret,
+    fetchImpl: mockFetch,
+    now: () => '2026-12-02T00:00:00.000Z',
+  });
+
+  // Manifest must cover all 30 demo requests (station, 2 tide days, 24h + 3h currents incl. home 0900..1100).
+  const count = verifyManifestCoverage(manifest);
+  assert.equal(count, 30);
+  const paths = new Set(manifest.entries.map(e => e.relayPath));
+  for (const h of ['202611260900', '202611261000', '202611261100', '202611260000', '202611262300', '202611270000', '202611270200']) {
+    assert.ok(paths.has(`/current?areaCode=01&time=${h}`), `Manifest missing ${h}`);
+  }
+  assert.ok(paths.has('/tide/station'));
+  assert.ok(paths.has('/tide?stationCode=0114&date=20261126'));
+  assert.ok(paths.has('/tide?stationCode=0114&date=20261127'));
+  for (const file of readdirSync(sandbox)) {
+    const content = readFileSync(join(sandbox, file), 'utf8');
+    assert.equal(content.includes(secret), false, `Recorded file ${file} must not contain secret`);
+  }
+
+  // Replay mode through CurrentRelay: hit returns 200 with source attribution, miss logs status=MISSING and returns 502.
+  const logs = [];
+  const database = new DatabaseSync(':memory:');
+  t.after(() => database.close());
+  const ctx = {
+    storage: {
+      sql: {
+        exec(statement, ...params) {
+          const prepared = database.prepare(statement);
+          if (statement.startsWith('SELECT')) return { toArray: () => prepared.all(...params) };
+          prepared.run(...params);
+        },
+      },
+    },
+    waitUntil() {},
+  };
+  const relay = new CurrentRelay(
+    ctx,
+    { MSIL_DAILY_CAP: '100', MSIL_SUBSCRIPTION_KEY: 'replay-mode-no-key' },
+    createFixtureFetch(sandbox, msg => logs.push(msg)),
+    () => Date.parse('2026-11-26T00:00:00Z'),
+  );
+
+  const hit = await relay.fetch(new Request('https://relay.example/current?areaCode=01&time=202611260900', {
+    headers: { 'CF-Connecting-IP': '127.0.0.1' },
+  }));
+  assert.equal(hit.status, 200);
+  const hitJson = await hit.json();
+  assert.match(hitJson.source.notice, /海上保安庁/);
+
+  const miss = await relay.fetch(new Request('https://relay.example/current?areaCode=01&time=202611280000', {
+    headers: { 'CF-Connecting-IP': '127.0.0.1' },
+  }));
+  assert.equal(miss.status, 502);
+  const missJson = await miss.json();
+  assert.equal(missJson.code, 'UPSTREAM_UNAVAILABLE');
+  assert.ok(
+    logs.some(line => line.includes('status=MISSING fixture=') && line.includes('202611280000')),
+    `Expected status=MISSING log line, got: ${JSON.stringify(logs)}`,
+  );
+
+  // CLI replay mode starts without MSIL_SUBSCRIPTION_KEY and serves hits & 502 misses.
+  const portFile = join(sandbox, 'replay-port.txt');
+  const scriptPath = fileURLToPath(new URL('../.github/scripts/run-ci-relay.mjs', import.meta.url));
+  const envWithoutKey = { ...process.env };
+  delete envWithoutKey.MSIL_SUBSCRIPTION_KEY;
+  const child = spawn(process.execPath, [scriptPath, '--replay', sandbox, portFile], {
+    env: envWithoutKey,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let cliStdout = '';
+  child.stdout.on('data', chunk => { cliStdout += chunk; });
+  let cliExited = false;
+  const cliExitPromise = new Promise(resolve => {
+    child.once('exit', () => {
+      cliExited = true;
+      resolve();
+    });
+  });
+  t.after(async () => {
+    if (!cliExited) {
+      child.kill();
+      await Promise.race([cliExitPromise, new Promise(resolve => setTimeout(resolve, 2000))]);
+    }
+  });
+
+  const deadline = Date.now() + 10_000;
+  let port = '';
+  while (Date.now() < deadline) {
+    try {
+      port = readFileSync(portFile, 'utf8').trim();
+      if (port) break;
+    } catch {
+      // wait
+    }
+    if (cliExited) break;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.match(port, /^\d+$/, 'Replay CLI must write port file without MSIL_SUBSCRIPTION_KEY');
+
+  const getUrl = path => new Promise((resolve, reject) => {
+    const req = httpGet(`http://127.0.0.1:${port}${path}`, res => {
+      let data = '';
+      res.setEncoding('utf8');
+      res.on('data', chunk => { data += chunk; });
+      res.on('end', () => resolve({ status: res.statusCode, bodyText: data }));
+    });
+    req.on('error', reject);
+  });
+
+  const cliHit = await getUrl('/tide?stationCode=0114&date=20261126');
+  assert.equal(cliHit.status, 200);
+  assert.equal(JSON.parse(cliHit.bodyText).stationCode, '0114');
+
+  const cliMiss = await getUrl('/tide?stationCode=9999&date=20261126');
+  assert.equal(cliMiss.status, 502);
+  assert.match(cliStdout, /status=MISSING fixture=/);
+});
+
+test('app runtime Swift sources do not reference CI replay fixtures or scripts', () => {
+  const root = new URL('../', import.meta.url);
+  for (const folder of ['TideCurrent', 'TideDomain', 'TideWidget']) {
+    const dir = new URL(`Sources/${folder}/`, root);
+    for (const file of readdirSync(dir).filter(name => name.endsWith('.swift'))) {
+      const text = readFileSync(new URL(file, dir), 'utf8');
+      assert.doesNotMatch(
+        text,
+        /ci-msil-fixtures|record-ci-fixtures|run-ci-relay|--replay/,
+        `${file} must not reference CI replay fixtures or scripts`,
+      );
+    }
+  }
+});
+
+test('demoRequiredRequests matches the exact dates, areaCode, and hours requested by Swift demo code', () => {
+  const root = new URL('../', import.meta.url);
+  const demoSwift = readFileSync(new URL('Sources/TideCurrent/ScreenshotDemo.swift', root), 'utf8');
+  const mapDaySwift = readFileSync(new URL('Sources/TideDomain/CurrentMapDay.swift', root), 'utf8');
+  const currentClientSwift = readFileSync(new URL('Sources/TideDomain/MSILCurrentClient.swift', root), 'utf8');
+  const tideClientSwift = readFileSync(new URL('Sources/TideDomain/MSILTideClient.swift', root), 'utf8');
+
+  const epochMatch = /static let now = Date\(timeIntervalSince1970:\s*([\d_]+)\)/.exec(demoSwift);
+  assert.ok(epochMatch, 'ScreenshotDemo.swift must define static let now');
+  const demoEpochMs = Number(epochMatch[1].replaceAll('_', '')) * 1000;
+  const jstFormatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Tokyo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    hour12: false,
+  });
+  const parts = Object.fromEntries(jstFormatter.formatToParts(demoEpochMs).map(p => [p.type, p.value]));
+  const demoDay = `${parts.year}${parts.month}${parts.day}`;
+  const nextParts = Object.fromEntries(jstFormatter.formatToParts(demoEpochMs + 86_400_000).map(p => [p.type, p.value]));
+  const nextDay = `${nextParts.year}${nextParts.month}${nextParts.day}`;
+
+  const areaMatch = /public static let areaCode = "(\d{2})"/.exec(mapDaySwift);
+  assert.ok(areaMatch, 'CurrentMapDay.swift must define areaCode');
+  const areaCode = areaMatch[1];
+
+  const mapHoursMatch = /public static let hours = (\d+)\.\.\.(\d+)/.exec(mapDaySwift);
+  assert.ok(mapHoursMatch, 'CurrentMapDay.swift must define hours range');
+  const [, startHour, endHour] = mapHoursMatch.map(Number);
+
+  const homeOffsetsMatch = /\((\d+)\.\.\.(\d+)\)\.map/.exec(currentClientSwift);
+  assert.ok(homeOffsetsMatch, 'MSILCurrentClient.swift must define home current hour offsets');
+  const [, homeStartOffset, homeEndOffset] = homeOffsetsMatch.map(Number);
+
+  const earlyPrefixMatch = /hourlyTimes\(for: day\)\.prefix\((\d+)\)/.exec(currentClientSwift);
+  assert.ok(earlyPrefixMatch, 'MSILCurrentClient.swift must define earlyHours prefix count');
+  const earlyCount = Number(earlyPrefixMatch[1]);
+
+  assert.match(tideClientSwift, /includeFollowingDay:\s*Bool\s*=\s*true/, 'MSILTideClient.swift must include following day by default');
+
+  const expectedPaths = new Set([
+    '/tide/station',
+    `/tide?stationCode=0114&date=${demoDay}`,
+    `/tide?stationCode=0114&date=${nextDay}`,
+  ]);
+  for (let h = startHour; h <= endHour; h += 1) {
+    expectedPaths.add(`/current?areaCode=${areaCode}&time=${demoDay}${String(h).padStart(2, '0')}00`);
+  }
+  const demoHour = Number(parts.hour);
+  for (let offset = homeStartOffset; offset <= homeEndOffset; offset += 1) {
+    expectedPaths.add(`/current?areaCode=${areaCode}&time=${demoDay}${String(demoHour + offset).padStart(2, '0')}00`);
+  }
+  for (let h = 0; h < earlyCount; h += 1) {
+    expectedPaths.add(`/current?areaCode=${areaCode}&time=${nextDay}${String(h).padStart(2, '0')}00`);
+  }
+
+  const actualPaths = new Set(demoRequiredRequests('0114').map(r => r.relayPath));
+  assert.deepEqual(actualPaths, expectedPaths);
 });

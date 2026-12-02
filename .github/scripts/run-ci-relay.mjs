@@ -1,6 +1,6 @@
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { CurrentRelay } from '../../relay/worker.mjs';
@@ -33,14 +33,69 @@ export function createRelayHandler(relay, logError = console.error) {
   };
 }
 
+export function createFixtureFetch(fixturesDir, log = console.log) {
+  const root = resolve(fixturesDir);
+  const manifestPath = join(root, 'manifest.json');
+  const byUpstream = new Map();
+  if (existsSync(manifestPath)) {
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    for (const entry of manifest?.entries ?? []) {
+      if (!entry?.upstreamPath || !entry?.file) continue;
+      const target = resolve(root, entry.file);
+      const rel = relative(root, target);
+      if (!rel || rel.startsWith('..') || isAbsolute(rel)) continue;
+      byUpstream.set(entry.upstreamPath, target);
+    }
+  }
+  return async url => {
+    const parsed = url instanceof URL ? url : new URL(String(url));
+    const upstreamPath = `${parsed.pathname}${parsed.search}`;
+    const filePath = byUpstream.get(upstreamPath);
+    if (!filePath || !existsSync(filePath)) {
+      log(`GET ${upstreamPath} status=MISSING fixture=${filePath ?? upstreamPath}`);
+      return new Response(null, { status: 502 });
+    }
+    return new Response(readFileSync(filePath, 'utf8'), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    });
+  };
+}
+
+export function parseRelayArgs(argv = process.argv.slice(2), env = process.env) {
+  let replayDir = env.RELAY_REPLAY_DIR ?? env.RELAY_FIXTURES_DIR ?? '';
+  let portFile;
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--replay') {
+      replayDir = argv[i + 1] ?? '';
+      if (!replayDir) throw new Error('--replay requires a directory path');
+      i += 1;
+    } else if (arg.startsWith('--replay=')) {
+      replayDir = arg.slice('--replay='.length);
+      if (!replayDir) throw new Error('--replay requires a directory path');
+    } else if (!portFile) {
+      portFile = arg;
+    }
+  }
+  return { replayDir, portFile };
+}
+
 function main() {
+  let parsedArgs;
+  try {
+    parsedArgs = parseRelayArgs();
+  } catch (error) {
+    console.error(error.message);
+    process.exit(1);
+  }
+  const { replayDir, portFile } = parsedArgs;
   const key = process.env.MSIL_SUBSCRIPTION_KEY ?? '';
-  if (!key) {
+  if (!replayDir && !key) {
     console.error('MSIL_SUBSCRIPTION_KEY is required');
     process.exit(1);
   }
 
-  const portFile = process.argv[2];
   const clockIso = process.env.RELAY_CLOCK_ISO ?? '2026-11-26T00:00:00Z';
   let clock;
   try {
@@ -64,10 +119,14 @@ function main() {
     waitUntil() {},
   };
 
+  const upstreamFetch = replayDir ? createFixtureFetch(replayDir) : fetch;
   const relay = new CurrentRelay(
     ctx,
-    { MSIL_SUBSCRIPTION_KEY: key, MSIL_DAILY_CAP: process.env.MSIL_DAILY_CAP ?? '1000' },
-    fetch,
+    {
+      MSIL_SUBSCRIPTION_KEY: key || 'replay-mode-no-key',
+      MSIL_DAILY_CAP: process.env.MSIL_DAILY_CAP ?? '1000',
+    },
+    upstreamFetch,
     clock,
   );
 

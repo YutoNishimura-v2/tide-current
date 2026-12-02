@@ -3,8 +3,13 @@ name: iOS screenshots
 
 on:
   push:
-    branches-ignore: [ci-shots]
+    branches-ignore: [ci-shots, ci-msil-fixtures]
   workflow_dispatch:
+    inputs:
+      record_fixtures:
+        description: 'Re-record MSIL fixtures from live API'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -17,7 +22,7 @@ jobs:
   screenshots:
     if: github.event_name == 'workflow_dispatch' || (github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch)
     runs-on: macos-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Checkout repository
         id: checkout
@@ -37,6 +42,7 @@ jobs:
           set -eo pipefail
           mkdir -p tmp/ci-logs
           {
+            printf '[%s] START simulator boot\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
             device="$(xcrun simctl list devices available -j | python3 -c '
           import json, sys
           runtimes = json.load(sys.stdin)["devices"]
@@ -50,6 +56,7 @@ jobs:
           ')"
             echo "device=$device" >> "$GITHUB_OUTPUT"
             xcrun simctl boot "$device"
+            printf '[%s] END simulator boot\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           } 2>&1 | tee tmp/ci-logs/01-select-simulator.log
 
       - name: Install XcodeGen
@@ -57,30 +64,62 @@ jobs:
         run: |
           set -eo pipefail
           mkdir -p tmp/ci-logs
-          bash .github/scripts/install-xcodegen.sh 2>&1 | tee tmp/ci-logs/02-install-xcodegen.log
+          {
+            printf '[%s] START install xcodegen\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            bash .github/scripts/install-xcodegen.sh
+            printf '[%s] END install xcodegen\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } 2>&1 | tee tmp/ci-logs/02-install-xcodegen.log
 
       - name: Generate Xcode project
         id: xcodegen
         run: |
           set -eo pipefail
           mkdir -p tmp/ci-logs
-          xcodegen generate 2>&1 | tee tmp/ci-logs/03-generate-xcode-project.log
+          {
+            printf '[%s] START xcodegen\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            xcodegen generate
+            printf '[%s] END xcodegen\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } 2>&1 | tee tmp/ci-logs/03-generate-xcode-project.log
+
+      - name: Prepare MSIL replay fixtures
+        id: fixtures
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MSIL_SUBSCRIPTION_KEY: ${{ secrets.MSIL_SUBSCRIPTION_KEY }}
+          RECORD_FIXTURES: ${{ inputs.record_fixtures }}
+        run: |
+          set -eo pipefail
+          mkdir -p tmp/ci-logs "$RUNNER_TEMP/msil-fixtures"
+          {
+            printf '[%s] START fixtures\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            if [ "${RECORD_FIXTURES:-false}" != "true" ]; then
+              if git fetch --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/ci-msil-fixtures 2>/dev/null; then
+                git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/msil-fixtures"
+              fi
+            fi
+            if [ ! -s "$RUNNER_TEMP/msil-fixtures/manifest.json" ]; then
+              if [ -z "$MSIL_SUBSCRIPTION_KEY" ]; then
+                echo "MSIL_SUBSCRIPTION_KEY secret is required" >&2
+                exit 1
+              fi
+              node .github/scripts/record-ci-fixtures.mjs "$RUNNER_TEMP/msil-fixtures"
+              bash .github/scripts/push-ci-fixtures.sh \
+                "$RUNNER_TEMP/msil-fixtures" "MSIL fixtures for $GITHUB_SHA"
+            fi
+            printf '[%s] END fixtures\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } 2>&1 | tee tmp/ci-logs/03b-prepare-fixtures.log
 
       - name: Build and capture screens
         id: build
         env:
           DEVICE: ${{ steps.simulator.outputs.device }}
-          MSIL_SUBSCRIPTION_KEY: ${{ secrets.MSIL_SUBSCRIPTION_KEY }}
         run: |
           set -eo pipefail
           mkdir -p tmp/ci-logs
           {
-            if [ -z "$MSIL_SUBSCRIPTION_KEY" ]; then
-              echo "MSIL_SUBSCRIPTION_KEY secret is required" >&2
-              exit 1
-            fi
+            printf '[%s] START relay start\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
             rm -f "$RUNNER_TEMP/relay-port.txt" "$RUNNER_TEMP/relay.log"
-            node .github/scripts/run-ci-relay.mjs "$RUNNER_TEMP/relay-port.txt" >"$RUNNER_TEMP/relay.log" 2>&1 &
+            node .github/scripts/run-ci-relay.mjs --replay "$RUNNER_TEMP/msil-fixtures" "$RUNNER_TEMP/relay-port.txt" >"$RUNNER_TEMP/relay.log" 2>&1 &
             relay_pid=$!
             trap 'kill "$relay_pid" 2>/dev/null || true' EXIT
             for _ in $(seq 1 300); do
@@ -108,17 +147,32 @@ jobs:
               fi
               exit 1
             fi
+            printf '[%s] END relay start\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
             xcrun simctl bootstatus "$DEVICE" -b
             # Xcode 26.6 rejected the ISO timestamp and accepts the demo time 9:41.
             xcrun simctl status_bar "$DEVICE" override --time '9:41' \
               --dataNetwork wifi --wifiMode active --wifiBars 3 \
               --cellularMode active --cellularBars 4 --batteryState discharging --batteryLevel 100
-            xcodebuild test -project TideCurrent.xcodeproj -scheme TideCurrentScreenshots \
+            printf '[%s] START build\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            xcodebuild build-for-testing -project TideCurrent.xcodeproj -scheme TideCurrentScreenshots \
+              -destination "platform=iOS Simulator,id=$DEVICE" \
+              -derivedDataPath "$RUNNER_TEMP/tide-shots-build" \
+              MSIL_RELAY_BASE_URL="http://127.0.0.1:$RELAY_PORT" \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+            printf '[%s] END build\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            printf '[%s] START test\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            xcodebuild test-without-building -project TideCurrent.xcodeproj -scheme TideCurrentScreenshots \
               -destination "platform=iOS Simulator,id=$DEVICE" \
               -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/tide-shots-build" \
               -resultBundlePath "$RUNNER_TEMP/tide-shots.xcresult" \
               MSIL_RELAY_BASE_URL="http://127.0.0.1:$RELAY_PORT" \
-              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO | while IFS= read -r line; do
+              case "$line" in
+                *"Test Case '"*) printf '[%s] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$line" ;;
+                *) printf '%s\n' "$line" ;;
+              esac
+            done
+            printf '[%s] END test\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           } 2>&1 | tee tmp/ci-logs/04-build-and-capture.log
 
       - name: Export and validate ten PNGs
@@ -127,6 +181,7 @@ jobs:
           set -eo pipefail
           mkdir -p tmp/ci-logs
           {
+            printf '[%s] START export\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
             xcrun xcresulttool export attachments \
               --path "$RUNNER_TEMP/tide-shots.xcresult" \
               --output-path "$RUNNER_TEMP/tide-attachments"
@@ -134,6 +189,7 @@ jobs:
               "$RUNNER_TEMP/tide-attachments" "$RUNNER_TEMP/tide-publish"
             python3 .github/scripts/prepend-ci-status.py \
               "$RUNNER_TEMP/tide-publish/index.md" "成功 $GITHUB_SHA"
+            printf '[%s] END export\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           } 2>&1 | tee tmp/ci-logs/05-export-and-validate.log
 
       - name: Publish fresh orphan branch
@@ -143,9 +199,12 @@ jobs:
         run: |
           set -eo pipefail
           mkdir -p tmp/ci-logs
-          bash .github/scripts/push-ci-shots.sh \
-            "$RUNNER_TEMP/tide-publish" "Screenshots for $GITHUB_SHA" \
-            2>&1 | tee tmp/ci-logs/06-publish.log
+          {
+            printf '[%s] START publish\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            bash .github/scripts/push-ci-shots.sh \
+              "$RUNNER_TEMP/tide-publish" "Screenshots for $GITHUB_SHA"
+            printf '[%s] END publish\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } 2>&1 | tee tmp/ci-logs/06-publish.log
 
       - name: Publish failure log to ci-shots
         id: publish_failure

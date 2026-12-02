@@ -347,8 +347,15 @@ test('home sample-data-label excludes wind while the wind strip keeps its own Ho
   assert.match(appSwift, /if windBatch\.isSample \{\s*Text\("風：\\\(HourlyWindBatch\.sampleLabel\)"\)/);
 });
 
-test('Build and capture screens runs secret check and relay start inside the tee block with pipefail', () => {
+test('Build and capture screens runs replay relay start inside the tee block with pipefail and fixtures step checks secret', () => {
   const steps = parseWorkflowSteps(readFileSync(workflowPath, 'utf8'));
+  const fixturesStep = steps.find(step => step.id === 'fixtures');
+  assert.ok(fixturesStep, 'Expected fixtures step');
+  const fixturesTeeMatch = /\{\r?\n([\s\S]*?)\n\}\s*2>&1\s*\|\s*tee\s+tmp\/ci-logs\/03b-prepare-fixtures\.log\b/.exec(fixturesStep.run);
+  assert.ok(fixturesTeeMatch, 'Prepare MSIL replay fixtures must wrap its commands in { ... } 2>&1 | tee tmp/ci-logs/03b-prepare-fixtures.log');
+  assert.match(fixturesTeeMatch[1], /if \[ -z "\$MSIL_SUBSCRIPTION_KEY" \]; then[\s\S]*?MSIL_SUBSCRIPTION_KEY secret is required[\s\S]*?exit 1/);
+  assert.match(fixturesTeeMatch[1], /record-ci-fixtures\.mjs/);
+
   const buildStep = steps.find(step => step.id === 'build');
   assert.ok(buildStep, 'Expected build step');
 
@@ -361,11 +368,26 @@ test('Build and capture screens runs secret check and relay start inside the tee
   assert.doesNotMatch(preamble, /run-ci-relay\.mjs/, 'Relay start must not run before the tee block');
 
   const teedBody = teeBlockMatch[1];
-  assert.match(teedBody, /if \[ -z "\$MSIL_SUBSCRIPTION_KEY" \]; then[\s\S]*?MSIL_SUBSCRIPTION_KEY secret is required[\s\S]*?exit 1/);
-  assert.match(teedBody, /node \.github\/scripts\/run-ci-relay\.mjs[^\n]*>"\$RUNNER_TEMP\/relay\.log" 2>&1 &/);
+  assert.match(teedBody, /node \.github\/scripts\/run-ci-relay\.mjs --replay [^\n]*>"\$RUNNER_TEMP\/relay\.log" 2>&1 &/);
   assert.match(teedBody, /seq 1 300/);
   assert.match(teedBody, /kill -0 "\$relay_pid"/);
   assert.match(teedBody, /if \[ -z "\$RELAY_PORT" \]; then[\s\S]*?Local MSIL relay failed to start[\s\S]*?cat "\$RUNNER_TEMP\/relay\.log"[\s\S]*?exit 1/);
+});
+
+test('screenshots.yml sets timeout-minutes 25, uses replay mode by default, and logs per-stage timestamps', () => {
+  const workflowText = readFileSync(workflowPath, 'utf8');
+  assert.match(workflowText, /^\s*timeout-minutes:\s*25\s*$/m, 'screenshots.yml must set timeout-minutes: 25');
+  assert.match(workflowText, /run-ci-relay\.mjs\s+--replay\s+"\$RUNNER_TEMP\/msil-fixtures"/);
+
+  const pushFixturesScript = readFileSync(new URL('../.github/scripts/push-ci-fixtures.sh', import.meta.url), 'utf8');
+  assert.equal(pushFixturesScript.includes('\r'), false, 'push-ci-fixtures.sh must use LF line endings');
+  assert.match(pushFixturesScript, /HEAD:refs\/heads\/ci-msil-fixtures/);
+
+  for (const stage of ['simulator boot', 'fixtures', 'relay start', 'build', 'test', 'export', 'publish']) {
+    assert.match(workflowText, new RegExp(`START ${stage}`), `Missing START timestamp for ${stage}`);
+    assert.match(workflowText, new RegExp(`END ${stage}`), `Missing END timestamp for ${stage}`);
+  }
+  assert.match(workflowText, /Test Case '/, 'screenshots.yml must timestamp each XCTest case');
 });
 
 test('failure index builder lists missing secret and relay start failures under エラー行', () => {
@@ -481,5 +503,27 @@ test('screenshots.yml runs workflow_dispatch on any branch while limiting push t
     }),
     false,
     'push must be skipped for tags',
+  );
+});
+
+test('xcodebuild build-for-testing receives MSIL_RELAY_BASE_URL because Info.plist bakes it at build time', () => {
+  const steps = parseWorkflowSteps(readFileSync(workflowPath, 'utf8'));
+  const buildStep = steps.find(step => step.id === 'build');
+  assert.ok(buildStep, 'Expected build step');
+
+  const normalizedCommands = buildStep.run.replace(/\\\r?\n\s*/g, ' ').split(/\r?\n/);
+  const buildForTestingCmd = normalizedCommands.find(line => /\bxcodebuild\s+build-for-testing\b/.test(line));
+  assert.ok(buildForTestingCmd, 'Expected xcodebuild build-for-testing command in build step');
+  assert.match(
+    buildForTestingCmd,
+    /MSIL_RELAY_BASE_URL="http:\/\/127\.0\.0\.1:\$RELAY_PORT"/,
+    'xcodebuild build-for-testing must pass MSIL_RELAY_BASE_URL so Info.plist embeds the relay URL',
+  );
+
+  const projectYml = readFileSync(new URL('../project.yml', import.meta.url), 'utf8');
+  assert.match(
+    projectYml,
+    /MSILRelayBaseURL:\s*"\$\(MSIL_RELAY_BASE_URL\)"/,
+    'project.yml must map Info.plist MSILRelayBaseURL to $(MSIL_RELAY_BASE_URL)',
   );
 });
