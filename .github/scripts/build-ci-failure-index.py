@@ -25,7 +25,10 @@ ERROR_LINE_RE = re.compile(
     r"Testing failed|"
     r"❌|"
     r"xcodegen.*(?:error|fail)|"
-    r"Spec validation)",
+    r"Spec validation|"
+    r"secret is required|"
+    r"relay failed to start|"
+    r"MSIL_SUBSCRIPTION_KEY is required)",
     re.IGNORECASE,
 )
 

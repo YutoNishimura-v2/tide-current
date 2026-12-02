@@ -346,3 +346,70 @@ test('home sample-data-label excludes wind while the wind strip keeps its own Ho
     'showsSampleLabel must leave out wind so home does not fail ScreenshotTests while wind is sample-labelled');
   assert.match(appSwift, /if windBatch\.isSample \{\s*Text\("風：\\\(HourlyWindBatch\.sampleLabel\)"\)/);
 });
+
+test('Build and capture screens runs secret check and relay start inside the tee block with pipefail', () => {
+  const steps = parseWorkflowSteps(readFileSync(workflowPath, 'utf8'));
+  const buildStep = steps.find(step => step.id === 'build');
+  assert.ok(buildStep, 'Expected build step');
+
+  const teeBlockMatch = /\{\r?\n([\s\S]*?)\n\}\s*2>&1\s*\|\s*tee\s+tmp\/ci-logs\/04-build-and-capture\.log\b/.exec(buildStep.run);
+  assert.ok(teeBlockMatch, 'Build and capture screens must wrap its commands in { ... } 2>&1 | tee tmp/ci-logs/04-build-and-capture.log');
+
+  const preamble = buildStep.run.slice(0, teeBlockMatch.index);
+  assert.match(preamble, /\bset -eo pipefail\b/, 'Build step must enable pipefail before the tee pipeline');
+  assert.doesNotMatch(preamble, /MSIL_SUBSCRIPTION_KEY/, 'Secret check must not run before the tee block');
+  assert.doesNotMatch(preamble, /run-ci-relay\.mjs/, 'Relay start must not run before the tee block');
+
+  const teedBody = teeBlockMatch[1];
+  assert.match(teedBody, /if \[ -z "\$MSIL_SUBSCRIPTION_KEY" \]; then[\s\S]*?MSIL_SUBSCRIPTION_KEY secret is required[\s\S]*?exit 1/);
+  assert.match(teedBody, /node \.github\/scripts\/run-ci-relay\.mjs/);
+  assert.match(teedBody, /if \[ -z "\$RELAY_PORT" \]; then[\s\S]*?Local MSIL relay failed to start[\s\S]*?exit 1/);
+});
+
+test('failure index builder lists missing secret and relay start failures under エラー行', () => {
+  const python = findPython3();
+  const sandbox = mkdtempSync(join(tmpdir(), 'ci-shots-early-exit-test-'));
+
+  try {
+    const logsDir = join(sandbox, 'ci-logs');
+    const shotsDir = join(sandbox, 'ci-shots');
+    mkdirSync(logsDir, { recursive: true });
+
+    writeFileSync(
+      join(logsDir, '04-build-and-capture.log'),
+      [
+        'MSIL_SUBSCRIPTION_KEY secret is required',
+        'Local MSIL relay failed to start',
+      ].join('\n') + '\n',
+      'utf8',
+    );
+
+    execFileSync(
+      python,
+      [failureIndexScriptPath, '--logs-dir', logsDir, '--output-dir', shotsDir],
+      {
+        cwd: repoRoot,
+        env: {
+          ...process.env,
+          GITHUB_SHA: '00b938f1234567890abcdef1234567890abcdef1',
+          GITHUB_SERVER_URL: 'https://github.com',
+          GITHUB_REPOSITORY: 'YutoNishimura-v2/tide-current',
+          GITHUB_RUN_ID: '123456790',
+          STEPS_JSON: JSON.stringify({
+            build: { outcome: 'failure' },
+          }),
+        },
+        encoding: 'utf8',
+      },
+    );
+
+    const failureIndex = readFileSync(join(shotsDir, 'index.md'), 'utf8');
+    const errorSectionMatch = /## エラー行\r?\n([\s\S]*?)\r?\n## ステップログ/.exec(failureIndex);
+    assert.ok(errorSectionMatch, 'index.md must contain エラー行 section');
+    assert.doesNotMatch(errorSectionMatch[1], /\(該当行なし\)/);
+    assert.match(errorSectionMatch[1], /\[04-build-and-capture\.log\] MSIL_SUBSCRIPTION_KEY secret is required/);
+    assert.match(errorSectionMatch[1], /\[04-build-and-capture\.log\] Local MSIL relay failed to start/);
+  } finally {
+    rmSync(sandbox, { recursive: true, force: true });
+  }
+});
