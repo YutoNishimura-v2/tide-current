@@ -16,7 +16,7 @@ iOS 17 以降で、東京湾の釣り場を4エリア・20地点の一覧から�
 
 ### デモ画面の撮影
 
-既定ブランチの更新後、GitHub Actions の「iOS screenshots」が、iPhone 15相当のシミュレーターでライト・ダーク各5枚を撮影します。成功した撮影だけが `ci-shots` に掲載されます。公開リポジトリでは `https://raw.githubusercontent.com/<所有者>/<リポジトリ>/ci-shots/index.md` からログインなしで参照できます。 [第1回の画面批評](docs/critique-r1.md)
+既定ブランチの更新後、GitHub Actions の「iOS screenshots」が、iPhone 15相当のシミュレーターでライト・ダーク各7枚を撮影します。成功した撮影だけが `ci-shots` に掲載されます。公開リポジトリでは `https://raw.githubusercontent.com/<所有者>/<リポジトリ>/ci-shots/index.md` からログインなしで参照できます。 [第1回の画面批評](docs/critique-r1.md)
 
 macOS で再現する場合は、XcodeGen で生成した `TideCurrentScreenshots` スキームの Test を iPhone 15 相当のシミュレーターで実行します。Debug シミュレーターの撮影用起動では、日本時間の2026年11月26日9時、同梱データ、Pro 機能を使います。有料プラン画面は無料状態から開き、月額¥350・年額¥3,500の料金を表示します。マップの背景には撮影用の略図を使います。
 

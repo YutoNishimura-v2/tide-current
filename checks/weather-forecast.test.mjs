@@ -246,7 +246,6 @@ test('ScreenshotDemo supports -screenshot-pro and ScreenshotTests captures hourl
 
   const exportScript = readRepoFile('scripts/export-ci-shots.py');
   assert.match(exportScript, /"hourly-wind":/);
-  assert.match(exportScript, /"hourly-free":/);
 });
 
 test('Free hourly strip offers Pro wind paywall, home weather card summarizes weather/pop/wind, and Pro map shows hourly wind', () => {
@@ -267,11 +266,10 @@ test('Free hourly strip offers Pro wind paywall, home weather card summarizes we
   assert.match(mapSwift, /\.accessibilityIdentifier\("map-wind-reading"\)/);
 
   const screenshotTests = readRepoFile('Tests/TideCurrentScreenshots/ScreenshotTests.swift');
-  assert.match(screenshotTests, /capture\("hourly-free", appearance: appearance\)/);
   assert.match(screenshotTests, /element\("map-wind-reading", in: app\)/);
 });
 
-test('Free hourly screenshot reaches hourly-wind-pro-offer and hourly/map layouts avoid clipping at 390pt', () => {
+test('Hourly and map layouts avoid clipping at 390pt', () => {
   const appSwift = readRepoFile('Sources/TideCurrent/TideCurrentApp.swift');
   assert.match(appSwift, /@State private var expanded = ScreenshotDemo\.pro \|\| ScreenshotDemo\.paywall/);
 
@@ -281,12 +279,6 @@ test('Free hourly screenshot reaches hourly-wind-pro-offer and hourly/map layout
   assert.match(appSwift, /hourlyStrip\s*\.frame\(width: totalWidth, alignment: \.leading\)\s*\.padding\(\.horizontal, 4\)/);
   assert.match(appSwift, /String\(format: "%\.1fm\/s", windRow\.speedMs\)\)\s*\.font\(\.caption2\.monospacedDigit\(\)\)\s*\.foregroundStyle\(\.secondary\)\s*\.padding\(\.horizontal, 2\)/);
   assert.match(appSwift, /\.minimumScaleFactor\(0\.7\)\s*\.padding\(\.horizontal, 2\)\s*\.frame\(width: slotWidth\)/);
-
-  const screenshotTests = readRepoFile('Tests/TideCurrentScreenshots/ScreenshotTests.swift');
-  assert.match(
-    screenshotTests,
-    /expectExists\(app\.navigationBars\["潮見表"\],[\s\S]*?let proWindOffer = app\.buttons\["hourly-wind-pro-offer"\][\s\S]*?reveal\(weatherCard, in: app\) \{ app\.swipeDown\(velocity: \.slow\) \}[\s\S]*?capture\("hourly-free", appearance: appearance\)\s*proWindOffer\.tap\(\)\s*expectExists\(app\.navigationBars\["有料プラン"\]/,
-  );
 
   const mapSwift = readRepoFile('Sources/TideCurrent/CurrentMapScreen.swift');
   assert.match(mapSwift, /private var speedLegend: some View \{[\s\S]*?ViewThatFits\(in: \.horizontal\) \{\s*HStack\(spacing: 8\) \{\s*speedLegendItems\s*\}/);

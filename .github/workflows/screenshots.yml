@@ -175,7 +175,7 @@ jobs:
             printf '[%s] END test\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           } 2>&1 | tee tmp/ci-logs/04-build-and-capture.log
 
-      - name: Export and validate ten PNGs
+      - name: Export and validate screenshots
         id: export
         run: |
           set -eo pipefail
