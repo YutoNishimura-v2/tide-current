@@ -904,6 +904,8 @@ private struct UnifiedTideCurrentSection: View {
                             .scrollPosition(id: $leadingHour, anchor: .leading)
                             .contentMargins(.horizontal, 0, for: .scrollContent)
                             .clipped()
+                            .contentShape(Rectangle())
+                            .accessibilityIdentifier("hourly-strip")
                             // Lay out the new widths from the retained hour when the wind rows appear.
                             .id(showsWindRows)
                         }
@@ -1060,15 +1062,9 @@ private struct UnifiedTideCurrentSection: View {
                 .frame(height: columnHeight, alignment: .top)
                 .padding(.vertical, columnPadding)
                 .background(isNow ? Color.red.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
-                .visualEffect { content, geometry in
-                    let space = NamedCoordinateSpace.scrollView(axis: .horizontal)
-                    let slot = geometry.frame(in: space)
-                    let width = geometry.bounds(of: space)?.width ?? slot.maxX
-                    // Allow subpixel rounding at snap points inside the slot's 2pt text padding.
-                    return content.opacity(slot.minX >= -1 && slot.maxX <= width + 1 ? 1 : 0)
-                }
+                .contentShape(Rectangle())
                 .id(hour)
-                .accessibilityElement(children: .ignore)
+                .accessibilityElement(children: .combine)
                 .contentShape(.accessibility, Rectangle())
                 .accessibilityIdentifier("hourly-slot-\(hour)")
                 .accessibilityLabel("\(hour)時、\(speed)、\(tide)\(windVoice)\(turn)\(slack)")

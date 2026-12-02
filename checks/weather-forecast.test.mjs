@@ -335,7 +335,7 @@ test('hourly accessibility frames use the same top and height as the visible col
   assert.match(labels, /\.padding\(\.top, columnPadding \+ stripPadding\)/);
   assert.match(source, /private let columnPadding: CGFloat = 6/);
   assert.match(strip, /\.frame\(height: columnHeight, alignment: \.top\)\s*\.padding\(\.vertical, columnPadding\)/);
-  assert.match(strip, /\.accessibilityElement\(children: \.ignore\)\s*\.contentShape\(\.accessibility, Rectangle\(\)\)/);
+  assert.match(strip, /\.contentShape\(Rectangle\(\)\)\s*\.id\(hour\)\s*\.accessibilityElement\(children: \.combine\)\s*\.contentShape\(\.accessibility, Rectangle\(\)\)/);
 
   const uiTest = readRepoFile('Tests/TideCurrentScreenshots/ScreenshotTests.swift');
   assert.match(uiTest, /XCTAssertEqual\(slotFrame\.minY, currentFrame\.minY, accuracy: 1,/);

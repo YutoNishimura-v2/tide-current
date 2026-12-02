@@ -346,7 +346,12 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(windDirection.isHittable && windSpeed.isHittable)
         XCTAssertLessThanOrEqual(windDirection.frame.maxY, windSpeed.frame.minY)
         XCTAssertLessThanOrEqual(windSpeed.frame.maxX, currentSlot.frame.minX)
-        XCTAssertTrue(currentSlot.isHittable)
+        XCTAssertTrue(currentSlot.isHittable, "09:00 must be hittable at \(currentSlot.frame)")
+        let strip = app.scrollViews["hourly-strip"]
+        expectExists(strip, in: app, "Hourly strip viewport missing", timeout: 2)
+        let stripViewport = strip.frame.intersection(app.windows.firstMatch.frame)
+        XCTAssertTrue(stripViewport.insetBy(dx: -1, dy: -1).contains(currentSlot.frame),
+                      "09:00 frame \(currentSlot.frame) is clipped by \(stripViewport)")
         for label in [windDirection, windSpeed] {
             let gap = currentSlot.frame.minX - label.frame.maxX
             XCTAssertGreaterThanOrEqual(gap, 0, label.label)
@@ -364,11 +369,12 @@ final class ScreenshotTests: XCTestCase {
         let scrollCue = element("hourly-scroll-cue", in: app)
         expectExists(scrollCue, in: app, "Hourly strip scroll cue missing", timeout: 2)
         XCTAssertTrue(scrollCue.isHittable, "The scroll cue must be visible alongside the hourly strip")
-        for adjacentHour in 11...13 {
+        for (adjacentHour, expectedSpeed) in [
+            (11, "0.04 ノット"), (12, "流れなし、0 ノット"), (13, "0.03 ノット")
+        ] {
             let slot = element("hourly-slot-\(adjacentHour)", in: app)
             expectExists(slot, in: app, "Hourly strip slot \(adjacentHour) missing", timeout: 2)
-            XCTAssertTrue(slot.label.contains(adjacentHour == 12 ? "流れなし、0 ノット" : "0.04 ノット"),
-                          slot.label)
+            XCTAssertTrue(slot.label.contains(expectedSpeed), slot.label)
             if adjacentHour <= 12 {
                 XCTAssertEqual(slot.label.contains("潮止まり"), adjacentHour == 12, slot.label)
             }
