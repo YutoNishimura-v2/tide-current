@@ -13,6 +13,7 @@ import './round4.test.mjs';
 import './swift-format-styles.test.mjs';
 import './swiftdata-model-defaults.test.mjs';
 import './swiftui-view-builders.test.mjs';
+import './tide-domain-core-graphics.test.mjs';
 import './testflight-ci.test.mjs';
 import './weather-forecast.test.mjs';
 import {

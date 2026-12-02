@@ -1,4 +1,4 @@
-import Foundation
+import CoreGraphics
 
 public enum TideChartLabelPlacement {
     /// Packs a band's measured labels into rows, keeping their centers near their times.
