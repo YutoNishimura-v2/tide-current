@@ -1,0 +1,230 @@
+{
+  "version": 1,
+  "demoDayJST": "2026-11-26",
+  "spotId": "wakasu",
+  "stationCode": "1314",
+  "source": {
+    "name": "海上保安庁 海洋状況表示システム（海しる）",
+    "url": "https://portal.msil.go.jp/",
+    "notice": "サービスの内容は、海上保安庁が保証したものではありません。"
+  },
+  "entries": [
+    {
+      "relayPath": "/tide/station",
+      "upstreamPath": "/tide-prediction/v3/station",
+      "file": "tide-station.json",
+      "fetchedAt": "2026-12-02T09:29:57.754Z",
+      "sha256": "5b69dde1b24b202801a3b882a1351bd8d4a92ee4791ce8ebba9fce992aff88f1"
+    },
+    {
+      "relayPath": "/tide?stationCode=1314&date=20261126",
+      "upstreamPath": "/tide-prediction/v3/data?stationCode=1314&date=20261126",
+      "file": "tide-1314-20261126.json",
+      "fetchedAt": "2026-12-02T09:30:06.648Z",
+      "sha256": "09efdcceacb6c041b5e8560a3549dc1a5dc67a32cfbd08b66e4d42d283e14f66"
+    },
+    {
+      "relayPath": "/tide?stationCode=1314&date=20261127",
+      "upstreamPath": "/tide-prediction/v3/data?stationCode=1314&date=20261127",
+      "file": "tide-1314-20261127.json",
+      "fetchedAt": "2026-12-02T09:30:09.353Z",
+      "sha256": "0c919d3c21d2c7fe7da26cde7fff5e63c36714688375b8d8911c4e7f58abf611"
+    },
+    {
+      "relayPath": "/tide?stationCode=1314&date=20261212",
+      "upstreamPath": "/tide-prediction/v3/data?stationCode=1314&date=20261212",
+      "file": "tide-1314-20261212.json",
+      "fetchedAt": "2026-12-02T19:25:24.866Z",
+      "sha256": "4524c96a632f0f0f31631d248f4c72c0f5de0e420259df8fceeb2341a8894c37"
+    },
+    {
+      "relayPath": "/current?areaCode=01&time=202611260000",
+      "upstreamPath": "/tidal-current-prediction/v3/data?areaCode=01&time=202611260000",
+      "file": "current-01-202611260000.json",
+      "fetchedAt": "2026-12-02T09:30:14.081Z",
+      "sha256": "9858445a70c53cc7f09cf01f37d65fe3391ec8f272fde3af032edc55e386d098"
+    },
+    {
+      "relayPath": "/current?areaCode=01&time=202611260100",
+      "upstreamPath": "/tidal-current-prediction/v3/data?areaCode=01&time=202611260100",
+      "file": "current-01-202611260100.json",
+      "fetchedAt": "2026-12-02T09:30:14.943Z",
+      "sha256": "e5f4433a04ede07ed757d691cba4d0ca671610be657e11f084098b4cf7c5baab"
+    },
+    {
+      "relayPath": "/current?areaCode=01&time=202611260200",
+      "upstreamPath": "/tidal-current-prediction/v3/data?areaCode=01&time=202611260200",
+      "file": "current-01-202611260200.json",
+      "fetchedAt": "2026-12-02T09:30:15.205Z",
+      "sha256": "59359d8e753cb3d0b495d608a341f67021fb10fdb6aad168ae1d1c896202c69b"
+    },
+    {
+      "relayPath": "/current?areaCode=01&time=202611260300",
+      "upstreamPath": "/tidal-current-prediction/v3/data?areaCode=01&time=202611260300",
+      "file": "current-01-202611260300.json",
+      "fetchedAt": "2026-12-02T09:30:16.285Z",
+      "sha256": "9231739e37ea24d0696d7ec58f2d6ac34a1930ad79a49d6dca566f7f0f27d62d"
+    },
+    {
+      "relayPath": "/current?areaCode=01&time=202611260400",
+      "upstreamPath": "/tidal-current-prediction/v3/data?areaCode=01&time=202611260400",
+      "file": "current-01-202611260400.json",
+      "fetchedAt": "2026-12-02T09:30:16.515Z",
+      "sha256": "715f355f83d87c54e87a6aae7c31140c0bf55ab3bf32ffee8b6b6a1f3a972611"
+    },
+    {
+      "relayPath": "/current?areaCode=01&time=202611260500",
+      "upstreamPath": "/tidal-current-prediction/v3/data?areaCode=01&time=202611260500",
+      "file": "current-01-202611260500.json",
+      "fetchedAt": "2026-12-02T09:30:16.749Z",
+      "sha256": "5386ea970037598dcab1bd02141db1bd940f8de751445f5a20f545dfd63df036"
+    },
+    {
+      "relayPath": "/current?areaCode=01&time=202611260600",
+      "upstreamPath": "/tidal-current-prediction/v3/data?areaCode=01&time=202611260600",
+      "file": "current-01-202611260600.json",
+      "fetchedAt": "2026-12-02T09:30:17.015Z",
+      "sha256": "71c1abbe003513eb51a67c271bfb530417c0b4b0963ef5b958ef663633c23f6d"
+    },
+    {
+      "relayPath": "/current?areaCode=01&time=202611260700",
+      "upstreamPath": "/tidal-current-prediction/v3/data?areaCode=01&time=202611260700",
+      "file": "current-01-202611260700.json",
+      "fetchedAt": "2026-12-02T09:30:17.214Z",
+      "sha256": "88805f0c0af09b9d9e30e43cacb7696cbf8a688340177cb258ea795da009b1db"
+    },
+    {
+      "relayPath": "/current?areaCode=01&time=202611260800",
+      "upstreamPath": "/tidal-current-prediction/v3/data?areaCode=01&time=202611260800",
+      "file": "current-01-202611260800.json",
+      "fetchedAt": "2026-12-02T09:30:17.424Z",
+      "sha256": "5acd20a06e54211463b8b1037981a64d95638fe0b6b4f9121993dd7f74f3ede6"
+    },
+    {
+      "relayPath": "/current?areaCode=01&time=202611260900",
+      "upstreamPath": "/tidal-current-prediction/v3/data?areaCode=01&time=202611260900",
+      "file": "current-01-202611260900.json",
+      "fetchedAt": "2026-12-02T09:30:17.644Z",
+      "sha256": "03e45876c2d75b72bfa64f24cbcbf96bf437119efe51254934e896f00c1adfb6"
+    },
+    {
+      "relayPath": "/current?areaCode=01&time=202611261000",
+      "upstreamPath": "/tidal-current-prediction/v3/data?areaCode=01&time=202611261000",
+      "file": "current-01-202611261000.json",
+      "fetchedAt": "2026-12-02T09:30:17.860Z",
+      "sha256": "7c80964b094c1c2e34d2f8e04212074be480b0a381171f196fe54a6d0019f1f6"
+    },
+    {
+      "relayPath": "/current?areaCode=01&time=202611261100",
+      "upstreamPath": "/tidal-current-prediction/v3/data?areaCode=01&time=202611261100",
+      "file": "current-01-202611261100.json",
+      "fetchedAt": "2026-12-02T09:30:18.082Z",
+      "sha256": "f820eb1da6f86a56bc26fb47f39594b6f787deedf99cf43ddcc53efc23858de8"
+    },
+    {
+      "relayPath": "/current?areaCode=01&time=202611261200",
+      "upstreamPath": "/tidal-current-prediction/v3/data?areaCode=01&time=202611261200",
+      "file": "current-01-202611261200.json",
+      "fetchedAt": "2026-12-02T09:30:18.344Z",
+      "sha256": "5dc259e2de56de9674fdc3fb4e9366971c8209d47bbab820c864bd1e134db808"
+    },
+    {
+      "relayPath": "/current?areaCode=01&time=202611261300",
+      "upstreamPath": "/tidal-current-prediction/v3/data?areaCode=01&time=202611261300",
+      "file": "current-01-202611261300.json",
+      "fetchedAt": "2026-12-02T09:30:18.603Z",
+      "sha256": "e154188f0bfe3509195dc7d920ba6f6670f9cbac09af3636efb6530b9d3b5e9f"
+    },
+    {
+      "relayPath": "/current?areaCode=01&time=202611261400",
+      "upstreamPath": "/tidal-current-prediction/v3/data?areaCode=01&time=202611261400",
+      "file": "current-01-202611261400.json",
+      "fetchedAt": "2026-12-02T09:30:18.822Z",
+      "sha256": "da6e785def6b9d19695623644b21998bbbea227179b9d94ab80ea8d977edb0bb"
+    },
+    {
+      "relayPath": "/current?areaCode=01&time=202611261500",
+      "upstreamPath": "/tidal-current-prediction/v3/data?areaCode=01&time=202611261500",
+      "file": "current-01-202611261500.json",
+      "fetchedAt": "2026-12-02T09:30:19.014Z",
+      "sha256": "a9b580c8061c52f691b60c7bf77576ad581dfb17916b13adccd48568d78fa8a7"
+    },
+    {
+      "relayPath": "/current?areaCode=01&time=202611261600",
+      "upstreamPath": "/tidal-current-prediction/v3/data?areaCode=01&time=202611261600",
+      "file": "current-01-202611261600.json",
+      "fetchedAt": "2026-12-02T09:30:19.266Z",
+      "sha256": "f5355ec8fb84cb06b2ec9078b7a24c7615cd474220a77ba58d7f533bcf3e283b"
+    },
+    {
+      "relayPath": "/current?areaCode=01&time=202611261700",
+      "upstreamPath": "/tidal-current-prediction/v3/data?areaCode=01&time=202611261700",
+      "file": "current-01-202611261700.json",
+      "fetchedAt": "2026-12-02T09:30:19.587Z",
+      "sha256": "0b6940fb06030d78112e0a15ba297ac819beb7fbbd4cc4ec7482cc1bf868e879"
+    },
+    {
+      "relayPath": "/current?areaCode=01&time=202611261800",
+      "upstreamPath": "/tidal-current-prediction/v3/data?areaCode=01&time=202611261800",
+      "file": "current-01-202611261800.json",
+      "fetchedAt": "2026-12-02T09:30:19.784Z",
+      "sha256": "a80b65e5174d498b25226369faa86a054fdb3bc905eabd9adbc42faa6b37c5b3"
+    },
+    {
+      "relayPath": "/current?areaCode=01&time=202611261900",
+      "upstreamPath": "/tidal-current-prediction/v3/data?areaCode=01&time=202611261900",
+      "file": "current-01-202611261900.json",
+      "fetchedAt": "2026-12-02T09:30:19.990Z",
+      "sha256": "6e9f61fa934b262e690e555531fcdb5e29bcddf9624d3d3e4f04d806508a86ef"
+    },
+    {
+      "relayPath": "/current?areaCode=01&time=202611262000",
+      "upstreamPath": "/tidal-current-prediction/v3/data?areaCode=01&time=202611262000",
+      "file": "current-01-202611262000.json",
+      "fetchedAt": "2026-12-02T09:30:20.183Z",
+      "sha256": "81d87a82e61355e75a1e2d3a72f37b2d5907320025327afa4844f689e686882d"
+    },
+    {
+      "relayPath": "/current?areaCode=01&time=202611262100",
+      "upstreamPath": "/tidal-current-prediction/v3/data?areaCode=01&time=202611262100",
+      "file": "current-01-202611262100.json",
+      "fetchedAt": "2026-12-02T09:30:20.387Z",
+      "sha256": "71261d0695d857ebec96821bf5c67ae164ec89570c219f28a91f372b1a7ea813"
+    },
+    {
+      "relayPath": "/current?areaCode=01&time=202611262200",
+      "upstreamPath": "/tidal-current-prediction/v3/data?areaCode=01&time=202611262200",
+      "file": "current-01-202611262200.json",
+      "fetchedAt": "2026-12-02T09:30:20.591Z",
+      "sha256": "5eaa914cce91ddeea9652a93225a86860dab0fbef3db7d86f0c49b93c5393626"
+    },
+    {
+      "relayPath": "/current?areaCode=01&time=202611262300",
+      "upstreamPath": "/tidal-current-prediction/v3/data?areaCode=01&time=202611262300",
+      "file": "current-01-202611262300.json",
+      "fetchedAt": "2026-12-02T09:30:20.813Z",
+      "sha256": "8e603bed511d5bc04f403e1cb5db0c7bce10e0061870da046ccf0912f670c2ac"
+    },
+    {
+      "relayPath": "/current?areaCode=01&time=202611270000",
+      "upstreamPath": "/tidal-current-prediction/v3/data?areaCode=01&time=202611270000",
+      "file": "current-01-202611270000.json",
+      "fetchedAt": "2026-12-02T09:30:21.010Z",
+      "sha256": "e0482e3fbde52c013ac51938f12887bc32c0fb57784de53d63ec3b6cc3c8e848"
+    },
+    {
+      "relayPath": "/current?areaCode=01&time=202611270100",
+      "upstreamPath": "/tidal-current-prediction/v3/data?areaCode=01&time=202611270100",
+      "file": "current-01-202611270100.json",
+      "fetchedAt": "2026-12-02T09:30:21.203Z",
+      "sha256": "0ccb9287e2e335704b37ebd09e2b2ce38555d744eb1ddd22f61df3a067d55279"
+    },
+    {
+      "relayPath": "/current?areaCode=01&time=202611270200",
+      "upstreamPath": "/tidal-current-prediction/v3/data?areaCode=01&time=202611270200",
+      "file": "current-01-202611270200.json",
+      "fetchedAt": "2026-12-02T09:30:21.399Z",
+      "sha256": "ea005bae6e5261bd56f0e5aca8301120e429f6e108f1de3e875fdd240a051147"
+    }
+  ]
+}
