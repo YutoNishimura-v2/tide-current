@@ -88,6 +88,9 @@ public struct TideTable: Sendable {
 
     public func heightCm(at minute: Int) -> Double? {
         guard (0..<1440).contains(minute), !hourly.isEmpty else { return nil }
+        if let exactHour = hourly.first(where: { $0.minute == minute }) {
+            return exactHour.heightCm
+        }
         let points = (hourly.map { ($0.minute, $0.heightCm) } + events.map { ($0.minute, $0.heightCm) })
             .sorted { $0.0 < $1.0 }
         if let exact = points.first(where: { $0.0 == minute }) {

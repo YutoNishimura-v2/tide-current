@@ -9,6 +9,7 @@ struct CatchLogView: View {
     let table: TideTable?
     @ObservedObject var subscriptions: Subscriptions
     let preferredSpot: MSILTide.Spot?
+    let preferredSpotTables: [TideTable]
 
     @Query(sort: \CatchRecord.date, order: .reverse) private var catches: [CatchRecord]
     @State private var adding = false
@@ -57,10 +58,11 @@ struct CatchLogView: View {
             }
         }
         .sheet(isPresented: $adding) {
-            CatchEntryView(table: table, subscriptions: subscriptions, preferredSpot: preferredSpot)
+            CatchEntryView(table: table, subscriptions: subscriptions, preferredSpot: preferredSpot,
+                           preferredSpotTables: preferredSpotTables)
         }
         .sheet(isPresented: $showsUpgrade) {
-            Paywall(subscriptions: subscriptions, spot: preferredSpot, date: ScreenshotDemo.referenceTime)
+            Paywall(subscriptions: subscriptions, spot: preferredSpot)
         }
         .fileExporter(isPresented: $exporting, document: exportDocument,
                       contentType: .commaSeparatedText, defaultFilename: "釣果記録") { result in

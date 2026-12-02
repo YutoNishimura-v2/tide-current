@@ -247,7 +247,8 @@ test('paywall trip example uses the shared window and appears before prices', ()
   const paywall = source('Sources/TideCurrent/Subscriptions.swift');
   const example = paywall.indexOf('"paywall-trip-example"');
   assert.ok(example >= 0 && example < paywall.indexOf('Section("契約期間と料金")'));
-  assert.match(paywall, /date\.formatted\(dateFormat\)[^\n]*example\.timeRangeText/);
+  assert.match(paywall, /tripDate\.formatted\(dateFormat\)[^\n]*example\.timeRangeText/);
+  assert.match(paywall, /let day = PaidPredictions\.day\(tripDate\)/);
   assert.match(paywall, /MSILTideClient\(\)\.predictions\(for: spot, day: day/);
   assert.match(paywall, /loadedWindow = BestFishingWindow\.evaluate\(day: day, tideTable: tables\?\.first/);
 });

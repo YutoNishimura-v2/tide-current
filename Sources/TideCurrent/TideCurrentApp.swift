@@ -359,7 +359,7 @@ private struct TideScreen: View {
                                     jmaWeatherCredit()
                                 }
                                 if let windBatch = activeWindBatch {
-                                    windCredit(for: windBatch)
+                                    windCredit(for: windBatch, day: selectedDay)
                                 }
                             }
                         }
@@ -390,7 +390,8 @@ private struct TideScreen: View {
                 ToolbarItem(placement: .primaryAction) {
                     NavigationLink("釣果記録") {
                         if let catchContainer = recoveredCatchContainer ?? catchContainer {
-                            CatchLogView(table: table, subscriptions: subscriptions, preferredSpot: spot)
+                            CatchLogView(table: table, subscriptions: subscriptions, preferredSpot: spot,
+                                         preferredSpotTables: loadedSpotID == spot?.id ? tideTables : [])
                                 .modelContainer(catchContainer)
                         } else {
                             ContentUnavailableView {
@@ -418,8 +419,7 @@ private struct TideScreen: View {
             }
         }
         .sheet(isPresented: $showsPaywall) {
-            Paywall(subscriptions: subscriptions, spot: spot, date: forecastDate,
-                    window: spot.flatMap { bestWindow(for: $0) })
+            Paywall(subscriptions: subscriptions, spot: spot)
         }
         .task(id: updatesCountdown) {
             guard updatesCountdown else { return }
@@ -918,7 +918,7 @@ private struct UnifiedTideCurrentSection: View {
                             .accessibilityIdentifier("wind-failed-note")
                     }
                     if isPro, let windBatch {
-                        windCredit(for: windBatch)
+                        windCredit(for: windBatch, day: day)
                     } else if !isPro {
                         Button {
                             onOpenPaywall()
@@ -1186,7 +1186,7 @@ private struct WeatherSection: View {
     }
 }
 
-/// Compact one-line best fishing window summary with tap-to-open reason.
+/// Best fishing window summary with tap-to-open details.
 private struct BestFishingWindowLine: View {
     let window: BestFishingWindow
     let isToday: Bool
@@ -1199,17 +1199,21 @@ private struct BestFishingWindowLine: View {
                 expanded.toggle()
             } label: {
                 HStack(spacing: 6) {
-                    Text(window.headline(isToday: isToday))
-                        .font(.subheadline.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(Color.accentColor)
-                    Text(window.shortReason)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Spacer()
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(window.headline(isToday: isToday))
+                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(Color.accentColor)
+                        Text(window.shortReason)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: expanded ? "chevron.down" : "chevron.right")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                 }
                 .contentShape(Rectangle())
             }
@@ -1644,16 +1648,19 @@ private func jmaWeatherCredit() -> some View {
     .foregroundStyle(.secondary)
 }
 
-func windCredit(for batch: HourlyWindBatch) -> some View {
+func windCredit(for batch: HourlyWindBatch, day: String) -> some View {
     let format = Date.FormatStyle(locale: Locale(identifier: "ja_JP"),
                                   timeZone: PaidPredictions.calendar.timeZone)
         .year().month().day().hour().minute()
-    let source = batch.fetchedAt.map { "\(batch.sourceName)・\($0.formatted(format))取得" } ?? batch.sourceName
+    let target = "\(batch.sourceName)・予報対象 \(day)"
+    let source = batch.fetchedAt.map { "\(target)\n\($0.formatted(format))取得（日本時間）" } ?? target
     return HStack(spacing: 8) {
         Link(source, destination: batch.sourceURL)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(minHeight: 44)
             .accessibilityIdentifier("wind-source-time")
         Link("法的情報", destination: batch.legalURL)
+            .fixedSize(horizontal: true, vertical: false)
             .frame(minHeight: 44)
     }
     .buttonStyle(.borderless)

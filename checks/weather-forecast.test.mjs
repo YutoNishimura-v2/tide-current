@@ -195,7 +195,7 @@ test('WeatherKit entitlement is configured and missing rows or failed requests r
   assert.match(windClient, /catch \{\s*Self\.logger\.error\("WeatherKit hourly wind fetch failed[^}]*return nil/);
   const app = readRepoFile('Sources/TideCurrent/TideCurrentApp.swift');
   assert.match(app, /if isPro, windFailed \{\s*Text\(HourlyWindBatch\.failureMessage\)/);
-  assert.match(app, /if isPro, let windBatch \{\s*windCredit\(for: windBatch\)/);
+  assert.match(app, /if isPro, let windBatch \{\s*windCredit\(for: windBatch, day: day\)/);
 });
 
 test('Home weather card leads with unmodified JMA wave text (or weather when no waves) and wind below', () => {
@@ -297,7 +297,7 @@ test('Free home weather card shows current wind m/s with Pro hourly contrast, an
   assert.match(appSwift, /private func loadWind\(for spot: MSILTide\.Spot\?, day: String\) async \{\s*guard let spot else \{/);
   assert.match(appSwift, /if !isPro \{\s*Text\("1時間ごとの風予報はPro"\)/);
   assert.match(appSwift, /let hasAppleWind = activeWindBatch != nil/);
-  assert.match(appSwift, /if let windBatch = activeWindBatch \{\s*windCredit\(for: windBatch\)/);
+  assert.match(appSwift, /if let windBatch = activeWindBatch \{\s*windCredit\(for: windBatch, day: selectedDay\)/);
 
   const catchEntry = readRepoFile('Sources/TideCurrent/CatchEntryView.swift');
   assert.match(catchEntry, /Section\("写真・メモ（任意）"\)/);

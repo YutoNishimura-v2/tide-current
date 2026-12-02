@@ -42,6 +42,10 @@ final class ScreenshotTests: XCTestCase {
         let bestWindow = element("best-fishing-window", in: app)
         expectExists(bestWindow, in: app, "Best-time window missing", timeout: 5)
         XCTAssertTrue(bestWindow.label.contains("潮位変化"))
+        XCTAssertNotNil(bestWindow.label.range(of: #"最大[0-9]+cm/時"#, options: .regularExpression),
+                        "The full reason must show the tide change rate: \(bestWindow.label)")
+        XCTAssertFalse(bestWindow.label.contains("…"))
+        XCTAssertTrue(viewport.contains(bestWindow.frame), "Best-time reason must fit in the home viewport")
         let current = element("current-detail", in: app)
         XCTAssertTrue(element("sample-data-label", in: app).waitForNonExistence(timeout: 20),
                       "Home must not show 仮のデータ when live tide and current are loaded")
@@ -98,6 +102,7 @@ final class ScreenshotTests: XCTestCase {
         let mapWind = element("map-wind-reading", in: app)
         expectExists(mapWind, in: app, "Pro map wind line missing", timeout: 5)
         XCTAssertEqual(mapWind.label, "風：北北西 1.8m/s")
+        assertReplayWindCredit(element("wind-source-time", in: app), in: app)
         let next = app.buttons["map-next-hour"]
         for _ in 0..<3 { tap(next, in: app) }
         XCTAssertEqual(hour.label, "11月26日 12:00 日本時間")
@@ -139,6 +144,10 @@ final class ScreenshotTests: XCTestCase {
         tap(app.buttons["catch-entry"], in: app)
         expectExists(app.buttons["catch-save"], in: app, "Expected element missing", timeout: 5)
         expectExists(app.buttons["size-preset-20"], in: app, "Size preset chip missing on catch entry", timeout: 2)
+        let catchTide = element("catch-tide-summary", in: app)
+        expectExists(catchTide, in: app, "Catch tide for Wakasu at 09:00 missing", timeout: 5)
+        let catchHeight = tideHeight(in: catchTide.label, unit: "cm")
+        XCTAssertNotNil(catchHeight, "Catch entry must display a tide height in cm: \(catchTide.label)")
         capture("catch-entry", appearance: appearance)
 
         app.terminate()
@@ -153,7 +162,8 @@ final class ScreenshotTests: XCTestCase {
         expectExists(yearlyOption, in: app, "Yearly plan price and period missing on paywall", timeout: 5)
         let trip = element("paywall-trip-example", in: app)
         expectExists(trip, in: app, "Trip example missing on paywall", timeout: 15)
-        XCTAssertTrue(trip.label.contains("若洲海浜公園") && trip.label.contains("11月26日") && trip.label.contains("〜"))
+        // December 12 is a Saturday 16 days after the fixture's November 26 home date.
+        XCTAssertTrue(trip.label.contains("若洲海浜公園") && trip.label.contains("12月12日") && trip.label.contains("〜"))
         XCTAssertLessThan(trip.frame.maxY, yearlyOption.frame.midY)
         XCTAssertFalse(yearlyOption.frame.isEmpty, "Yearly plan option has no frame")
         XCTAssertTrue(paywallViewport.contains(yearlyOption.frame),
@@ -170,6 +180,16 @@ final class ScreenshotTests: XCTestCase {
                       "Purchase button \(purchase.frame) is not inside the first viewport \(paywallViewport)")
         XCTAssertTrue(purchase.isEnabled, "Purchase button must be enabled in screenshot demo")
         XCTAssertTrue(purchase.isHittable, "Purchase button must be hittable in the first paywall screen")
+        let tideBenefit = element("paywall-tide-benefit", in: app)
+        let windBenefit = element("paywall-wind-benefit", in: app)
+        for benefit in [tideBenefit, windBenefit] {
+            expectExists(benefit, in: app, "Paid benefit missing on first view", timeout: 2)
+            XCTAssertTrue(benefit.isHittable && paywallViewport.contains(benefit.frame))
+            XCTAssertLessThanOrEqual(benefit.frame.maxY, purchase.frame.minY)
+        }
+        XCTAssertEqual(tideBenefit.label, "潮見表は30日先まで")
+        XCTAssertEqual(windBenefit.label, "釣り場ごとの毎時の風")
+        XCTAssertLessThanOrEqual(tideBenefit.frame.maxY, windBenefit.frame.minY)
         capture("paywall", appearance: appearance)
 
         app.terminate()
@@ -180,18 +200,39 @@ final class ScreenshotTests: XCTestCase {
         app.launch()
         let windSource = element("wind-source-time", in: app)
         reveal(windSource) { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(windSource.label.contains("Open-Meteo") && windSource.label.contains("取得"),
-                      "Expected source and fetch time on hourly wind strip: \(windSource.label)")
+        assertReplayWindCredit(windSource, in: app)
         XCTAssertFalse(app.staticTexts["風：仮のデータ"].exists)
         let currentSlot = element("hourly-slot-9", in: app)
         expectExists(currentSlot, in: app, "Hourly strip slot 9 missing", timeout: 5)
         XCTAssertTrue(currentSlot.label.contains("風"), "Expected wind direction in hourly slot: \(currentSlot.label)")
         XCTAssertTrue(currentSlot.label.contains("メートル"), "Expected wind speed in hourly slot: \(currentSlot.label)")
         XCTAssertTrue(currentSlot.label.contains("北北西 1.8"), "Expected recorded 09:00 wind: \(currentSlot.label)")
+        if let catchHeight {
+            let expectedLabel = NSPredicate(format: "label CONTAINS %@", "潮位 \(catchHeight)センチ")
+            let loadedTide = XCTNSPredicateExpectation(predicate: expectedLabel, object: currentSlot)
+            XCTAssertEqual(XCTWaiter.wait(for: [loadedTide], timeout: 20), .completed,
+                           "Hourly tide did not converge to the catch height: \(currentSlot.label)")
+        }
+        let hourlyHeight = tideHeight(in: currentSlot.label, unit: "センチ")
+        XCTAssertNotNil(hourlyHeight, "09:00 strip must display a tide height: \(currentSlot.label)")
+        XCTAssertEqual(hourlyHeight, catchHeight, "Wakasu tide height at 09:00 differs between screens")
         let scrollCue = element("hourly-scroll-cue", in: app)
         expectExists(scrollCue, in: app, "Hourly strip scroll cue missing", timeout: 2)
         XCTAssertTrue(scrollCue.isHittable, "The scroll cue must be visible alongside the hourly strip")
         capture("hourly-wind", appearance: appearance)
+    }
+
+    private func tideHeight(in label: String, unit: String) -> Substring? {
+        label.range(of: "(?<=潮位 )-?[0-9]+(?=\(unit))", options: .regularExpression)
+            .map { label[$0] }
+    }
+
+    @MainActor
+    private func assertReplayWindCredit(_ credit: XCUIElement, in app: XCUIApplication) {
+        expectExists(credit, in: app, "Wind attribution missing", timeout: 5)
+        XCTAssertTrue(credit.label.contains("Open-Meteo") && credit.label.contains("予報対象 2026-11-26")
+                      && credit.label.contains("12月2日") && credit.label.contains("23:24")
+                      && credit.label.contains("取得"), "Expected forecast target and fetch time: \(credit.label)")
     }
 
     @MainActor

@@ -223,6 +223,9 @@ test('home line, slack/wind chart marks, rule docs, and sample-wind exclusion ar
   assert.match(app, /\.accessibilityIdentifier\("best-fishing-window"\)/);
   assert.match(app, /\.accessibilityIdentifier\("best-fishing-window-reason"\)/);
   assert.match(app, /Text\(window\.headline\(isToday: isToday\)\)[\s\S]*?Text\(window\.shortReason\)/);
+  const reason = app.match(/Text\(window\.shortReason\)([\s\S]+?)\n\s+\}/)?.[1];
+  assert.match(reason, /\.lineLimit\(nil\)\s*\.fixedSize\(horizontal: false, vertical: true\)/);
+  assert.doesNotMatch(reason, /\.lineLimit\(\d/);
 
   const chart = app.match(/private struct TideDayChart: View \{[\s\S]+?\n\}/)?.[0];
   assert.ok(chart, 'TideDayChart must exist');

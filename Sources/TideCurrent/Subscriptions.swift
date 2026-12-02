@@ -124,9 +124,8 @@ final class Subscriptions: ObservableObject {
 struct Paywall: View {
     @ObservedObject var subscriptions: Subscriptions
     let spot: MSILTide.Spot?
-    let date: Date
-    var window: BestFishingWindow? = nil
     @Environment(\.dismiss) private var dismiss
+    @State private var referenceDate = ScreenshotDemo.referenceTime
     @State private var loadedWindow: BestFishingWindow?
     @State private var selection = SubscriptionOption.yearly
     @State private var products: [Product] = []
@@ -137,6 +136,13 @@ struct Paywall: View {
 
     private var selectedProduct: Product? { products.first { $0.id == selection.id } }
     private var tripSpot: MSILTide.Spot? { spot ?? PaidUpdates.spotGroups.first?.spots.first }
+    private var tripDate: Date {
+        let calendar = PaidPredictions.calendar
+        let start = calendar.startOfDay(for: referenceDate)
+        let weekday = calendar.component(.weekday, from: start)
+        // The first Saturday at least two weeks out is inside the 30-day paid range.
+        return start.addingTimeInterval(Double(14 + (7 - weekday) % 7) * 86_400)
+    }
     private var trialShown: Bool {
         selection == .yearly && (ScreenshotDemo.enabled || (selectedProduct != nil && annualTrial))
     }
@@ -161,13 +167,13 @@ struct Paywall: View {
         NavigationStack {
             Form {
                 Section {
-                    if let tripSpot, let example = window ?? loadedWindow {
+                    if let tripSpot, let example = loadedWindow {
                         let dateFormat = Date.FormatStyle(locale: Locale(identifier: "ja_JP"),
                                                           timeZone: PaidPredictions.calendar.timeZone)
-                            .month(.wide).day()
+                            .month(.wide).day().weekday(.abbreviated)
                         VStack(alignment: .leading, spacing: 4) {
                             Text("釣行例　\(tripSpot.name)").font(.headline)
-                            Text("\(date.formatted(dateFormat))の狙い目 \(example.timeRangeText)")
+                            Text("\(tripDate.formatted(dateFormat))の狙い目 \(example.timeRangeText)")
                                 .font(.subheadline.monospacedDigit())
                         }
                         .accessibilityElement(children: .combine)
@@ -177,6 +183,14 @@ struct Paywall: View {
                             .font(.headline)
                             .accessibilityAddTraits(.isHeader)
                     }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("潮見表は30日先まで")
+                            .accessibilityIdentifier("paywall-tide-benefit")
+                        Text("釣り場ごとの毎時の風")
+                            .accessibilityIdentifier("paywall-wind-benefit")
+                    }
+                    .font(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
                 Section("契約期間と料金") {
                     Picker("契約期間", selection: $selection) {
@@ -207,8 +221,8 @@ struct Paywall: View {
                 }
                 Section {
                     Text("無料：東京湾20地点の7日先までの潮見表・今日の潮流（1時間ごと）・釣果記録")
-                    Label("有料：30日先の週末釣行を先読み（潮汐・東京湾の毎時潮流）", systemImage: "calendar")
-                    Label("釣り場ごとの1時間ごとの風を潮と並べて表示（Apple Weather）", systemImage: "wind")
+                    Label("東京湾の毎時潮流は30日先まで", systemImage: "calendar")
+                    Label("風の予報は Apple Weather", systemImage: "wind")
                     Label("東京湾20地点限定の潮流マップと転流・潮止まり通知", systemImage: "map")
                     Label("伊勢湾・瀬戸内海・九州・沖縄の追加40地点の潮汐", systemImage: "water.waves")
                     Label("釣果の集計とCSV書き出し", systemImage: "chart.bar")
@@ -233,14 +247,14 @@ struct Paywall: View {
             .navigationTitle("有料プラン")
             .toolbar { Button("閉じる") { dismiss() } }
             .task { if !ScreenshotDemo.enabled { await load() } }
-            .task(id: "\(tripSpot?.id ?? "")-\(PaidPredictions.day(date))") { await loadTripExample() }
+            .task(id: "\(tripSpot?.id ?? "")-\(PaidPredictions.day(tripDate))") { await loadTripExample() }
         }
     }
 
     private func loadTripExample() async {
         loadedWindow = nil
-        guard window == nil, let spot = tripSpot else { return }
-        let day = PaidPredictions.day(date)
+        guard let spot = tripSpot else { return }
+        let day = PaidPredictions.day(tripDate)
         let tables = try? await MSILTideClient().predictions(for: spot, day: day, includeFollowingDay: false)
         guard !Task.isCancelled else { return }
         loadedWindow = BestFishingWindow.evaluate(day: day, tideTable: tables?.first,

@@ -168,7 +168,7 @@ struct CurrentMapScreen: View {
         }
         .onDisappear { isPlaying = false }
         .sheet(isPresented: $showsUpgrade) {
-            Paywall(subscriptions: subscriptions, spot: fishingSpot, date: date)
+            Paywall(subscriptions: subscriptions, spot: fishingSpot)
         }
     }
 
@@ -330,7 +330,7 @@ struct CurrentMapScreen: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("map-wind-reading")
-                if let windBatch { windCredit(for: windBatch) }
+                if let windBatch { windCredit(for: windBatch, day: dayString) }
             } else if windLoaded {
                 Text(HourlyWindBatch.failureMessage)
                     .foregroundStyle(.secondary)

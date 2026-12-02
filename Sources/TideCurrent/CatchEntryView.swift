@@ -12,6 +12,7 @@ struct CatchEntryView: View {
     let table: TideTable?
     @ObservedObject var subscriptions: Subscriptions
     let preferredSpot: MSILTide.Spot?
+    let preferredSpotTables: [TideTable]
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
@@ -197,9 +198,14 @@ struct CatchEntryView: View {
         }
     }
 
+    private func preferredSpotTide(on day: String) -> TideTable? {
+        guard spot == .selectedFishingSpot else { return nil }
+        return preferredSpotTables.first { $0.day == day }
+    }
+
     private var tideSummary: String? {
         let dayKey = PaidPredictions.day(date)
-        guard let activeTable = table, activeTable.day == dayKey else { return nil }
+        guard let activeTable = preferredSpotTide(on: dayKey) else { return nil }
         let hour = Self.calendar.component(.hour, from: date)
         let minute = Self.calendar.component(.minute, from: date)
         let minuteOfDay = hour * 60 + minute
@@ -325,6 +331,7 @@ struct CatchEntryView: View {
     }
 
     private func predictedTide(near location: MSILCurrent.Location, day: String, isPro: Bool) async throws -> TideTable? {
+        if let preferredTide = preferredSpotTide(on: day) { return preferredTide }
         if ScreenshotDemo.enabled { return nil }
         if isPro {
             return try await MSILTideClient().predictions(near: location, day: day, includeFollowingDay: false,
