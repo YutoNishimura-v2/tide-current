@@ -884,27 +884,30 @@ private struct UnifiedTideCurrentSection: View {
         if hasAnyData {
             Section {
                 DisclosureGroup("1時間ごとの潮位・潮流", isExpanded: $expanded) {
-                    ScrollViewReader { proxy in
-                        ScrollView(.horizontal) {
-                            hourlyStrip
-                                .padding(.vertical, 4)
+                    VStack(alignment: .leading, spacing: 4) {
+                        ScrollViewReader { proxy in
+                            ScrollView(.horizontal) {
+                                hourlyStrip
+                                    .padding(.vertical, 4)
+                            }
+                            .scrollTargetBehavior(.viewAligned)
+                            .clipped()
+                            .onAppear {
+                                proxy.scrollTo(currentHour, anchor: .leading)
+                            }
+                            .onChange(of: spot.id) { _, _ in
+                                proxy.scrollTo(currentHour, anchor: .leading)
+                            }
+                            .onChange(of: day) { _, _ in
+                                proxy.scrollTo(currentHour, anchor: .leading)
+                            }
                         }
-                        .scrollTargetBehavior(.viewAligned)
-                        .clipped()
-                        .onAppear {
-                            proxy.scrollTo(currentHour, anchor: .leading)
-                        }
-                        .onChange(of: spot.id) { _, _ in
-                            proxy.scrollTo(currentHour, anchor: .leading)
-                        }
-                        .onChange(of: day) { _, _ in
-                            proxy.scrollTo(currentHour, anchor: .leading)
-                        }
+                        Label("横にスクロール", systemImage: "arrow.left.and.right")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("hourly-scroll-cue")
                     }
-                    Label("横にスクロール", systemImage: "arrow.left.and.right")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("hourly-scroll-cue")
                     Text("↗ 上げ潮　↘ 下げ潮")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
@@ -1012,6 +1015,13 @@ private struct UnifiedTideCurrentSection: View {
                 }
                 .padding(.vertical, 6)
                 .background(isNow ? Color.red.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                .visualEffect { content, geometry in
+                    let space = NamedCoordinateSpace.scrollView(axis: .horizontal)
+                    let slot = geometry.frame(in: space)
+                    let width = geometry.bounds(of: space)?.width ?? slot.maxX
+                    // Allow subpixel rounding at snap points inside the slot's 2pt text padding.
+                    return content.opacity(slot.minX >= -1 && slot.maxX <= width + 1 ? 1 : 0)
+                }
                 .id(hour)
                 .accessibilityElement(children: .ignore)
                 .accessibilityIdentifier("hourly-slot-\(hour)")
@@ -1348,10 +1358,12 @@ private struct TideDayChart: View {
         }
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("1時間ごとの潮位曲線")
-        .accessibilityValue((extremes + turns).joined(separator: "、"))
-        .accessibilityIdentifier("tide-chart")
+        // Expose a single summary with the frame of the entire plot and its label bands.
+        .accessibilityRepresentation {
+            Text("1時間ごとの潮位曲線")
+                .accessibilityValue((extremes + turns).joined(separator: "、"))
+                .accessibilityIdentifier("tide-chart")
+        }
     }
 
     private func tidePlot(events: [TideTable.Event], slackTurns: [SlackTurn], yMin: Double, yMax: Double) -> some View {
