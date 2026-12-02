@@ -79,12 +79,13 @@ jobs:
               echo "MSIL_SUBSCRIPTION_KEY secret is required" >&2
               exit 1
             fi
-            rm -f "$RUNNER_TEMP/relay-port.txt"
-            node .github/scripts/run-ci-relay.mjs "$RUNNER_TEMP/relay-port.txt" &
+            rm -f "$RUNNER_TEMP/relay-port.txt" "$RUNNER_TEMP/relay.log"
+            node .github/scripts/run-ci-relay.mjs "$RUNNER_TEMP/relay-port.txt" >"$RUNNER_TEMP/relay.log" 2>&1 &
             relay_pid=$!
             trap 'kill "$relay_pid" 2>/dev/null || true' EXIT
-            for _ in $(seq 1 50); do
+            for _ in $(seq 1 300); do
               if [ -s "$RUNNER_TEMP/relay-port.txt" ]; then break; fi
+              if ! kill -0 "$relay_pid" 2>/dev/null; then break; fi
               sleep 0.1
             done
             RELAY_PORT=""
@@ -92,7 +93,19 @@ jobs:
               RELAY_PORT="$(tr -d '[:space:]' < "$RUNNER_TEMP/relay-port.txt")"
             fi
             if [ -z "$RELAY_PORT" ]; then
-              echo "Local MSIL relay failed to start" >&2
+              if kill -0 "$relay_pid" 2>/dev/null; then
+                echo "Local MSIL relay failed to start (process $relay_pid still alive after 30s)" >&2
+              else
+                relay_exit=0
+                wait "$relay_pid" || relay_exit=$?
+                echo "Local MSIL relay failed to start (process $relay_pid exited with status $relay_exit)" >&2
+              fi
+              if [ -s "$RUNNER_TEMP/relay.log" ]; then
+                echo "--- relay output ---" >&2
+                cat "$RUNNER_TEMP/relay.log" >&2
+              else
+                echo "--- relay output (empty) ---" >&2
+              fi
               exit 1
             fi
             xcrun simctl bootstatus "$DEVICE" -b

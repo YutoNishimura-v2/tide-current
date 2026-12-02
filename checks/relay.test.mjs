@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { get as httpGet } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import worker, { CurrentRelay } from '../relay/worker.mjs';
 import { createRelayClock, createRelayHandler } from '../.github/scripts/run-ci-relay.mjs';
 import { readCurrentSample } from '../test/helpers/no-real-root.mjs';
@@ -493,4 +498,71 @@ test('relay logs one key-free line per validation rejection, cache hit, and upst
   assert.match(lines[5], /^GET \/current\?areaCode=01&time=202611260900 status=200 cache=hit duration=\d+ms$/);
   assert.match(lines[6], /^GET \/tidal-current-prediction\/v3\/data\?areaCode=01&time=202611261000 status=ERR duration=\d+ms body=INVALID_UPSTREAM_SHAPE$/);
   assert.match(lines[7], /^GET \/tidal-current-prediction\/v3\/data\?areaCode=01&time=202611261100 status=ERR duration=\d+ms body=SECRET_IN_UPSTREAM$/);
+});
+
+test('run-ci-relay.mjs starts with a dummy key, writes port file, and serves a JSON error for GET /current', async t => {
+  const sandbox = mkdtempSync(join(tmpdir(), 'ci-relay-test-'));
+  const portFile = join(sandbox, 'relay-port.txt');
+  const scriptPath = fileURLToPath(new URL('../.github/scripts/run-ci-relay.mjs', import.meta.url));
+  const dummyKey = 'dummy-ci-relay-key';
+  const child = spawn(process.execPath, [scriptPath, portFile], {
+    env: { ...process.env, MSIL_SUBSCRIPTION_KEY: dummyKey },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', chunk => { stdout += chunk; });
+  child.stderr.on('data', chunk => { stderr += chunk; });
+  let exited = false;
+  let exitCode = null;
+  const exitPromise = new Promise(resolve => {
+    child.once('exit', code => {
+      exited = true;
+      exitCode = code;
+      resolve(code);
+    });
+  });
+
+  t.after(async () => {
+    if (!exited) {
+      child.kill();
+      await Promise.race([exitPromise, new Promise(resolve => setTimeout(resolve, 2000))]);
+    }
+    rmSync(sandbox, { recursive: true, force: true });
+  });
+
+  const deadline = Date.now() + 10_000;
+  let port = '';
+  while (Date.now() < deadline) {
+    try {
+      port = readFileSync(portFile, 'utf8').trim();
+      if (port) break;
+    } catch {
+      // Wait for relay-port.txt
+    }
+    if (exited) break;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.match(port, /^\d+$/, `Expected port file, exited=${exited} code=${exitCode} stdout=${stdout} stderr=${stderr}`);
+
+  const { status, bodyText } = await new Promise((resolve, reject) => {
+    const req = httpGet(`http://127.0.0.1:${port}/current?areaCode=01&time=202611260900`, res => {
+      let data = '';
+      res.setEncoding('utf8');
+      res.on('data', chunk => { data += chunk; });
+      res.on('end', () => resolve({ status: res.statusCode, bodyText: data }));
+    });
+    req.on('error', reject);
+  });
+
+  assert.equal(status, 502);
+  const body = JSON.parse(bodyText);
+  assert.equal(body.code, 'UPSTREAM_UNAVAILABLE');
+  assert.equal(typeof body.message, 'string');
+  assert.ok(!bodyText.includes(dummyKey), 'Dummy key must not appear in response');
+  assert.ok(!stdout.includes(dummyKey), 'Dummy key must not appear in stdout');
+  assert.ok(!stderr.includes(dummyKey), 'Dummy key must not appear in stderr');
+
+  child.kill('SIGTERM');
+  await Promise.race([exitPromise, new Promise(resolve => setTimeout(resolve, 2000))]);
 });

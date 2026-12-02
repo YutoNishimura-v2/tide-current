@@ -362,8 +362,10 @@ test('Build and capture screens runs secret check and relay start inside the tee
 
   const teedBody = teeBlockMatch[1];
   assert.match(teedBody, /if \[ -z "\$MSIL_SUBSCRIPTION_KEY" \]; then[\s\S]*?MSIL_SUBSCRIPTION_KEY secret is required[\s\S]*?exit 1/);
-  assert.match(teedBody, /node \.github\/scripts\/run-ci-relay\.mjs/);
-  assert.match(teedBody, /if \[ -z "\$RELAY_PORT" \]; then[\s\S]*?Local MSIL relay failed to start[\s\S]*?exit 1/);
+  assert.match(teedBody, /node \.github\/scripts\/run-ci-relay\.mjs[^\n]*>"\$RUNNER_TEMP\/relay\.log" 2>&1 &/);
+  assert.match(teedBody, /seq 1 300/);
+  assert.match(teedBody, /kill -0 "\$relay_pid"/);
+  assert.match(teedBody, /if \[ -z "\$RELAY_PORT" \]; then[\s\S]*?Local MSIL relay failed to start[\s\S]*?cat "\$RUNNER_TEMP\/relay\.log"[\s\S]*?exit 1/);
 });
 
 test('failure index builder lists missing secret and relay start failures under エラー行', () => {
