@@ -171,14 +171,14 @@ private struct TideScreen: View {
         guard supportedCurrentArea != nil else { return nil }
         if currentSpotID == spot?.id {
             let slot = PaidPredictions.currentHourSlot(at: now)
+            if let batch, batch.predictions.contains(where: { $0.time == slot }) {
+                let known = Set(batch.predictions.map(\.time))
+                let additional = nowBatch?.predictions.filter { !known.contains($0.time) } ?? []
+                return MSILCurrentClient.Batch(predictions: batch.predictions + additional,
+                                               isSample: batch.isSample, savedAt: batch.savedAt)
+            }
             if let nowBatch, nowBatch.predictions.contains(where: { $0.time >= slot }) {
                 return nowBatch
-            }
-            if let batch {
-                let upcoming = Array(batch.predictions.sorted { $0.time < $1.time }.filter { $0.time >= slot }.prefix(3))
-                if !upcoming.isEmpty {
-                    return MSILCurrentClient.Batch(predictions: upcoming, isSample: batch.isSample, savedAt: batch.savedAt)
-                }
             }
             if let fallback = nowBatch ?? batch {
                 return fallback
@@ -982,7 +982,7 @@ private struct UnifiedTideCurrentSection: View {
                     }
                     .font(.caption)
                     .frame(height: directionRowHeight)
-                    Text(row.map { String(format: "%.1fkt", $0.point.speedKt) } ?? "—")
+                    Text(row.map { "\(currentSpeedText($0.point.speedKt))kt" } ?? "—")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(row == nil ? .secondary : .primary)
                         .frame(height: textRowHeight)
@@ -1516,12 +1516,12 @@ private struct CurrentSection: View {
                     if let countdown {
                         Text(countdown.text).accessibilityIdentifier("current-countdown")
                     }
-                    ForEach(rows, id: \.time) { row in
+                    ForEach(Array(rows.filter { $0.time >= current.time }.prefix(4)), id: \.time) { row in
                         HStack(spacing: 8) {
                             Text(displayHourMinute(row.time)).font(.subheadline.monospacedDigit())
                             Spacer()
                             currentReading(row.point)
-                            if row.isSlack || row.point.speedKt < 0.005 {
+                            if row.isSlack {
                                 Text("潮止まり").font(.caption).foregroundStyle(.secondary)
                             }
                             if row.isTurn {
@@ -1582,8 +1582,8 @@ private struct CurrentSection: View {
     }
 
     private func currentReading(_ point: MSILCurrent.Point) -> some View {
-        let isZero = point.speedKt < 0.005
-        let knots = point.speedKt.formatted(.number.precision(.fractionLength(2)))
+        let isZero = point.speedKt == 0
+        let knots = currentSpeedText(point.speedKt)
         return ViewThatFits(in: .horizontal) {
             HStack {
                 if !isZero { currentDirectionIcon(point) }
@@ -1597,7 +1597,7 @@ private struct CurrentSection: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(isZero ? "流れなし、0 ノット" : currentArrowLabel(point))
+        .accessibilityLabel(currentArrowLabel(point))
     }
 
     private func coordinates(_ location: MSILCurrent.Location) -> String {
@@ -1679,7 +1679,9 @@ func windCredit(for batch: HourlyWindBatch, day: String) -> some View {
     let format = Date.FormatStyle(locale: Locale(identifier: "ja_JP"),
                                   timeZone: PaidPredictions.calendar.timeZone)
         .year().month().day().hour().minute()
-    let target = "\(batch.sourceName)・予報対象 \(day)"
+    let hours = batch.liveTargetHours.map { " \($0)" } ?? ""
+    let replay = batch.isReplay ? "記録した予報を表示中\n" : ""
+    let target = "\(replay)\(batch.sourceName)・予報対象 \(day)\(hours)"
     let source = batch.fetchedAt.map { "\(target)\n\($0.formatted(format))取得（日本時間）" } ?? target
     return HStack(spacing: 8) {
         Link(source, destination: batch.sourceURL)
@@ -1923,7 +1925,12 @@ func currentArrowLabel(_ point: MSILCurrent.Point) -> String {
     let directions = ["北", "北北東", "北東", "東北東", "東", "東南東", "南東", "南南東",
                       "南", "南南西", "南西", "西南西", "西", "西北西", "北西", "北北西"]
     let index = Int((point.direction / 22.5).rounded()) % directions.count
-    let speed = point.speedKt.formatted(.number.precision(.fractionLength(0...2)).locale(Locale(identifier: "ja_JP")))
     if point.speedKt == 0 { return "流れなし、0 ノット" }
+    let speed = currentSpeedText(point.speedKt)
     return "\(directions[index])へ \(speed) ノット"
+}
+
+private func currentSpeedText(_ knots: Double) -> String {
+    if knots > 0 && knots < 0.01 { return "<0.01" }
+    return knots.formatted(.number.precision(.fractionLength(2)).locale(Locale(identifier: "ja_JP")))
 }

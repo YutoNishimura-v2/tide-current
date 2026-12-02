@@ -96,10 +96,11 @@ struct CatchLogView: View {
             }
             .frame(minHeight: 44)
         }
+        .accessibilityIdentifier("catch-log-row")
     }
 
     private var tripDateFormat: Date.FormatStyle {
-        .init(date: .abbreviated, time: .omitted, locale: Locale(identifier: "ja_JP"),
+        .init(date: .abbreviated, time: .shortened, locale: Locale(identifier: "ja_JP"),
               calendar: PaidPredictions.calendar, timeZone: PaidPredictions.calendar.timeZone)
     }
 

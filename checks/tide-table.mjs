@@ -201,6 +201,11 @@ export function nearestCurrentPoint(location, points) {
   return nearest;
 }
 
+export function currentPredictionDate(time) {
+  const iso = time.replace(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})$/, '$1-$2-$3T$4:$5:00+09:00');
+  return Date.parse(iso);
+}
+
 export function currentTimeStrip(location, predictions) {
   if (!validLocation(location) || !predictions.every(({ time }) => validCurrentTime(time)) ||
       new Set(predictions.map(({ time }) => time)).size !== predictions.length) {
@@ -212,19 +217,21 @@ export function currentTimeStrip(location, predictions) {
     if (point === null) throw new TypeError('Missing current points');
     return { time, point, isSlack: false, isTurn: false };
   });
+  const dates = sorted.map(({ time }) => currentPredictionDate(time));
+  const hasPreviousHour = dates.map((date, index) => date - dates[index - 1] === 3_600_000);
   let start = 0;
   for (const [index, row] of rows.entries()) {
-    const previous = rows[index - 1]?.point;
+    const previous = hasPreviousHour[index] ? rows[index - 1].point : undefined;
     const change = previous ? Math.abs(row.point.direction - previous.direction) : 0;
     row.isTurn = Math.min(change, 360 - change) > 90;
     row.isSlack ||= row.isTurn;
 
     const speed = row.point.speedKt;
-    const nextSpeed = rows[index + 1]?.point.speedKt;
+    const nextSpeed = hasPreviousHour[index + 1] ? rows[index + 1].point.speedKt : undefined;
     if (nextSpeed === speed) continue;
-    const previousSpeed = rows[start - 1]?.point.speedKt;
+    const previousSpeed = hasPreviousHour[start] ? rows[start - 1].point.speedKt : undefined;
     if ((previousSpeed ?? Infinity) > speed && (nextSpeed ?? Infinity) > speed &&
-        (previousSpeed !== undefined || nextSpeed !== undefined || speed === 0)) {
+        (speed === 0 || (previousSpeed !== undefined && nextSpeed !== undefined))) {
       rows[start].isSlack = true;
     }
     start = index + 1;
@@ -253,7 +260,6 @@ export function currentMapCacheKey(day, areaCode = '01') {
 }
 
 export function currentMapMarks(location, predictions) {
-  if (predictions.length < 2) return [];
   return currentTimeStrip(location, predictions)
     .filter(({ isSlack, isTurn }) => isSlack || isTurn)
     .map(({ time, isSlack, isTurn }) => {

@@ -152,7 +152,16 @@ test('Hourly wind uses WeatherKit or the single recorded screenshot response', (
   const client = readRepoFile('Sources/TideCurrent/WeatherKitWindClient.swift');
   assert.match(client, /if ScreenshotDemo\.enabled \{[\s\S]*?wind-replay-wakasu[\s\S]*?replayOpenMeteo/);
   assert.match(client, /WeatherService\.shared\.weather\(for: location, including: \.hourly\)/);
-  assert.match(client, /HourlyWindBatch\.strip\(for: day, samples: samples\)/);
+  assert.match(client, /let hourly = try await WeatherService\.shared\.weather[^\n]+\s+let fetchedAt = Date\.now/);
+  assert.match(client, /HourlyWindBatch\.strip\(for: day, samples: samples, fetchedAt: fetchedAt\)/);
+  assert.match(client, /HourlyWindBatch\(rows: rows, isSample: false, legalURL: legalURL, fetchedAt: fetchedAt\)/);
+  const windDomain = readRepoFile('Sources/TideDomain/HourlyWind.swift');
+  assert.match(windDomain, /dateInterval\(of: \.hour, for: sample\.date\)\?\.start,\s+start > fetchedAt else \{ continue \}/);
+  assert.match(windDomain, /sourceName: "Open-Meteo", fetchedAt: recording\.fetchedAt, isReplay: true/);
+  assert.ok(Date.parse(recording.fetchedAt) > Date.parse(hourly.time.at(-1) + ':00+09:00'));
+  const app = readRepoFile('Sources/TideCurrent/TideCurrentApp.swift');
+  assert.match(app, /batch\.isReplay \? "記録した予報を表示中\\n" : ""/);
+  assert.match(app, /batch\.liveTargetHours/);
   const project = readRepoFile('project.yml');
   assert.match(project, /Resources\/wind-replay-wakasu\.json/);
   assert.doesNotMatch(project, /wind-sample/);

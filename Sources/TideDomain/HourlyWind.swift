@@ -32,17 +32,26 @@ public struct HourlyWindBatch: Equatable, Sendable {
     public let legalURL: URL
     public let sourceName: String
     public let fetchedAt: Date?
+    public let isReplay: Bool
+    public var liveTargetHours: String? {
+        guard !isReplay, let first = rows.first, let last = rows.last else { return nil }
+        let start = first.time.dropFirst(8).prefix(2)
+        let end = last.time.dropFirst(8).prefix(2)
+        return start == end ? "\(start):00" : "\(start):00〜\(end):00"
+    }
     public var sourceURL: URL {
         sourceName == Self.appleWeatherMark ? legalURL : URL(string: "https://open-meteo.com/")!
     }
 
     public init(rows: [HourlyWind], isSample: Bool, legalURL: URL = HourlyWindBatch.appleWeatherLegalURL,
-                sourceName: String = HourlyWindBatch.appleWeatherMark, fetchedAt: Date? = nil) {
+                sourceName: String = HourlyWindBatch.appleWeatherMark, fetchedAt: Date? = nil,
+                isReplay: Bool = false) {
         self.rows = rows
         self.isSample = isSample
         self.legalURL = legalURL
         self.sourceName = sourceName
         self.fetchedAt = fetchedAt
+        self.isReplay = isReplay
     }
 
     public func wind(for day: String, hour: Int) -> HourlyWind? {
@@ -70,17 +79,22 @@ public struct HourlyWindBatch: Equatable, Sendable {
         guard !rows.isEmpty else { return nil }
         return HourlyWindBatch(rows: rows, isSample: false,
                                legalURL: URL(string: "https://open-meteo.com/en/licence")!,
-                               sourceName: "Open-Meteo", fetchedAt: recording.fetchedAt)
+                               sourceName: "Open-Meteo", fetchedAt: recording.fetchedAt, isReplay: true)
     }
 
     /// Maps timestamped wind samples onto the JST `yyyyMMddHHmm` hourly strip for `day` (`yyyy-MM-dd`).
     public static func strip(
         for day: String,
-        samples: [(date: Date, speedMs: Double, directionDegrees: Double)]
+        samples: [(date: Date, speedMs: Double, directionDegrees: Double)],
+        fetchedAt: Date? = nil
     ) -> [HourlyWind] {
         let targetPrefix = day.replacingOccurrences(of: "-", with: "")
         var byTime: [String: HourlyWind] = [:]
         for sample in samples {
+            if let fetchedAt {
+                guard let start = PaidPredictions.calendar.dateInterval(of: .hour, for: sample.date)?.start,
+                      start > fetchedAt else { continue }
+            }
             let slot = PaidPredictions.currentHourSlot(at: sample.date)
             guard slot.hasPrefix(targetPrefix), byTime[slot] == nil,
                   sample.speedMs.isFinite, sample.speedMs >= 0, sample.directionDegrees.isFinite else { continue }

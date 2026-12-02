@@ -103,4 +103,20 @@ final class JMAWeatherTests: XCTestCase {
         XCTAssertNotEqual(nine, twelve)
         XCTAssertNil(batch.wind(for: "2026-11-26", hour: 15))
     }
+
+    func testLiveWindOnlyIncludesPeriodsStartingAfterFetch() throws {
+        let formatter = ISO8601DateFormatter()
+        let nine = try XCTUnwrap(formatter.date(from: "2026-11-26T09:00:00+09:00"))
+        let nineThirty = nine.addingTimeInterval(1800)
+        let ten = nine.addingTimeInterval(3600)
+        let samples = [nine, nineThirty, ten].map { (date: $0, speedMs: 2.0, directionDegrees: 180.0) }
+        for fetchedAt in [nine, nineThirty] {
+            let rows = HourlyWindBatch.strip(for: "2026-11-26", samples: samples, fetchedAt: fetchedAt)
+            let batch = HourlyWindBatch(rows: rows, isSample: false, fetchedAt: fetchedAt)
+            XCTAssertEqual(batch.rows.map(\.time), ["202611261000"])
+            XCTAssertEqual(batch.liveTargetHours, "10:00")
+            XCTAssertFalse(batch.isReplay)
+        }
+        XCTAssertTrue(HourlyWindBatch.strip(for: "2026-11-26", samples: samples, fetchedAt: ten).isEmpty)
+    }
 }

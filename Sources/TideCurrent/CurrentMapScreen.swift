@@ -259,8 +259,6 @@ struct CurrentMapScreen: View {
     }
 
     private func marks(for batch: MSILCurrentClient.Batch) -> [CurrentMapDay.Mark] {
-        // A partial day's cache can have gaps that look like a reversal between adjacent hours.
-        guard batch.isSample || batch.predictions.count == CurrentMapDay.hours.count else { return [] }
         guard let reference = currentReference ?? batch.predictions.first?.points.first?.location else { return [] }
         return (try? CurrentMapDay.marks(for: reference, predictions: batch.predictions)) ?? []
     }

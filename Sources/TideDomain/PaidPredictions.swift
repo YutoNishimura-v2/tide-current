@@ -86,35 +86,15 @@ public enum PaidPredictions {
         spotName: String = "",
         predictions: [MSILCurrent.Prediction]
     ) -> [CurrentEvent] {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = calendar
-        formatter.timeZone = calendar.timeZone
-        formatter.dateFormat = "yyyyMMddHHmm"
-
-        // A gap breaks the series. Its edges lack the neighbours needed to confirm slack.
-        var runs: [[MSILCurrent.Prediction]] = []
-        var previous: Date?
-        for prediction in predictions.sorted(by: { $0.time < $1.time }) {
-            guard let date = formatter.date(from: prediction.time) else { continue }
-            if previous == date { continue }
-            if previous.map({ date.timeIntervalSince($0) == 3600 }) == true {
-                runs[runs.count - 1].append(prediction)
-            } else {
-                runs.append([prediction])
-            }
-            previous = date
+        let formatter = MSILCurrent.predictionTimeFormatter()
+        var seen: Set<String> = []
+        let unique = predictions.filter {
+            !$0.points.isEmpty && MSILCurrent.validTime($0.time) && seen.insert($0.time).inserted
         }
-
-        return runs.flatMap { run -> [CurrentEvent] in
-            guard run.count > 1,
-                  let rows = try? MSILCurrent.timeStrip(for: location, predictions: run) else { return [] }
-            return rows.enumerated().compactMap { index, row in
-                let hasFollowingSpeed = rows[index...].contains { $0.point.speedKt != row.point.speedKt }
-                let slack = row.isTurn || (row.isSlack && index > 0 && hasFollowingSpeed)
-                guard row.isTurn || slack, let date = formatter.date(from: row.time) else { return nil }
-                return CurrentEvent(date: date, spotID: spotID, spotName: spotName, turn: row.isTurn, slack: slack)
-            }
+        guard let rows = try? MSILCurrent.timeStrip(for: location, predictions: unique) else { return [] }
+        return rows.compactMap { row in
+            guard row.isSlack || row.isTurn, let date = formatter.date(from: row.time) else { return nil }
+            return CurrentEvent(date: date, spotID: spotID, spotName: spotName, turn: row.isTurn, slack: row.isSlack)
         }
     }
 

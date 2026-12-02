@@ -293,7 +293,7 @@ test('marks each slack in a semidiurnal day, including minima before a sampled t
     return { time, points: [{ location: tokyoBaySpot, direction: speed < 0 ? 180 : 0, speedKt: Math.abs(speed) }] };
   });
   const marks = currentMapMarks(tokyoBaySpot, predictions);
-  assert.deepEqual(marks.filter(mark => mark.isSlack).map(mark => mark.hour), [0, 6, 7, 12, 13, 19, 23]);
+  assert.deepEqual(marks.filter(mark => mark.isSlack).map(mark => mark.hour), [0, 6, 7, 12, 13, 19]);
   assert.deepEqual(marks.filter(mark => mark.isTurn).map(mark => mark.hour), [7, 13, 19]);
 });
 
@@ -442,14 +442,14 @@ test('orders readings, marks the start of a flat minimum and detects turns over 
   assert.throws(() => currentTimeStrip(tokyoBaySpot, [{ ...predictions[0], points: [] }]));
 });
 
-test('marks only the low hour of a three-reading window with a flat shoulder', () => {
+test('does not mark an unconfirmed low at the end of a three-reading window with a flat shoulder', () => {
   const times = ['202611262330', '202611270030', '202611270130'];
   const predictions = times.map((time, index) => ({
     time,
     points: [{ location: tokyoBaySpot, direction: 10, speedKt: index === 2 ? 0.1 : 1 }],
   }));
   const rows = currentTimeStrip(tokyoBaySpot, predictions);
-  assert.deepEqual(rows.filter(row => row.isSlack).map(row => row.time), [times[2]]);
+  assert.deepEqual(rows.filter(row => row.isSlack).map(row => row.time), []);
   const steady = predictions.map(({ time, points: [point] }) => ({
     time, points: [{ ...point, speedKt: 1 }],
   }));

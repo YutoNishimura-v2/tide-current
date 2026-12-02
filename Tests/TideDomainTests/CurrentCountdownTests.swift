@@ -98,4 +98,25 @@ final class CurrentCountdownTests: XCTestCase {
         XCTAssertEqual(PaidPredictions.currentHeadlineReading(in: rows, at: jst(23, 50))?.time, "202611262300")
         XCTAssertNil(PaidPredictions.currentHeadlineReading(in: [], at: jst(14, 20)))
     }
+
+    func testWakasuSlackAtNoonAcrossPredictionWindows() throws {
+        let spot = try makeSpot()
+        let predictions = [0.08, 0.07, 0.04, 0, 0.04].enumerated().map { index, speed in
+            MSILCurrent.Prediction(time: String(format: "20261126%02d00", 9 + index), points: [
+                .init(location: spot.location, direction: index == 4 ? 20 : 200,
+                      speedMs: speed * 0.5144, speedKt: speed),
+            ])
+        }
+        let shortDetail = try MSILCurrent.timeStrip(for: spot.location, predictions: Array(predictions.prefix(3)))
+        XCTAssertEqual(shortDetail.last?.isSlack, false)
+        let rows = try MSILCurrent.timeStrip(for: spot.location, predictions: predictions)
+        XCTAssertEqual(rows[2...3].map(\.isSlack), [false, true])
+        XCTAssertEqual(rows[2...3].map(\.point.speedKt), [0.04, 0])
+        let map = try CurrentMapDay.marks(for: spot.location, predictions: predictions)
+        XCTAssertFalse(map.contains { $0.hour == 11 && $0.isSlack })
+        XCTAssertTrue(map.contains { $0.hour == 12 && $0.isSlack })
+        let countdown = PaidPredictions.nextCurrentCountdown(for: spot, predictions: predictions, at: jst(9, 0))
+        XCTAssertEqual(countdown?.event.date, jst(12, 0))
+        XCTAssertEqual(countdown?.text, "次の潮止まりまで 3時間")
+    }
 }

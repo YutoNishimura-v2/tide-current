@@ -154,6 +154,8 @@ test('saved spots remain identifiable while browsing by area', () => {
 test('catch history identifies each trip by its Japan date and location', () => {
   const log = source('Sources/TideCurrent/CatchLogView.swift');
   assert.match(log, /func catchRow[\s\S]+?record\.date\.formatted\(tripDateFormat\)[\s\S]+?record\.spotName/);
+  assert.match(log, /var tripDateFormat: Date\.FormatStyle \{\s*\.init\(date: \.abbreviated, time: \.shortened,[\s\S]+?timeZone: PaidPredictions\.calendar\.timeZone\)/);
+  assert.equal([...log.matchAll(/catchRow\(record\)/g)].length, 2);
   assert.match(log, /timeZone: PaidPredictions\.calendar\.timeZone/);
 });
 

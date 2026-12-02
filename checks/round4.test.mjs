@@ -5,12 +5,44 @@ import {
   countdownText, currentHeadlineRow, currentHourSlot, nextCurrentCountdown, nextCurrentCountdownFromEvents,
   widgetCountdownTimeline,
 } from './paid-features.mjs';
-import { currentMapHourlyTimes, currentTimeStrip, nextTideCountdown } from './tide-table.mjs';
+import { currentMapHourlyTimes, currentMapMarks, currentTimeStrip, nextTideCountdown } from './tide-table.mjs';
 
 const swiftSource = (target, file) =>
   readFileSync(new URL(`../Sources/${target}/${file}.swift`, import.meta.url), 'utf8');
 
 const spot = { id: 'wakasu', name: '若洲海浜公園', latitude: 35.619, longitude: 139.835 };
+
+test('Wakasu on November 26 marks slack at noon across detail, strip, map and countdown', () => {
+  const predictions = [0.08, 0.07, 0.04, 0, 0.04].map((speedKt, index) => ({
+    time: '20261126' + String(9 + index).padStart(2, '0') + '00',
+    points: [{ location: spot, speedKt, direction: index === 4 ? 20 : 200 }],
+  }));
+  const strip = currentTimeStrip(spot, predictions);
+  const shortDetail = currentTimeStrip(spot, predictions.slice(0, 3));
+  assert.equal(shortDetail.at(-1).isSlack, false);
+  assert.deepEqual(strip.slice(2, 4).map(row => [row.time, row.point.speedKt, row.isSlack]), [
+    ['202611261100', 0.04, false],
+    ['202611261200', 0, true],
+  ]);
+  const marks = currentMapMarks(spot, predictions);
+  assert.equal(marks.some(mark => mark.hour === 11 && mark.isSlack), false);
+  assert.equal(marks.find(mark => mark.hour === 12)?.isSlack, true);
+  const countdown = nextCurrentCountdown(spot, predictions, Date.parse('2026-11-26T09:00:00+09:00'));
+  assert.equal(countdown.event.date, Date.parse('2026-11-26T12:00:00+09:00'));
+  assert.equal(countdown.text, '次の潮止まりまで 3時間');
+
+  const app = swiftSource('TideCurrent', 'TideCurrentApp');
+  assert.match(app, /private struct CurrentSection[\s\S]*?MSILCurrent\.timeStrip[\s\S]*?if row\.isSlack \{/);
+  assert.match(app, /if isToday \{ return visibleCurrent \}/);
+  assert.match(app, /let slack = row\?\.isSlack == true/);
+  assert.match(app, /let knots = currentSpeedText\(point\.speedKt\)/);
+  assert.match(app, /if knots > 0 && knots < 0\.01 \{ return "<0\.01" \}/);
+  assert.match(app, /knots\.formatted\(\.number\.precision\(\.fractionLength\(2\)\)/);
+  const map = swiftSource('TideDomain', 'CurrentMapDay');
+  assert.match(map, /MSILCurrent\.timeStrip[\s\S]*?isSlack: reading\.isSlack/);
+  const home = swiftSource('TideDomain', 'PaidPredictions');
+  assert.match(home, /MSILCurrent\.timeStrip[\s\S]*?slack: row\.isSlack/);
+});
 
 function hourlySeries() {
   // 09:00 steady -> 11:00 slack (min speed) -> 12:00 turn (direction flips 180 deg) -> 14:00 steady
@@ -110,7 +142,7 @@ test('spot screen puts the tide countdown first and fits the whole tide curve ab
   assert.match(chart, /AxisMarks\(values: \[0\.0, 6, 12, 18, 24\]\)[\s\S]+?Text\("\\\(Int\(hour\)\)時"\)/);
   assert.match(chart, /ForEach\(events, id: \\\.minute\)[\s\S]+?PointMark\([\s\S]+?Text\("\\\(clock\(event\.minute\)\) \\\(Int\(event\.heightCm\.rounded\(\)\)\)cm"\)/);
   assert.match(chart, /RuleMark\(x: \.value\("現在", nowHour\)\)/);
-  assert.match(unified, /ForEach\(0\.\.<24, id: \\\.self\) \{ hour in[\s\S]+?currentDirectionIcon\(row\.point\)[\s\S]+?Text\(row\.map \{ String\(format: "%\.1fkt", \$0\.point\.speedKt\) \} \?\? "—"\)[\s\S]+?Text\(height\.map \{ "\\\(Int\(\$0\.rounded\(\)\)\)cm" \} \?\? "—"\)/);
+  assert.match(unified, /ForEach\(0\.\.<24, id: \\\.self\) \{ hour in[\s\S]+?currentDirectionIcon\(row\.point\)[\s\S]+?Text\(row\.map \{ "\\\(currentSpeedText\(\$0\.point\.speedKt\)\)kt" \} \?\? "—"\)[\s\S]+?Text\(height\.map \{ "\\\(Int\(\$0\.rounded\(\)\)\)cm" \} \?\? "—"\)/);
 
   // The chart uses published wind readings for the selected day.
   assert.match(chart, /guard isPro, let windBatch, !windBatch\.isSample else \{ return \[\] \}[\s\S]+?windBatch\.wind\(for: table\.day, hour: hour\)/);

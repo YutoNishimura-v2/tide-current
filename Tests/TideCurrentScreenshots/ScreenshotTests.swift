@@ -131,7 +131,16 @@ final class ScreenshotTests: XCTestCase {
         }
         tap(current, in: app)
         reveal(element("current-reading", in: app)) { app.swipeUp(velocity: .slow) }
+        let countdown = element("current-countdown", in: app)
+        expectExists(countdown, in: app, "Current countdown missing", timeout: 5)
+        XCTAssertEqual(countdown.label, "次の潮止まりまで 3時間")
         capture("current-detail", appearance: appearance)
+        for (time, speed, slack) in [("11:00", "0.04 ノット", false), ("12:00", "流れなし、0 ノット", true)] {
+            let row = labelledElement("current-reading", containing: time, in: app)
+            reveal(row) { app.swipeUp(velocity: .slow) }
+            XCTAssertTrue(row.label.contains(speed), row.label)
+            XCTAssertEqual(row.label.contains("潮止まり"), slack, row.label)
+        }
         reveal(current) { app.swipeDown(velocity: .slow) }
         current.tap()
 
@@ -145,6 +154,10 @@ final class ScreenshotTests: XCTestCase {
         assertReplayWindCredit(element("wind-source-time", in: app), in: app)
         let next = app.buttons["map-next-hour"]
         for selectedHour in 10...12 {
+            if selectedHour == 12 {
+                XCTAssertEqual(element("map-slack-marker", in: app).label, "潮止まり")
+                XCTAssertTrue(element("map-reference-reading", in: app).label.contains("0.04 ノット"))
+            }
             let previousLabel = hour.label
             tap(next, in: app)
             let selectedTime = String(format: "%02d:00", selectedHour)
@@ -169,6 +182,7 @@ final class ScreenshotTests: XCTestCase {
         expectExists(reference, in: app, "Expected element missing", timeout: 2)
         XCTAssertTrue(reference.label.contains("基準点"), "Expected reference reading: \(reference.label)")
         XCTAssertTrue(reference.label.contains("ノット"), "Expected knot speed in reference reading: \(reference.label)")
+        XCTAssertTrue(reference.label.contains("流れなし、0 ノット"), reference.label)
         XCTAssertTrue(app.staticTexts["仮のデータ"].waitForNonExistence(timeout: 20),
                       "Current map must not show 仮のデータ when live MSIL data is loaded")
         XCTAssertFalse(app.staticTexts["仮のデータ"].exists,
@@ -192,8 +206,11 @@ final class ScreenshotTests: XCTestCase {
         let summary = element("catch-pattern-summary", in: app)
         expectExists(summary, in: app, "Catch pattern summary card missing on catch log", timeout: 5)
         capture("catch-log", appearance: appearance)
+        XCTAssertTrue(summary.label.contains("6〜9時"), summary.label)
+        assertCatchTimes(in: app)
         tap(summary, in: app)
         expectExists(app.navigationBars["一致した釣果"], in: app, "Matching catches did not open", timeout: 5)
+        assertCatchTimes(in: app)
         tap(element("catch-pattern-tide-link", in: app), in: app)
         expectExists(app.staticTexts["若洲海浜公園 ・ 2026-11-26"], in: app, "Tide table spot or date is wrong", timeout: 5)
         expectExists(app.buttons["満潮・干潮"], in: app, "Tide predictions did not load", timeout: 15)
@@ -280,6 +297,11 @@ final class ScreenshotTests: XCTestCase {
         for adjacentHour in 11...13 {
             let slot = element("hourly-slot-\(adjacentHour)", in: app)
             expectExists(slot, in: app, "Hourly strip slot \(adjacentHour) missing", timeout: 2)
+            XCTAssertTrue(slot.label.contains(adjacentHour == 12 ? "流れなし、0 ノット" : "0.04 ノット"),
+                          slot.label)
+            if adjacentHour <= 12 {
+                XCTAssertEqual(slot.label.contains("潮止まり"), adjacentHour == 12, slot.label)
+            }
             let slotFrame = slot.frame
             let currentFrame = currentSlot.frame
             let context = "\(adjacentHour):00 frame \(slotFrame), 09:00 frame \(currentFrame)"
@@ -300,6 +322,23 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(credit.label.contains("Open-Meteo") && credit.label.contains("予報対象 2026-11-26")
                       && credit.label.contains("12月2日") && credit.label.contains("23:24")
                       && credit.label.contains("取得"), "Expected forecast target and fetch time: \(credit.label)")
+        XCTAssertEqual(credit.label.components(separatedBy: "記録した予報を表示中").count, 2, credit.label)
+    }
+
+    @MainActor
+    private func assertCatchTimes(in app: XCUIApplication) {
+        for time in ["8:15", "6:45"] {
+            let row = labelledElement("catch-log-row", containing: time, in: app)
+            reveal(row) { app.swipeUp(velocity: .slow) }
+            XCTAssertTrue(row.label.contains("11月24日"), row.label)
+        }
+    }
+
+    @MainActor
+    private func labelledElement(_ id: String, containing text: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == %@ AND label CONTAINS %@", id, text)
+        ).firstMatch
     }
 
     @MainActor

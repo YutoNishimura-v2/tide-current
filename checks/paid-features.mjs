@@ -1,4 +1,4 @@
-import { currentMapSpeedStep, currentTimeStrip } from './tide-table.mjs';
+import { currentMapSpeedStep, currentPredictionDate, currentTimeStrip } from './tide-table.mjs';
 
 const dayLength = 86_400_000;
 const japanOffset = 9 * 3_600_000;
@@ -18,31 +18,16 @@ export function currentHeadlineRow(rows, now) {
   return sorted.find(row => row.time >= slot) ?? sorted.at(-1);
 }
 
-function currentDate(time) {
-  const day = time.replace(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})$/, '$1-$2-$3T$4:$5:00+09:00');
-  return Date.parse(day);
-}
-
 export function cachedCurrentEvents(spot, predictions) {
-  const runs = [];
-  let previous;
-  for (const prediction of [...predictions].sort((a, b) => a.time.localeCompare(b.time))) {
-    const date = currentDate(prediction.time);
-    if (!Number.isFinite(date) || date === previous) continue;
-    if (date - previous === 3_600_000) runs.at(-1).push(prediction);
-    else runs.push([prediction]);
-    previous = date;
-  }
-
-  return runs.filter(run => run.length > 1).flatMap(run => {
-    const rows = currentTimeStrip(spot, run);
-    return rows.flatMap((row, index) => {
-      const followingSpeed = rows.slice(index).some(next => next.point.speedKt !== row.point.speedKt);
-      const turn = row.isTurn;
-      const slack = turn || (row.isSlack && index > 0 && followingSpeed);
-      const date = currentDate(row.time);
-      return turn || slack ? [{ id: 'current-alert.' + spot.id + '.' + date / 1000, date, turn, slack }] : [];
-    });
+  const seen = new Set();
+  const unique = predictions.filter(({ time, points }) => {
+    if (seen.has(time) || !points.length || !Number.isFinite(currentPredictionDate(time))) return false;
+    seen.add(time);
+    return true;
+  });
+  return currentTimeStrip(spot, unique).flatMap(({ time, isTurn: turn, isSlack: slack }) => {
+    const date = currentPredictionDate(time);
+    return turn || slack ? [{ id: 'current-alert.' + spot.id + '.' + date / 1000, date, turn, slack }] : [];
   });
 }
 

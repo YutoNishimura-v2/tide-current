@@ -65,7 +65,6 @@ public enum CurrentMapDay {
 
     public static func marks(for location: MSILCurrent.Location,
                              predictions: [MSILCurrent.Prediction]) throws -> [Mark] {
-        guard predictions.count > 1 else { return [] }
         return try MSILCurrent.timeStrip(for: location, predictions: predictions).compactMap { reading in
             guard reading.isSlack || reading.isTurn,
                   let hour = Int(reading.time.dropFirst(8).prefix(2)) else { return nil }

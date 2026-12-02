@@ -46,6 +46,7 @@ actor WeatherKitWindClient {
         do {
             let location = CLLocation(latitude: spot.latitude, longitude: spot.longitude)
             let hourly = try await WeatherService.shared.weather(for: location, including: .hourly)
+            let fetchedAt = Date.now
             let samples = hourly.forecast.map { hour in
                 (
                     date: hour.date,
@@ -53,14 +54,13 @@ actor WeatherKitWindClient {
                     directionDegrees: hour.wind.direction.converted(to: .degrees).value
                 )
             }
-            let rows = HourlyWindBatch.strip(for: day, samples: samples)
+            let rows = HourlyWindBatch.strip(for: day, samples: samples, fetchedAt: fetchedAt)
             guard !rows.isEmpty else {
                 Self.logger.notice("WeatherKit returned no hourly wind rows for spot=\(spot.id, privacy: .public) day=\(day, privacy: .public)")
                 return nil
             }
             let legalURL = (try? await WeatherService.shared.attribution)?.legalPageURL
                 ?? HourlyWindBatch.appleWeatherLegalURL
-            let fetchedAt = Date.now
             let batch = HourlyWindBatch(rows: rows, isSample: false, legalURL: legalURL, fetchedAt: fetchedAt)
             cache[key] = CacheEntry(savedAt: fetchedAt, batch: batch)
             return batch

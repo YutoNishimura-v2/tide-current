@@ -93,6 +93,12 @@ public enum MSILCurrent {
             throw ValidationError.invalidSeries
         }
         let sorted = predictions.sorted { $0.time < $1.time }
+        let formatter = predictionTimeFormatter()
+        let dates = sorted.map { formatter.date(from: $0.time) }
+        let hasPreviousHour = dates.indices.map { index in
+            guard index > 0, let previous = dates[index - 1], let current = dates[index] else { return false }
+            return current.timeIntervalSince(previous) == 3600
+        }
         let points = try sorted.map { prediction in
             guard let point = nearestPoint(to: location, in: prediction.points) else {
                 throw ValidationError.invalidSeries
@@ -103,23 +109,33 @@ public enum MSILCurrent {
         var start = 0
         for end in points.indices {
             let speed = points[end].speedKt
-            let nextSpeed = end + 1 < points.count ? points[end + 1].speedKt : nil
+            let nextSpeed = end + 1 < points.count && hasPreviousHour[end + 1] ? points[end + 1].speedKt : nil
             if nextSpeed == speed { continue }
-            let previousSpeed = start > 0 ? points[start - 1].speedKt : nil
-            // Consecutive equal speeds share one minimum, provided the run is below its neighbours.
+            let previousSpeed = hasPreviousHour[start] ? points[start - 1].speedKt : nil
+            // A nonzero minimum needs a higher reading on both sides. An observed zero
+            // can be marked at the edge, and a flat minimum is marked at its first hour.
             if (previousSpeed ?? .infinity) > speed, (nextSpeed ?? .infinity) > speed,
-               previousSpeed != nil || nextSpeed != nil || speed == 0 {
+               speed == 0 || (previousSpeed != nil && nextSpeed != nil) {
                 minimumStarts.insert(start)
             }
             start = end + 1
         }
         return sorted.indices.map { index in
             let point = points[index]
-            let change = index == 0 ? 0 : abs(point.direction - points[index - 1].direction)
+            let change = hasPreviousHour[index] ? abs(point.direction - points[index - 1].direction) : 0
             let isTurn = min(change, 360 - change) > 90
             return Reading(time: sorted[index].time, point: point,
                            isSlack: minimumStarts.contains(index) || isTurn, isTurn: isTurn)
         }
+    }
+
+    static func predictionTimeFormatter() -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = PaidPredictions.calendar
+        formatter.timeZone = PaidPredictions.calendar.timeZone
+        formatter.dateFormat = "yyyyMMddHHmm"
+        return formatter
     }
 
     public static func request(areaCode: String, time: String, relayBaseURL: String) throws -> URLRequest {
@@ -161,7 +177,7 @@ public enum MSILCurrent {
         value.utf8.allSatisfy { (48...57).contains($0) }
     }
 
-    private static func validTime(_ time: String) -> Bool {
+    static func validTime(_ time: String) -> Bool {
         guard time.utf8.count == 12, asciiDigits(time) else { return false }
         let year = time.prefix(4)
         let month = time.dropFirst(4).prefix(2)

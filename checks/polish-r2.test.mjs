@@ -203,7 +203,12 @@ test('the grid point picked on the home screen drives both map readings and turn
   assert.match(map, /currentReference: MSILCurrent\.Location\? \{ referenceSpot \?\? fishingSpot\?\.location \}/);
   assert.match(map, /mapReading\([^\n]+\n\s*let point = currentReference\.flatMap \{ MSILCurrent\.nearestPoint\(to: \$0, in: prediction\.points\)/);
   assert.match(map, /hourControls\(marks: marks\(for: batch\)\)/);
-  assert.match(map, /func marks\(for batch:[\s\S]+?batch\.predictions\.count == CurrentMapDay\.hours\.count[\s\S]+?let reference = currentReference \?\?[\s\S]+?CurrentMapDay\.marks\(for: reference, predictions: batch\.predictions\)/);
+  assert.match(map, /func marks\(for batch:[\s\S]+?let reference = currentReference \?\?[\s\S]+?CurrentMapDay\.marks\(for: reference, predictions: batch\.predictions\)/);
+  const acrossGap = [
+    { time: '202611260900', points: [{ location: selected, direction: 0, speedKt: 0.4 }] },
+    { time: '202611261100', points: [{ location: selected, direction: 180, speedKt: 0.1 }] },
+  ];
+  assert.deepEqual(currentMapMarks(selected, acrossGap), []);
 });
 
 test('an empty tide table shows retry in both screens and has no saved timestamp', () => {
