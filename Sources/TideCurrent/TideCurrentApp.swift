@@ -871,7 +871,8 @@ private struct UnifiedTideCurrentSection: View {
     private var showsWindRows: Bool { isPro && windBatch != nil }
     private var tideRowsHeight: CGFloat { 4 * (textRowHeight + rowSpacing) + directionRowHeight }
     @State private var expanded = ScreenshotDemo.pro || ScreenshotDemo.paywall
-    @State private var leadingHour: Int?
+    private static let initialHour = 9
+    @State private var leadingHour: Int? = UnifiedTideCurrentSection.initialHour
     private var currentHour: Int { max(0, min(23, referenceMinute / 60)) }
 
     private func reading(for hour: Int) -> MSILCurrent.Reading? {
@@ -896,27 +897,29 @@ private struct UnifiedTideCurrentSection: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .top, spacing: 6) {
                             if showsWindRows { windRowLabels }
-                            ScrollView(.horizontal) {
-                                hourlyStrip
-                                    .padding(.vertical, stripPadding)
+                            ScrollViewReader { proxy in
+                                ScrollView(.horizontal) {
+                                    hourlyStrip
+                                        .padding(.vertical, stripPadding)
+                                }
+                                .scrollTargetBehavior(.viewAligned)
+                                .scrollPosition(id: $leadingHour, anchor: .leading)
+                                .contentMargins(.horizontal, 0, for: .scrollContent)
+                                .clipped()
+                                .contentShape(Rectangle())
+                                .accessibilityIdentifier("hourly-strip")
+                                .onAppear { [hour = leadingHour ?? Self.initialHour] in
+                                    proxy.scrollTo(hour, anchor: .leading)
+                                }
+                                // Reapply the retained hour when wind changes the viewport and slot widths.
+                                .id(showsWindRows)
+                                .onChange(of: spot.id) { _, _ in
+                                    proxy.scrollTo(Self.initialHour, anchor: .leading)
+                                }
+                                .onChange(of: day) { _, _ in
+                                    proxy.scrollTo(Self.initialHour, anchor: .leading)
+                                }
                             }
-                            .scrollTargetBehavior(.viewAligned)
-                            .scrollPosition(id: $leadingHour, anchor: .leading)
-                            .contentMargins(.horizontal, 0, for: .scrollContent)
-                            .clipped()
-                            .contentShape(Rectangle())
-                            .accessibilityIdentifier("hourly-strip")
-                            // Lay out the new widths from the retained hour when the wind rows appear.
-                            .id(showsWindRows)
-                        }
-                        .onAppear {
-                            leadingHour = currentHour
-                        }
-                        .onChange(of: spot.id) { _, _ in
-                            leadingHour = currentHour
-                        }
-                        .onChange(of: day) { _, _ in
-                            leadingHour = currentHour
                         }
                         Label("横にスクロール", systemImage: "arrow.left.and.right")
                             .font(.caption2)

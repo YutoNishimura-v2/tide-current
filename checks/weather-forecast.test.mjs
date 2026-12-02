@@ -271,7 +271,6 @@ test('Hourly and map layouts avoid clipping at 390pt', () => {
   assert.match(appSwift, /private let stripPadding: CGFloat = 4/);
   assert.match(appSwift, /ScrollView\(\.horizontal\) \{\s*hourlyStrip\s*\.padding\(\.vertical, stripPadding\)\s*\}\s*\.scrollTargetBehavior\(\.viewAligned\)/);
   assert.match(appSwift, /\.scrollPosition\(id: \$leadingHour, anchor: \.leading\)\s*\.contentMargins\(\.horizontal, 0, for: \.scrollContent\)/);
-  assert.match(appSwift, /\.onAppear \{\s*leadingHour = currentHour\s*\}/);
   assert.match(appSwift, /Label\("横にスクロール", systemImage: "arrow\.left\.and\.right"\)/);
   assert.match(appSwift, /private var hourlyStrip:[\s\S]*?\.scrollTargetLayout\(\)/);
   assert.match(appSwift, /String\(format: "%\.1fm\/s", windRow\.speedMs\)\)\s*\.font\(\.caption2\.monospacedDigit\(\)\)\s*\.foregroundStyle\(\.secondary\)\s*\.padding\(\.horizontal, 2\)/);
@@ -299,6 +298,17 @@ test('Hourly and map layouts avoid clipping at 390pt', () => {
     totalLegendRowWidth <= maxAvailableWidth,
     `Estimated speed legend width (${totalLegendRowWidth}pt) must fit within ${maxAvailableWidth}pt`,
   );
+});
+
+test('hourly strip opens with 09:00 aligned to the leading edge', () => {
+  const source = readRepoFile('Sources/TideCurrent/TideCurrentApp.swift');
+  const section = source.match(/private struct UnifiedTideCurrentSection: View \{[\s\S]+?\n\}/)?.[0];
+  assert.ok(section, 'Expected the hourly section');
+  assert.match(section, /private static let initialHour = 9\b/);
+  assert.match(section, /@State private var leadingHour: Int\? = UnifiedTideCurrentSection\.initialHour/);
+  assert.match(section, /ScrollViewReader \{ proxy in\s*ScrollView\(\.horizontal\) \{\s*hourlyStrip/);
+  assert.match(section, /\.onAppear \{ \[hour = leadingHour \?\? Self\.initialHour\] in\s*proxy\.scrollTo\(hour, anchor: \.leading\)\s*\}/);
+  assert.match(section, /ForEach\(0\.\.<24, id: \\.self\) \{ hour in[\s\S]+?\.id\(hour\)/);
 });
 
 test('hourly columns reserve the same event row for turns, slack water, and unmarked hours', () => {
