@@ -39,11 +39,6 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(viewport.contains(currentTide.frame),
                       "Current tide level \(currentTide.frame) is not inside the first viewport \(viewport)")
         let current = element("current-detail", in: app)
-        if !current.waitForExistence(timeout: 12) {
-            let currentError = element("current-error", in: app)
-            let errorDetail = currentError.exists ? " (current-error: \(currentError.label))" : ""
-            XCTFail("Live current reading missing on home\(errorDetail)")
-        }
         XCTAssertTrue(element("sample-data-label", in: app).waitForNonExistence(timeout: 20),
                       "Home must not show 仮のデータ when live tide and current are loaded")
         XCTAssertFalse(element("sample-data-label", in: app).exists,
@@ -66,6 +61,27 @@ final class ScreenshotTests: XCTestCase {
                       "Expected 気象庁 attribution on weather card: \(jmaWeatherCredit.label)")
 
         // List may not expose rows below the viewport until they are scrolled into view.
+        let currentError = element("current-error", in: app)
+        let currentLoading = element("current-loading", in: app)
+        let currentUnsupported = element("current-unsupported", in: app)
+        for _ in 0..<4 {
+            if current.exists || currentError.exists || currentUnsupported.exists { break }
+            app.swipeUp(velocity: .slow)
+        }
+        if !current.waitForExistence(timeout: 12) {
+            let stateDetail: String
+            if currentError.exists {
+                stateDetail = " (current-error: \(currentError.label))"
+            } else if currentLoading.exists {
+                stateDetail = " (still current-loading: \(currentLoading.label))"
+            } else if currentUnsupported.exists {
+                stateDetail = " (current-unsupported: \(currentUnsupported.label))"
+            } else {
+                stateDetail = " (neither current-detail nor current-error/loading/unsupported after scrolling)"
+            }
+            let excerpt = String(app.debugDescription.prefix(2000))
+            XCTFail("Live current reading missing on home\(stateDetail)\napp.debugDescription excerpt:\n\(excerpt)")
+        }
         tap(current, in: app)
         reveal(element("current-reading", in: app)) { app.swipeUp(velocity: .slow) }
         capture("current-detail", appearance: appearance)

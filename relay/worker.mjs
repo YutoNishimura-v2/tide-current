@@ -15,10 +15,27 @@ const SOURCE = {
   notice: 'サービスの内容は、海上保安庁が保証したものではありません。',
 };
 
+const errorCodes = new WeakMap();
+
 function error(status, code, message, headers = {}) {
-  return Response.json({ code, message }, {
+  const response = Response.json({ code, message }, {
     status, headers: { 'Cache-Control': 'no-store', ...headers },
   });
+  errorCodes.set(response, code);
+  return response;
+}
+
+function logOutcome(request, status, startedAt, key, extra = '') {
+  const url = new URL(request.url);
+  const safePath = sanitizeForLog(`${url.pathname}${url.search}`, key);
+  const durationMs = Math.round(performance.now() - startedAt);
+  console.log(`${request.method} ${safePath} status=${status}${extra ? ` ${extra}` : ''} duration=${durationMs}ms`);
+}
+
+function logErrorResponse(request, response, startedAt, key) {
+  const code = errorCodes.get(response);
+  logOutcome(request, response.status, startedAt, key, code ? `code=${code}` : '');
+  return response;
 }
 
 function unavailable() {
@@ -87,18 +104,21 @@ function validateMsilTide(params, now) {
 
 export default {
   async fetch(request, env) {
+    const startedAt = performance.now();
     const target = validate(request, Date.now());
-    if (target instanceof Response) return target;
+    if (target instanceof Response) return logErrorResponse(request, target, startedAt, env?.MSIL_SUBSCRIPTION_KEY);
     // Cloudflare supplies this header at ingress. Forward only this identity.
     const client = request.headers.get('CF-Connecting-IP');
-    if (!client || !/^[\da-fA-F:.]{1,45}$/.test(client)) return unavailable();
+    if (!client || !/^[\da-fA-F:.]{1,45}$/.test(client)) {
+      return logErrorResponse(request, unavailable(), startedAt, env?.MSIL_SUBSCRIPTION_KEY);
+    }
     try {
       return await env.RELAY.getByName('global').fetch(new Request(request.url, {
         headers: { 'CF-Connecting-IP': client },
       }));
     } catch {
       console.error('RELAY_UNAVAILABLE');
-      return unavailable();
+      return logErrorResponse(request, unavailable(), startedAt, env?.MSIL_SUBSCRIPTION_KEY);
     }
   },
 };
@@ -118,20 +138,22 @@ export class CurrentRelay {
   }
 
   async fetch(request) {
+    const startedAt = performance.now();
     try {
-      return await this.serve(request);
+      return await this.serve(request, startedAt);
     } catch {
       console.error('RELAY_UNAVAILABLE');
-      return unavailable();
+      return logErrorResponse(request, unavailable(), startedAt, this.env?.MSIL_SUBSCRIPTION_KEY);
     }
   }
 
-  async serve(request) {
+  async serve(request, startedAt = performance.now()) {
+    const key = this.env.MSIL_SUBSCRIPTION_KEY;
     const now = this.clock();
     const target = validate(request, now);
-    if (target instanceof Response) return target;
+    if (target instanceof Response) return logErrorResponse(request, target, startedAt, key);
     const client = request.headers.get('CF-Connecting-IP');
-    if (!client) return unavailable();
+    if (!client) return logErrorResponse(request, unavailable(), startedAt, key);
     const bucket = Math.floor(now / MINUTE);
     if (this.sweptMinute !== bucket) {
       this.sql.exec('DELETE FROM clients WHERE minute < ?', bucket);
@@ -140,16 +162,15 @@ export class CurrentRelay {
     }
     const [usage] = this.sql.exec('SELECT hits FROM clients WHERE id = ?', client).toArray();
     if (usage?.hits >= CLIENT_LIMIT) {
-      return error(429, 'CLIENT_RATE_LIMIT', 'アクセスが集中しています。少し待って再試行してください。',
-        { 'Retry-After': String(Math.ceil((MINUTE - now % MINUTE) / 1000)) });
+      return logErrorResponse(request, error(429, 'CLIENT_RATE_LIMIT', 'アクセスが集中しています。少し待って再試行してください。',
+        { 'Retry-After': String(Math.ceil((MINUTE - now % MINUTE) / 1000)) }), startedAt, key);
     }
     this.sql.exec(`INSERT INTO clients VALUES (?, ?, 1)
       ON CONFLICT(id) DO UPDATE SET hits = hits + 1`, client, bucket);
 
-    const key = this.env.MSIL_SUBSCRIPTION_KEY;
     const cap = Number(this.env.MSIL_DAILY_CAP);
     if (typeof key !== 'string' || !/^[!-~]+$/.test(key) || !Number.isSafeInteger(cap) || cap < 1) {
-      return unavailable();
+      return logErrorResponse(request, unavailable(), startedAt, key);
     }
     const id = target.tideStation
       ? 'msil-tide:station'
@@ -157,19 +178,23 @@ export class CurrentRelay {
         ? `msil-tide:${target.stationCode}:${target.date}`
         : `${target.areaCode}:${target.hour}`;
     const [cached] = this.sql.exec('SELECT body FROM cache WHERE id = ? AND expires > ?', id, now).toArray();
-    if (cached) return jsonResponse(cached.body);
+    if (cached) {
+      logOutcome(request, 200, startedAt, key, 'cache=hit');
+      return jsonResponse(cached.body);
+    }
 
     let flight = this.inFlight.get(id);
+    const coalesced = Boolean(flight);
     if (!flight) {
       const day = Math.floor((now + JST) / DAY);
       const [budget] = this.sql.exec('SELECT hits FROM budget WHERE id = 1 AND day = ?', day).toArray();
       if (budget?.hits >= cap) {
-        return error(429, 'DAILY_CAP', '予測データの本日分の取得上限に達しました。日本時間の午前0時以降に再試行してください。',
-          { 'Retry-After': String(Math.ceil((DAY - (now + JST) % DAY) / 1000)) });
+        return logErrorResponse(request, error(429, 'DAILY_CAP', '予測データの本日分の取得上限に達しました。日本時間の午前0時以降に再試行してください。',
+          { 'Retry-After': String(Math.ceil((DAY - (now + JST) % DAY) / 1000)) }), startedAt, key);
       }
       if (this.inFlight.size >= MAX_IN_FLIGHT) {
-        return error(503, 'RELAY_BUSY', 'アクセスが集中しています。少し待って再試行してください。',
-          { 'Retry-After': '5' });
+        return logErrorResponse(request, error(503, 'RELAY_BUSY', 'アクセスが集中しています。少し待って再試行してください。',
+          { 'Retry-After': '5' }), startedAt, key);
       }
       // All reservations run synchronously in one Durable Object. Count every attempt.
       this.sql.exec(`INSERT INTO budget VALUES (1, ?, 1) ON CONFLICT(id) DO UPDATE SET
@@ -182,7 +207,13 @@ export class CurrentRelay {
     const unavailableMessage = target.tideStation || target.stationCode
       ? '海しるの潮汐データを取得できません。'
       : '海しるの潮流データを取得できません。';
-    return body === null ? error(502, 'UPSTREAM_UNAVAILABLE', unavailableMessage) : jsonResponse(body);
+    if (body === null) {
+      const res = error(502, 'UPSTREAM_UNAVAILABLE', unavailableMessage);
+      if (coalesced) logOutcome(request, 502, startedAt, key, 'code=UPSTREAM_UNAVAILABLE coalesced=true');
+      return res;
+    }
+    if (coalesced) logOutcome(request, 200, startedAt, key, 'coalesced=true');
+    return jsonResponse(body);
   }
 
   async load({ areaCode, hour, tideStation, stationCode, date }, key, id) {
@@ -213,16 +244,19 @@ export class CurrentRelay {
         throw new Error();
       }
       const raw = await boundedText(response);
-      const durationMs = Math.round(performance.now() - startedAt);
-      console.log(`${method} ${safePath} status=${response.status} duration=${durationMs}ms`);
       const trimmed = raw.trim();
       const data = JSON.parse(trimmed);
       const validShape = stationCode
         ? typeof data?.stationCode === 'string' && Array.isArray(data.tide)
         : data?.type === 'FeatureCollection' && Array.isArray(data.features);
-      if (!validShape || Object.hasOwn(data, 'source') || containsSecret(trimmed, key)) {
-        throw new Error();
+      if (!validShape || Object.hasOwn(data, 'source')) {
+        throw new Error('INVALID_UPSTREAM_SHAPE');
       }
+      if (containsSecret(trimmed, key)) {
+        throw new Error('SECRET_IN_UPSTREAM');
+      }
+      const durationMs = Math.round(performance.now() - startedAt);
+      console.log(`${method} ${safePath} status=${response.status} duration=${durationMs}ms`);
       // Keep the original JSON members and number literals intact.
       const body = trimmed.slice(0, -1) + ',"source":' + JSON.stringify(SOURCE) + '}';
       const ttl = tideStation || stationCode ? DAY : HOUR;
@@ -279,7 +313,7 @@ async function boundedText(response) {
       const { done, value } = await reader.read();
       if (done) return text + decoder.decode();
       bytes += value.byteLength;
-      if (bytes > MAX_BODY_BYTES) throw new Error();
+      if (bytes > MAX_BODY_BYTES) throw new Error('BODY_TOO_LARGE');
       text += decoder.decode(value, { stream: true });
     }
   } catch (error) {

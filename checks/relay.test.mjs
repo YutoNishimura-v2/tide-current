@@ -455,5 +455,42 @@ test('current fetch matches MSIL 潮流推算 v3 spec and home shows Japanese er
 
   assert.doesNotMatch(appSwift, /sampleCurrent/);
   assert.match(appSwift, /topic == "潮流"[\s\S]+?accessibilityIdentifier\("current-error"\)/);
+  assert.match(appSwift, /accessibilityIdentifier\("current-loading"\)/);
+  assert.match(appSwift, /accessibilityIdentifier\("current-unsupported"\)/);
   assert.match(uiTest, /element\("current-error", in: app\)/);
+  assert.match(uiTest, /debugDescription/);
+});
+
+test('relay logs one key-free line per validation rejection, cache hit, and upstream shape failure', async t => {
+  const stdout = t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'error', () => {});
+  const outcomes = [
+    () => Response.json(fixture, { status: 200 }),
+    () => Response.json({ type: 'WrongShape', features: [] }, { status: 200 }),
+    () => Response.json({ ...fixture, details: key }, { status: 200 }),
+  ];
+  const { send } = harness(t, { upstream: () => outcomes.shift()() });
+
+  await expectError(await send(at('202611250859')), 400, 'TIME_OUT_OF_RANGE');
+  await expectError(await send('areaCode=02&time=202611260900'), 400, 'INVALID_AREA');
+  await expectError(await send(at('202611260900'), { path: '/unknown' }), 404, 'NOT_FOUND');
+  await expectError(await send(at('202611260900'), { method: 'POST' }), 405, 'METHOD_NOT_ALLOWED');
+  assert.equal((await send(at('202611260900'))).status, 200);
+  assert.equal((await send(at('202611260900'))).status, 200);
+  await expectError(await send(at('202611261000')), 502, 'UPSTREAM_UNAVAILABLE');
+  await expectError(await send(at('202611261100')), 502, 'UPSTREAM_UNAVAILABLE');
+
+  const lines = stdout.mock.calls.map(call => call.arguments.join(' '));
+  assert.equal(lines.length, 8);
+  for (const line of lines) {
+    assert.ok(!line.includes(key), `Key must never appear in relay log: ${line}`);
+  }
+  assert.match(lines[0], /^GET \/current\?areaCode=01&time=202611250859 status=400 code=TIME_OUT_OF_RANGE duration=\d+ms$/);
+  assert.match(lines[1], /^GET \/current\?areaCode=02&time=202611260900 status=400 code=INVALID_AREA duration=\d+ms$/);
+  assert.match(lines[2], /^GET \/unknown\?areaCode=01&time=202611260900 status=404 code=NOT_FOUND duration=\d+ms$/);
+  assert.match(lines[3], /^POST \/current\?areaCode=01&time=202611260900 status=405 code=METHOD_NOT_ALLOWED duration=\d+ms$/);
+  assert.match(lines[4], /^GET \/tidal-current-prediction\/v3\/data\?areaCode=01&time=202611260900 status=200 duration=\d+ms$/);
+  assert.match(lines[5], /^GET \/current\?areaCode=01&time=202611260900 status=200 cache=hit duration=\d+ms$/);
+  assert.match(lines[6], /^GET \/tidal-current-prediction\/v3\/data\?areaCode=01&time=202611261000 status=ERR duration=\d+ms body=INVALID_UPSTREAM_SHAPE$/);
+  assert.match(lines[7], /^GET \/tidal-current-prediction\/v3\/data\?areaCode=01&time=202611261100 status=ERR duration=\d+ms body=SECRET_IN_UPSTREAM$/);
 });

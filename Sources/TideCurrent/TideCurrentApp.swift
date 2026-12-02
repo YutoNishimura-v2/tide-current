@@ -2,6 +2,7 @@ import Charts
 import CoreLocation
 import Foundation
 import Network
+import OSLog
 import SwiftData
 import SwiftUI
 import TideDomain
@@ -743,6 +744,8 @@ private struct TideScreen: View {
         let day = PaidPredictions.day(now)
         let tomorrow = PaidPredictions.day(now.addingTimeInterval(86_400))
         let client = MSILCurrentClient()
+        let logger = Logger(subsystem: "TideCurrent", category: "LoadCurrent")
+        logger.info("loadCurrent start spot=\(spot.id, privacy: .public) area=\(area.id, privacy: .public) slot=\(PaidPredictions.currentHourSlot(at: now), privacy: .public) demo=\(ScreenshotDemo.enabled, privacy: .public)")
         do {
             try Task.checkCancellation()
             let result = try await client.current(in: area, now: now, allowSample: false)
@@ -752,10 +755,12 @@ private struct TideScreen: View {
             batch = result
             currentSpotID = spot.id
             currentIssue = nil
+            logger.info("loadCurrent current ok spot=\(spot.id, privacy: .public) slots=\(result.predictions.count)")
 
             let fullDay = try await client.hourly(in: area, day: day)
             guard !Task.isCancelled, id == requestID else { return }
             batch = fullDay
+            logger.info("loadCurrent hourly ok spot=\(spot.id, privacy: .public) slots=\(fullDay.predictions.count)")
             if !ScreenshotDemo.enabled, subscriptions.loaded {
                 _ = await paidUpdates.reconcile(subscriptions: subscriptions)
             }
@@ -774,6 +779,7 @@ private struct TideScreen: View {
             nextDayPredictions = tomorrowSeries
         } catch {
             guard !Task.isCancelled, id == requestID else { return }
+            logger.error("loadCurrent failed spot=\(spot.id, privacy: .public) error=\(String(describing: error), privacy: .public)")
             if ScreenshotDemo.enabled {
                 nowBatch = nil
                 batch = nil
@@ -1477,8 +1483,11 @@ private struct CurrentSection: View {
                 PredictionNotice(issue: shownIssue, topic: "潮流", savedAt: batch?.savedAt, retry: retry)
             } else if batch != nil && rows.isEmpty {
                 PredictionNotice(issue: .empty, topic: "潮流", retry: retry)
-            } else if (batch == nil || batch?.isSample == true) && !ScreenshotDemo.enabled && fishingSpot != nil {
+            } else if (batch == nil || batch?.isSample == true) && fishingSpot != nil {
                 ProgressView("潮流を読み込み中")
+                    .accessibilityIdentifier("current-loading")
+            } else if spot == nil || batch == nil {
+                PredictionNotice(issue: .empty, topic: "潮流", retry: retry)
             }
             NavigationLink {
                 CurrentMapScreen(subscriptions: subscriptions, referenceSpot: spot, fishingSpot: fishingSpot,
@@ -1803,6 +1812,7 @@ struct UnsupportedCurrentNotice: View {
     var body: some View {
         Text(Self.message)
             .foregroundStyle(.secondary)
+            .accessibilityIdentifier("current-unsupported")
     }
 }
 

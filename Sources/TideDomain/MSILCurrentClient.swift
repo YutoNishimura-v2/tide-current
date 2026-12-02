@@ -152,7 +152,13 @@ public struct MSILCurrentClient: Sendable {
 
     private func fetchSlot(time: String, request: URLRequest) async throws -> FetchedSlot {
         let data = try await responseData(for: request)
-        return try FetchedSlot(prediction: .init(time: time, points: MSILCurrent.parse(data)), data: data)
+        do {
+            return try FetchedSlot(prediction: .init(time: time, points: MSILCurrent.parse(data)), data: data)
+        } catch {
+            Logger(subsystem: "TideCurrent", category: "MSILCurrentClient")
+                .error("current parse failed time=\(time, privacy: .public) bytes=\(data.count) error=\(String(describing: error), privacy: .public)")
+            throw error
+        }
     }
 
     private func responseData(for request: URLRequest, retryClientRateLimit: Bool = false) async throws -> Data {
@@ -329,25 +335,41 @@ enum MSILDiskCache {
 }
 
 enum MSILTransport {
+    private static let logger = Logger(subsystem: "TideCurrent", category: "MSILCurrentClient")
+
     private struct Failure: Decodable {
         let code: String
     }
 
     static func responseData(for request: URLRequest, session: URLSession,
                              retryClientRateLimit: Bool = false) async throws -> Data {
-        var (data, response) = try await session.data(for: request, delegate: RejectRedirects())
-        if retryClientRateLimit, let delay = clientRateLimitDelay(data: data, response: response) {
-            try await Task.sleep(for: .seconds(delay))
-            (data, response) = try await session.data(for: request, delegate: RejectRedirects())
-        }
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            if (response as? HTTPURLResponse)?.statusCode == 502, data.count <= 1024,
-               (try? JSONDecoder().decode(Failure.self, from: data))?.code == "UPSTREAM_UNAVAILABLE" {
-                throw MSILCurrentClient.LoadError.upstreamUnavailable
+        let target = request.url?.absoluteString ?? "(nil)"
+        do {
+            var (data, response) = try await session.data(for: request, delegate: RejectRedirects())
+            if retryClientRateLimit, let delay = clientRateLimitDelay(data: data, response: response) {
+                try await Task.sleep(for: .seconds(delay))
+                (data, response) = try await session.data(for: request, delegate: RejectRedirects())
+                logger.info("current request \(target, privacy: .public) retried status=429 retryAfter=\(delay)s")
             }
-            throw MSILCurrentClient.LoadError.unsuccessfulResponse
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+                let failureCode = data.count <= 1024 ? (try? JSONDecoder().decode(Failure.self, from: data))?.code : nil
+                logger.error("current request \(target, privacy: .public) status=\(status) code=\(failureCode ?? "none", privacy: .public)")
+                if (response as? HTTPURLResponse)?.statusCode == 502,
+                   data.count <= 1024,
+                   (try? JSONDecoder().decode(Failure.self, from: data))?.code == "UPSTREAM_UNAVAILABLE" {
+                    throw MSILCurrentClient.LoadError.upstreamUnavailable
+                }
+                throw MSILCurrentClient.LoadError.unsuccessfulResponse
+            }
+            logger.info("current request \(target, privacy: .public) status=\(http.statusCode) bytes=\(data.count)")
+            return data
+        } catch let error as MSILCurrentClient.LoadError {
+            throw error
+        } catch {
+            logger.error("current request \(target, privacy: .public) error=\(String(describing: error), privacy: .public)")
+            throw error
         }
-        return data
     }
 
     private static func clientRateLimitDelay(data: Data, response: URLResponse) -> Int? {
