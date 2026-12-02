@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -48,19 +48,19 @@ export function demoRequiredRequests(stationCode) {
       upstreamPath: '/tide-prediction/v3/station',
       file: 'tide-station.json',
     },
-    {
-      kind: 'tide',
-      relayPath: `/tide?stationCode=${stationCode}&date=${dayCompact}`,
-      upstreamPath: `/tide-prediction/v3/data?stationCode=${stationCode}&date=${dayCompact}`,
-      file: `tide-${stationCode}-${dayCompact}.json`,
-    },
-    {
-      kind: 'tide',
-      relayPath: `/tide?stationCode=${stationCode}&date=${nextCompact}`,
-      upstreamPath: `/tide-prediction/v3/data?stationCode=${stationCode}&date=${nextCompact}`,
-      file: `tide-${stationCode}-${nextCompact}.json`,
-    },
   ];
+  // Match the paywall's first Saturday at least two weeks after the demo day.
+  const trip = new Date(`${DEMO_DAY}T00:00:00Z`);
+  trip.setUTCDate(trip.getUTCDate() + 14 + (6 - trip.getUTCDay()) % 7);
+  const tripCompact = trip.toISOString().slice(0, 10).replaceAll('-', '');
+  for (const date of [dayCompact, nextCompact, tripCompact]) {
+    requests.push({
+      kind: 'tide',
+      relayPath: `/tide?stationCode=${stationCode}&date=${date}`,
+      upstreamPath: `/tide-prediction/v3/data?stationCode=${stationCode}&date=${date}`,
+      file: `tide-${stationCode}-${date}.json`,
+    });
+  }
   for (const time of demoCurrentTimes()) {
     requests.push({
       kind: 'current',
@@ -150,13 +150,30 @@ export async function recordFixtures({
   maxAttempts = DEFAULT_MAX_ATTEMPTS,
   backoffMs = DEFAULT_BACKOFF_MS,
   sleep = defaultSleep,
+  previousManifest,
 }) {
   if (!key) {
     throw new Error('MSIL_SUBSCRIPTION_KEY is required');
   }
   mkdirSync(outDir, { recursive: true });
 
+  const previousEntries = previousManifest?.version === 1 && previousManifest.demoDayJST === DEMO_DAY
+    && previousManifest.spotId === spot.id && Array.isArray(previousManifest.entries)
+    ? previousManifest.entries : [];
+  const previousByPath = new Map(previousEntries.map(entry => [entry.upstreamPath, entry]));
+
   async function fetchAndSave(entry) {
+    const saved = previousByPath.get(entry.upstreamPath);
+    const fixturePath = join(outDir, entry.file);
+    if (saved?.file === entry.file && saved.relayPath === entry.relayPath
+        && Number.isFinite(Date.parse(saved.fetchedAt)) && existsSync(fixturePath)) {
+      const raw = readFileSync(fixturePath, 'utf8');
+      if (createHash('sha256').update(raw, 'utf8').digest('hex') === saved.sha256 && !containsSecret(raw, key)) {
+        const data = JSON.parse(raw.trim());
+        validateUpstreamShape(entry.kind, data);
+        return { data, manifestEntry: saved };
+      }
+    }
     const url = `${upstreamBase}${entry.upstreamPath}`;
     let lastError;
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
@@ -292,7 +309,7 @@ export async function recordFixtures({
   return manifest;
 }
 
-export function verifyManifestCoverage(manifest) {
+export function verifyManifestCoverage(manifest, outDir) {
   if (manifest?.version !== 1) throw new Error('Manifest version must be 1');
   if (manifest?.demoDayJST !== DEMO_DAY) throw new Error(`Manifest demoDayJST must be ${DEMO_DAY}`);
   if (!manifest?.source?.notice?.includes('海上保安庁')) throw new Error('Manifest must keep MSIL source notice');
@@ -302,25 +319,40 @@ export function verifyManifestCoverage(manifest) {
     const entry = byUpstream.get(req.upstreamPath);
     if (!entry) throw new Error(`Manifest missing upstreamPath: ${req.upstreamPath}`);
     if (entry.relayPath !== req.relayPath) throw new Error(`Manifest relayPath mismatch for ${req.upstreamPath}`);
-    if (!entry.file || typeof entry.file !== 'string') throw new Error(`Manifest missing file for ${req.upstreamPath}`);
+    if (entry.file !== req.file) throw new Error(`Manifest file mismatch for ${req.upstreamPath}`);
     if (!entry.fetchedAt || !Number.isFinite(Date.parse(entry.fetchedAt))) {
       throw new Error(`Manifest invalid fetchedAt for ${req.upstreamPath}`);
     }
     if (!/^[a-f0-9]{64}$/.test(entry.sha256 ?? '')) {
       throw new Error(`Manifest invalid sha256 for ${req.upstreamPath}`);
     }
+    if (outDir && createHash('sha256').update(readFileSync(join(outDir, req.file))).digest('hex') !== entry.sha256) {
+      throw new Error(`Fixture sha256 mismatch for ${req.upstreamPath}`);
+    }
   }
   return required.length;
 }
 
 async function main() {
+  const verify = process.argv[2] === '--verify';
+  const outDir = resolve(process.argv[verify ? 3 : 2] ?? 'tmp/ci-fixtures');
+  const manifestPath = join(outDir, 'manifest.json');
+  let previousManifest;
+  try {
+    previousManifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  if (verify) {
+    verifyManifestCoverage(previousManifest, outDir);
+    return;
+  }
   const key = process.env.MSIL_SUBSCRIPTION_KEY ?? '';
   if (!key) {
     console.error('MSIL_SUBSCRIPTION_KEY is required');
     process.exit(1);
   }
-  const outDir = resolve(process.argv[2] ?? 'tmp/ci-fixtures');
-  const manifest = await recordFixtures({ outDir, key });
+  const manifest = await recordFixtures({ outDir, key, previousManifest });
   console.log(`Recorded ${manifest.entries.length} MSIL fixtures for station ${manifest.stationCode} into ${outDir}`);
 }
 

@@ -144,7 +144,19 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertEqual(mapWind.label, "風：北北西 1.8m/s")
         assertReplayWindCredit(element("wind-source-time", in: app), in: app)
         let next = app.buttons["map-next-hour"]
-        for _ in 0..<3 { tap(next, in: app) }
+        for selectedHour in 10...12 {
+            let previousLabel = hour.label
+            tap(next, in: app)
+            let selectedTime = String(format: "%02d:00", selectedHour)
+            let selected = NSPredicate(format: "identifier == %@ AND label == %@",
+                                       "map-hour", "11月26日 \(selectedTime) 日本時間")
+            let updated = app.staticTexts.matching(selected).firstMatch
+            // Retry one missed tap only while the previous hour is still selected.
+            if !updated.waitForExistence(timeout: 3), hour.label == previousLabel {
+                tap(next, in: app)
+            }
+            expectExists(updated, in: app, "Map hour did not advance to \(selectedTime)", timeout: 5)
+        }
         XCTAssertEqual(hour.label, "11月26日 12:00 日本時間")
         XCTAssertEqual(mapWind.label, "風：北北西 0.8m/s")
         for (id, name) in [("map-slack-marker", "潮止まり"), ("map-turn-marker", "転流")] {
@@ -328,7 +340,8 @@ final class ScreenshotTests: XCTestCase {
 
     @MainActor
     private func fail(_ message: String, in app: XCUIApplication) {
-        let navBar = app.navigationBars.firstMatch
+        // A presented sheet leaves its underlying navigation bar in the tree.
+        let navBar = app.navigationBars.allElementsBoundByIndex.last ?? app.navigationBars.firstMatch
         let screenTitle = navBar.exists
             ? (navBar.identifier.isEmpty ? navBar.staticTexts.firstMatch.label : navBar.identifier)
             : "(no navigation bar)"

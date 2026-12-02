@@ -618,9 +618,9 @@ test('recordFixtures saves verbatim key-free MSIL responses with manifest coveri
     now: () => '2026-12-02T00:00:00.000Z',
   });
 
-  // Manifest must cover all 30 demo requests (station, 2 tide days, 24h + 3h currents incl. home 0900..1100).
-  const count = verifyManifestCoverage(manifest);
-  assert.equal(count, 30);
+  // Manifest covers the station list, three tide days, and 24h + 3h of currents.
+  const count = verifyManifestCoverage(manifest, sandbox);
+  assert.equal(count, 31);
   const paths = new Set(manifest.entries.map(e => e.relayPath));
   for (const h of ['202611260900', '202611261000', '202611261100', '202611260000', '202611262300', '202611270000', '202611270200']) {
     assert.ok(paths.has(`/current?areaCode=01&time=${h}`), `Manifest missing ${h}`);
@@ -628,6 +628,25 @@ test('recordFixtures saves verbatim key-free MSIL responses with manifest coveri
   assert.ok(paths.has('/tide/station'));
   assert.ok(paths.has('/tide?stationCode=0114&date=20261126'));
   assert.ok(paths.has('/tide?stationCode=0114&date=20261127'));
+  assert.ok(paths.has('/tide?stationCode=0114&date=20261212'));
+  const previousManifest = {
+    ...manifest,
+    entries: manifest.entries.filter(entry => !entry.relayPath.endsWith('date=20261212')),
+  };
+  assert.throws(() => verifyManifestCoverage(previousManifest, sandbox), /missing upstreamPath.*date=20261212/);
+  const requested = [];
+  const refreshed = await recordFixtures({
+    outDir: sandbox,
+    key: secret,
+    previousManifest,
+    now: () => '2026-12-02T00:00:00.000Z',
+    fetchImpl: (url, init) => {
+      requested.push(new URL(url).searchParams.get('date'));
+      return mockFetch(url, init);
+    },
+  });
+  assert.deepEqual(requested, ['20261212']);
+  assert.deepEqual(refreshed, manifest);
   for (const file of readdirSync(sandbox)) {
     const content = readFileSync(join(sandbox, file), 'utf8');
     assert.equal(content.includes(secret), false, `Recorded file ${file} must not contain secret`);
@@ -662,6 +681,14 @@ test('recordFixtures saves verbatim key-free MSIL responses with manifest coveri
   assert.equal(hit.status, 200);
   const hitJson = await hit.json();
   assert.match(hitJson.source.notice, /海上保安庁/);
+
+  const tripTide = await relay.fetch(new Request('https://relay.example/tide?stationCode=0114&date=20261212', {
+    headers: { 'CF-Connecting-IP': '127.0.0.1' },
+  }));
+  assert.equal(tripTide.status, 200);
+  const { source: tripSource, ...tripBody } = await tripTide.json();
+  assert.deepEqual(tripBody, JSON.parse(tideBody));
+  assert.match(tripSource.notice, /海上保安庁/);
 
   const miss = await relay.fetch(new Request('https://relay.example/current?areaCode=01&time=202611280000', {
     headers: { 'CF-Connecting-IP': '127.0.0.1' },
@@ -753,6 +780,11 @@ test('demoRequiredRequests matches the exact dates, areaCode, and hours requeste
   const mapDaySwift = readFileSync(new URL('Sources/TideDomain/CurrentMapDay.swift', root), 'utf8');
   const currentClientSwift = readFileSync(new URL('Sources/TideDomain/MSILCurrentClient.swift', root), 'utf8');
   const tideClientSwift = readFileSync(new URL('Sources/TideDomain/MSILTideClient.swift', root), 'utf8');
+  const paywallSwift = readFileSync(new URL('Sources/TideCurrent/Subscriptions.swift', root), 'utf8');
+  assert.match(paywallSwift, /if let tripSpot, let example = loadedWindow[\s\S]+?\.accessibilityIdentifier\("paywall-trip-example"\)/);
+  assert.match(paywallSwift, /let day = PaidPredictions\.day\(tripDate\)\s*let tables = try\? await MSILTideClient\(\)\.predictions\(for: spot, day: day, includeFollowingDay: false\)/);
+  const tripRule = /Double\((\d+) \+ \((\d+) - weekday\) % 7\)/.exec(paywallSwift);
+  assert.ok(tripRule, 'Paywall must define the weekday and minimum offset for its trip example');
 
   const epochMatch = /static let now = Date\(timeIntervalSince1970:\s*([\d_]+)\)/.exec(demoSwift);
   assert.ok(epochMatch, 'ScreenshotDemo.swift must define static let now');
@@ -769,6 +801,11 @@ test('demoRequiredRequests matches the exact dates, areaCode, and hours requeste
   const demoDay = `${parts.year}${parts.month}${parts.day}`;
   const nextParts = Object.fromEntries(jstFormatter.formatToParts(demoEpochMs + 86_400_000).map(p => [p.type, p.value]));
   const nextDay = `${nextParts.year}${nextParts.month}${nextParts.day}`;
+  const midnight = new Date(`${parts.year}-${parts.month}-${parts.day}T00:00:00Z`);
+  const swiftWeekday = midnight.getUTCDay() + 1;
+  const tripOffset = Number(tripRule[1]) + (Number(tripRule[2]) - swiftWeekday) % 7;
+  midnight.setUTCDate(midnight.getUTCDate() + tripOffset);
+  const tripDay = midnight.toISOString().slice(0, 10).replaceAll('-', '');
 
   const areaMatch = /public static let areaCode = "(\d{2})"/.exec(mapDaySwift);
   assert.ok(areaMatch, 'CurrentMapDay.swift must define areaCode');
@@ -792,6 +829,7 @@ test('demoRequiredRequests matches the exact dates, areaCode, and hours requeste
     '/tide/station',
     `/tide?stationCode=0114&date=${demoDay}`,
     `/tide?stationCode=0114&date=${nextDay}`,
+    `/tide?stationCode=0114&date=${tripDay}`,
   ]);
   for (let h = startHour; h <= endHour; h += 1) {
     expectedPaths.add(`/current?areaCode=${areaCode}&time=${demoDay}${String(h).padStart(2, '0')}00`);
@@ -806,6 +844,8 @@ test('demoRequiredRequests matches the exact dates, areaCode, and hours requeste
 
   const actualPaths = new Set(demoRequiredRequests('0114').map(r => r.relayPath));
   assert.deepEqual(actualPaths, expectedPaths);
+  const workflow = readFileSync(new URL('.github/workflows/screenshots.yml', root), 'utf8');
+  assert.match(workflow, /if \[ ! -s "\$RUNNER_TEMP\/msil-fixtures\/manifest\.json" \] \|\|\s*! node \.github\/scripts\/record-ci-fixtures\.mjs --verify "\$RUNNER_TEMP\/msil-fixtures"; then/);
 });
 
 test('recordFixtures logs one line per request with path/status/bytes/duration and never the key', async t => {
@@ -856,8 +896,8 @@ test('recordFixtures logs one line per request with path/status/bytes/duration a
     now: () => '2026-12-02T00:00:00.000Z',
   });
 
-  assert.equal(manifest.entries.length, 30);
-  assert.equal(logs.length, 30);
+  assert.equal(manifest.entries.length, 31);
+  assert.equal(logs.length, 31);
   for (const line of logs) {
     assert.match(line, /^GET \/\S+ attempt=1\/3 status=200 bytes=\d+ duration=\d+ms$/);
     assert.equal(line.includes(secret), false, `Log line must never contain key: ${line}`);
@@ -922,7 +962,7 @@ test('recordFixtures retries timeouts, 5xx, and 429 up to 3 attempts with backof
 
     assert.equal(stationAttempts, 3);
     assert.deepEqual(sleepCalls, [2_000, 8_000]);
-    assert.equal(manifest.entries.length, 30);
+    assert.equal(manifest.entries.length, 31);
     assert.match(logs[0], /^GET \/tide-prediction\/v3\/station attempt=1\/3 error=TimeoutError duration=\d+ms$/);
     assert.match(logs[1], /^GET \/tide-prediction\/v3\/station attempt=2\/3 status=429 bytes=\d+ duration=\d+ms$/);
     assert.match(logs[2], /^GET \/tide-prediction\/v3\/station attempt=3\/3 status=200 bytes=\d+ duration=\d+ms$/);
@@ -1037,8 +1077,9 @@ test('recordFixtures saves fetched fixtures and writes manifest-partial.json lis
   assert.equal(partial.partial, true);
   assert.equal(partial.stationCode, '0114');
   assert.equal(partial.entries.length, 2);
-  assert.equal(partial.missing.length, 28);
+  assert.equal(partial.missing.length, 29);
   assert.equal(partial.missing[0], '/tide-prediction/v3/data?stationCode=0114&date=20261127');
+  assert.equal(partial.missing[1], '/tide-prediction/v3/data?stationCode=0114&date=20261212');
   assert.equal(partial.failed.upstreamPath, '/tide-prediction/v3/data?stationCode=0114&date=20261127');
   assert.ok(logs.some(line => line.startsWith('FAIL /tide-prediction/v3/data?stationCode=0114&date=20261127 ')));
 });

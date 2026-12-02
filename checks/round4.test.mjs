@@ -287,8 +287,27 @@ test('shared light and dark capture verifies the selected map time and reference
   const mapFlow = uiTest.slice(uiTest.indexOf('let hour = app.staticTexts["map-hour"]'),
     uiTest.indexOf('capture("map-plus-3h", appearance: appearance)'));
   assert.match(mapFlow, /XCTAssertEqual\(hour\.label, "11月26日 09:00 日本時間"\)/);
-  assert.match(mapFlow, /for _ in 0\.\.<3 \{ tap\(next, in: app\) \}/);
-  assert.match(mapFlow, /XCTAssertEqual\(hour\.label, "11月26日 12:00 日本時間"\)/);
+  const windClient = swiftSource('TideCurrent', 'WeatherKitWindClient');
+  const fixtureName = /url\(forResource: "(wind-replay-[^"]+)", withExtension: "json"\)/.exec(windClient);
+  assert.ok(fixtureName, 'The map wind client must load the bundled replay');
+  const fixture = JSON.parse(readFileSync(new URL(`../Resources/${fixtureName[1]}.json`, import.meta.url), 'utf8'));
+  const epoch = /static let now = Date\(timeIntervalSince1970: ([\d_]+)\)/
+    .exec(swiftSource('TideCurrent', 'ScreenshotDemo'));
+  assert.ok(epoch, 'The map must start at the screenshot fixture clock');
+  const start = Number(epoch[1].replaceAll('_', '')) * 1000 + fixture.response.utc_offset_seconds * 1000;
+  const target = new Date(start + 3 * 3_600_000);
+  const hourly = fixture.response.hourly;
+  const index = hourly.time.indexOf(target.toISOString().slice(0, 16));
+  assert.ok(index >= 0, 'The replay must include the +3h slot');
+  const time = target.toISOString().slice(11, 16);
+  const date = `${target.getUTCMonth() + 1}月${target.getUTCDate()}日`;
+  assert.ok(mapFlow.includes(`XCTAssertEqual(hour.label, "${date} ${time} 日本時間")`));
+  assert.ok(mapFlow.includes(`${hourly.wind_speed_10m[index].toFixed(1)}m/s")`));
+  const firstStep = new Date(start).getUTCHours() + 1;
+  assert.ok(mapFlow.includes(`for selectedHour in ${firstStep}...${target.getUTCHours()} {`),
+    'Assert every hour from the start of the replay through +3h');
+  assert.match(mapFlow, /tap\(next, in: app\)\s*let selectedTime = String\(format: "%02d:00", selectedHour\)\s*let selected = NSPredicate\(format: "identifier == %@ AND label == %@",\s*"map-hour", "[^"\n]+"\)\s*let updated = app\.staticTexts\.matching\(selected\)\.firstMatch[\s\S]+?expectExists\(updated, in: app,[^\n]+\)\s*\}/,
+    'Wait for each +1h tap to reach its expected hour before sending the next tap');
   assert.match(mapFlow, /XCTAssertTrue\(reference\.label\.contains\("基準点"\)/);
   assert.match(mapFlow, /XCTAssertTrue\(reference\.label\.contains\("ノット"\)/);
   assert.match(mapFlow, /expectExists\(element\("current-map-view", in: app\), in: app,/);

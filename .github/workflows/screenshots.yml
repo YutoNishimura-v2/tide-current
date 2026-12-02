@@ -97,7 +97,8 @@ jobs:
                 git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/msil-fixtures"
               fi
             fi
-            if [ ! -s "$RUNNER_TEMP/msil-fixtures/manifest.json" ]; then
+            if [ ! -s "$RUNNER_TEMP/msil-fixtures/manifest.json" ] ||
+               ! node .github/scripts/record-ci-fixtures.mjs --verify "$RUNNER_TEMP/msil-fixtures"; then
               if [ -z "$MSIL_SUBSCRIPTION_KEY" ]; then
                 echo "MSIL_SUBSCRIPTION_KEY secret is required" >&2
                 exit 1
