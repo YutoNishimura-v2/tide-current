@@ -191,6 +191,18 @@ public enum MSILCurrent {
         let currentDirection: Double
         let currentSpeedMs: Double
         let currentSpeedKt: Double
+
+        private enum CodingKeys: String, CodingKey {
+            case currentDirection, currentSpeedMs, currentSpeedMS, currentSpeedKt
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            currentDirection = try container.decode(Double.self, forKey: .currentDirection)
+            currentSpeedMs = try container.decodeIfPresent(Double.self, forKey: .currentSpeedMs)
+                ?? container.decode(Double.self, forKey: .currentSpeedMS)
+            currentSpeedKt = try container.decode(Double.self, forKey: .currentSpeedKt)
+        }
     }
 }
 

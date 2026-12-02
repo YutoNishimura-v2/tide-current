@@ -50,7 +50,6 @@ private struct TideScreen: View {
     @State private var recoveredCatchContainer: ModelContainer?
     @State private var locationReason: String?
     @State private var isOffline = false
-    private static let sampleCurrent = try? MSILCurrentClient().tokyoBaySample()
     @State private var requestID = UUID()
     @AppStorage(PaidUpdates.selectedSpotKey) private var spotID = ""
     @AppStorage("favoriteFishingSpots") private var favoriteSpotIDs = ""
@@ -164,7 +163,7 @@ private struct TideScreen: View {
     private var visibleCurrent: MSILCurrentClient.Batch? {
         guard supportedCurrentArea != nil else { return nil }
         if currentSpotID == spot?.id, let batch { return batch }
-        return ScreenshotDemo.enabled ? nil : Self.sampleCurrent
+        return nil
     }
 
     private var visibleNowCurrent: MSILCurrentClient.Batch? {
@@ -184,7 +183,7 @@ private struct TideScreen: View {
                 return fallback
             }
         }
-        return ScreenshotDemo.enabled ? nil : Self.sampleCurrent
+        return nil
     }
 
     private func currentReferenceLocation(for spot: MSILTide.Spot, batch: MSILCurrentClient.Batch?) -> MSILCurrent.Location {
@@ -1767,7 +1766,14 @@ struct PredictionNotice: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(issue.message(for: topic)).foregroundStyle(.secondary)
+            if topic == "潮流" {
+                Text(issue.message(for: topic))
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("current-error")
+            } else {
+                Text(issue.message(for: topic))
+                    .foregroundStyle(.secondary)
+            }
             if let savedAt {
                 SavedPredictionAge(savedAt: savedAt)
             } else {

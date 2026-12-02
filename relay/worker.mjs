@@ -186,26 +186,35 @@ export class CurrentRelay {
   }
 
   async load({ areaCode, hour, tideStation, stationCode, date }, key, id) {
+    const method = 'GET';
+    const url = new URL(
+      tideStation
+        ? TIDE_STATION_UPSTREAM
+        : stationCode
+          ? TIDE_DATA_UPSTREAM
+          : UPSTREAM,
+    );
+    if (stationCode) url.search = new URLSearchParams({ stationCode, date });
+    else if (areaCode) url.search = new URLSearchParams({ areaCode, time: hour });
+    const safePath = sanitizeForLog(`${url.pathname}${url.search}`, key);
+    const startedAt = performance.now();
     try {
-      const url = new URL(
-        tideStation
-          ? TIDE_STATION_UPSTREAM
-          : stationCode
-            ? TIDE_DATA_UPSTREAM
-            : UPSTREAM,
-      );
-      if (stationCode) url.search = new URLSearchParams({ stationCode, date });
-      else if (areaCode) url.search = new URLSearchParams({ areaCode, time: hour });
       const response = await this.upstreamFetch(url, {
+        method,
         redirect: 'manual',
-        signal: AbortSignal.timeout(5_000),
+        signal: AbortSignal.timeout(10_000),
         headers: { 'Ocp-Apim-Subscription-Key': key },
       });
       if (!response.ok) {
-        await response.body?.cancel();
+        const rawError = response.body ? await boundedText(response).catch(() => '') : '';
+        const durationMs = Math.round(performance.now() - startedAt);
+        const snippet = sanitizeForLog(rawError, key).slice(0, 200);
+        console.log(`${method} ${safePath} status=${response.status} duration=${durationMs}ms${snippet ? ` body=${snippet}` : ''}`);
         throw new Error();
       }
       const raw = await boundedText(response);
+      const durationMs = Math.round(performance.now() - startedAt);
+      console.log(`${method} ${safePath} status=${response.status} duration=${durationMs}ms`);
       const trimmed = raw.trim();
       const data = JSON.parse(trimmed);
       const validShape = stationCode
@@ -219,11 +228,29 @@ export class CurrentRelay {
       const ttl = tideStation || stationCode ? DAY : HOUR;
       this.sql.exec('INSERT OR REPLACE INTO cache VALUES (?, ?, ?)', id, this.clock() + ttl, body);
       return body;
-    } catch {
+    } catch (err) {
+      if (err?.message) {
+        const durationMs = Math.round(performance.now() - startedAt);
+        const snippet = sanitizeForLog(err.message, key).slice(0, 200);
+        console.log(`${method} ${safePath} status=ERR duration=${durationMs}ms${snippet ? ` body=${snippet}` : ''}`);
+      }
       console.error('UPSTREAM_UNAVAILABLE');
       return null;
     }
   }
+}
+
+function sanitizeForLog(text, key) {
+  if (!text) return '';
+  const singleLine = String(text).replace(/[\r\n]+/g, ' ').trim();
+  if (!key) return singleLine;
+  const clean = singleLine.replaceAll(key, '[REDACTED]');
+  try {
+    if (containsSecret(clean, key)) return '[REDACTED]';
+  } catch {
+    return '[REDACTED]';
+  }
+  return clean;
 }
 
 function containsSecret(raw, key) {

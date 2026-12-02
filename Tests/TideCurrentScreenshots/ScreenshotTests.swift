@@ -39,7 +39,11 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(viewport.contains(currentTide.frame),
                       "Current tide level \(currentTide.frame) is not inside the first viewport \(viewport)")
         let current = element("current-detail", in: app)
-        XCTAssertTrue(current.waitForExistence(timeout: 12), "Live current reading missing on home")
+        if !current.waitForExistence(timeout: 12) {
+            let currentError = element("current-error", in: app)
+            let errorDetail = currentError.exists ? " (current-error: \(currentError.label))" : ""
+            XCTFail("Live current reading missing on home\(errorDetail)")
+        }
         XCTAssertTrue(element("sample-data-label", in: app).waitForNonExistence(timeout: 20),
                       "Home must not show 仮のデータ when live tide and current are loaded")
         XCTAssertFalse(element("sample-data-label", in: app).exists,

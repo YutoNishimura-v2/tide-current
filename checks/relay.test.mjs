@@ -406,3 +406,54 @@ test('CI relay handler logs handler errors before returning 500', async () => {
   assert.equal(ended, true);
   assert.deepEqual(logged, [boom]);
 });
+
+test('relay logs method, key-free path, upstream status, duration and up to 200 chars of error body without ever printing the key', async t => {
+  const stdout = t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'error', () => {});
+  const longError = `upstream error ${key} ` + 'x'.repeat(250);
+  const escapedError = JSON.stringify({ message: `secret ${key}` }).replace(key, '\\u006d' + key.slice(1));
+  const outcomes = [
+    () => Response.json(fixture, { status: 200 }),
+    () => new Response(longError, { status: 401 }),
+    () => new Response(escapedError, { status: 403 }),
+    () => { throw new Error(`fetch failed with ${key}`); },
+  ];
+  const { send } = harness(t, { upstream: () => outcomes.shift()() });
+
+  assert.equal((await send(at('202611260900'))).status, 200);
+  assert.equal((await send(at('202611261000'))).status, 502);
+  assert.equal((await send(at('202611261100'))).status, 502);
+  assert.equal((await send(at('202611261200'))).status, 502);
+
+  const lines = stdout.mock.calls.map(call => call.arguments.join(' '));
+  assert.equal(lines.length, 4);
+  for (const line of lines) {
+    assert.ok(!line.includes(key), `Key must never appear in relay log: ${line}`);
+    assert.match(line, /^GET \/tidal-current-prediction\/v3\/data\?areaCode=01&time=20261126\d{2}00 status=(?:200|401|403|ERR) duration=\d+ms/);
+  }
+  assert.match(lines[0], /status=200 duration=\d+ms$/);
+  const body1 = lines[1].split(' body=')[1];
+  assert.ok(body1 && body1.length === 200, `Expected 200-char truncated error body, got ${body1?.length}`);
+  assert.ok(body1.includes('[REDACTED]'));
+  assert.match(lines[2], /status=403 duration=\d+ms body=\[REDACTED\]$/);
+  assert.match(lines[3], /status=ERR duration=\d+ms body=fetch failed with \[REDACTED\]$/);
+});
+
+test('current fetch matches MSIL 潮流推算 v3 spec and home shows Japanese error state without sample fallback', () => {
+  const root = new URL('../', import.meta.url);
+  const currentSwift = readFileSync(new URL('Sources/TideDomain/MSILCurrent.swift', root), 'utf8');
+  const currentClientSwift = readFileSync(new URL('Sources/TideDomain/MSILCurrentClient.swift', root), 'utf8');
+  const appSwift = readFileSync(new URL('Sources/TideCurrent/TideCurrentApp.swift', root), 'utf8');
+  const uiTest = readFileSync(new URL('Tests/TideCurrentScreenshots/ScreenshotTests.swift', root), 'utf8');
+
+  assert.match(currentSwift, /path:\s*"\/current"/);
+  assert.match(currentSwift, /URLQueryItem\(name:\s*"areaCode"/);
+  assert.match(currentSwift, /URLQueryItem\(name:\s*"time"/);
+  assert.match(currentSwift, /currentSpeedMs/);
+  assert.match(currentSwift, /currentSpeedMS/);
+  assert.match(currentClientSwift, /formatter\.dateFormat\s*=\s*"yyyyMMddHH'00'"/);
+
+  assert.doesNotMatch(appSwift, /sampleCurrent/);
+  assert.match(appSwift, /topic == "潮流"[\s\S]+?accessibilityIdentifier\("current-error"\)/);
+  assert.match(uiTest, /element\("current-error", in: app\)/);
+});
