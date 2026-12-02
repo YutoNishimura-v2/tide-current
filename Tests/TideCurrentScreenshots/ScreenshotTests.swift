@@ -280,8 +280,11 @@ final class ScreenshotTests: XCTestCase {
         for adjacentHour in 11...13 {
             let slot = element("hourly-slot-\(adjacentHour)", in: app)
             expectExists(slot, in: app, "Hourly strip slot \(adjacentHour) missing", timeout: 2)
-            XCTAssertEqual(slot.frame.minY, currentSlot.frame.minY, accuracy: 1)
-            XCTAssertEqual(slot.frame.height, currentSlot.frame.height, accuracy: 1)
+            let slotFrame = slot.frame
+            let currentFrame = currentSlot.frame
+            let context = "\(adjacentHour):00 frame \(slotFrame), 09:00 frame \(currentFrame)"
+            XCTAssertEqual(slotFrame.minY, currentFrame.minY, accuracy: 1, context)
+            XCTAssertEqual(slotFrame.height, currentFrame.height, accuracy: 1, context)
         }
         capture("hourly-wind", appearance: appearance)
     }

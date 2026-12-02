@@ -22,6 +22,14 @@ const now = Date.parse('2026-11-26T00:00:00Z');
 const key = 'mock-secret-for-test-only';
 const fixture = JSON.parse(readCurrentSample());
 
+test('screenshot fixture preparation verifies coverage outside the opt-in recording branch', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/screenshots.yml', import.meta.url), 'utf8');
+  const step = workflow.match(/id: fixtures\s+[\s\S]+?(?=\s+- name: Build and capture screens)/)?.[0];
+  assert.ok(step);
+  assert.match(step, /set -eo pipefail/);
+  assert.match(step, /if \[ "\$\{RECORD_FIXTURES:-false\}" = "true" \]; then[\s\S]*?node \.github\/scripts\/record-ci-fixtures\.mjs "\$RUNNER_TEMP\/msil-fixtures"\s+else\s+git fetch[^\n]*\s+git archive[^\n]*\s+fi\s+node \.github\/scripts\/record-ci-fixtures\.mjs --verify "\$RUNNER_TEMP\/msil-fixtures"/);
+});
+
 function harness(t, { cap = 100, upstream = () => Response.json(fixture) } = {}) {
   t.mock.timers.enable({ apis: ['Date'], now });
   const database = new DatabaseSync(':memory:');
@@ -629,11 +637,14 @@ test('recordFixtures saves verbatim key-free MSIL responses with manifest coveri
   assert.ok(paths.has('/tide?stationCode=0114&date=20261126'));
   assert.ok(paths.has('/tide?stationCode=0114&date=20261127'));
   assert.ok(paths.has('/tide?stationCode=0114&date=20261212'));
+  for (const { upstreamPath } of demoRequiredRequests(manifest.stationCode)) {
+    const incomplete = { ...manifest, entries: manifest.entries.filter(entry => entry.upstreamPath !== upstreamPath) };
+    assert.throws(() => verifyManifestCoverage(incomplete, sandbox), { message: `Manifest missing upstreamPath: ${upstreamPath}` });
+  }
   const previousManifest = {
     ...manifest,
     entries: manifest.entries.filter(entry => !entry.relayPath.endsWith('date=20261212')),
   };
-  assert.throws(() => verifyManifestCoverage(previousManifest, sandbox), /missing upstreamPath.*date=20261212/);
   const requested = [];
   const refreshed = await recordFixtures({
     outDir: sandbox,
@@ -844,8 +855,6 @@ test('demoRequiredRequests matches the exact dates, areaCode, and hours requeste
 
   const actualPaths = new Set(demoRequiredRequests('0114').map(r => r.relayPath));
   assert.deepEqual(actualPaths, expectedPaths);
-  const workflow = readFileSync(new URL('.github/workflows/screenshots.yml', root), 'utf8');
-  assert.match(workflow, /if \[ ! -s "\$RUNNER_TEMP\/msil-fixtures\/manifest\.json" \] \|\|\s*! node \.github\/scripts\/record-ci-fixtures\.mjs --verify "\$RUNNER_TEMP\/msil-fixtures"; then/);
 });
 
 test('recordFixtures logs one line per request with path/status/bytes/duration and never the key', async t => {

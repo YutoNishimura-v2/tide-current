@@ -296,6 +296,30 @@ test('hourly columns reserve the same event row for turns, slack water, and unma
   assert.match(strip, /Text\(height\.map[\s\S]+?\.frame\(height: textRowHeight\)/);
 });
 
+test('hourly accessibility frames use the same top and height as the visible columns', () => {
+  const source = readRepoFile('Sources/TideCurrent/TideCurrentApp.swift');
+  const strip = source.match(/private var hourlyStrip: some View \{[\s\S]+?\.scrollTargetLayout\(\)/)?.[0];
+  assert.ok(strip);
+  assert.match(strip, /HStack\(alignment: \.top, spacing: 0\)/);
+  const rowCounts = strip.match(/let textRows = showsWindRows \? (\d+) : (\d+)/);
+  assert.ok(rowCounts);
+  assert.match(strip, /let columnHeight = CGFloat\(textRows\) \* \(textRowHeight \+ rowSpacing\) \+ directionRowHeight/);
+  assert.match(strip, /VStack\(spacing: rowSpacing\)/);
+  const [baseRows, windRows] = strip.split('if showsWindRows {');
+  const [recordedWindRows, missingWindRows] = windRows.split('} else {');
+  const countTextRows = part => [...part.matchAll(/\.frame\(height: textRowHeight\)/g)].length;
+  assert.equal([...baseRows.matchAll(/\.frame\(height: directionRowHeight\)/g)].length, 1);
+  assert.equal(Number(rowCounts[2]), countTextRows(baseRows));
+  assert.equal(Number(rowCounts[1]), countTextRows(baseRows) + countTextRows(recordedWindRows));
+  assert.equal(countTextRows(recordedWindRows), countTextRows(missingWindRows));
+  assert.match(strip, /\.frame\(height: columnHeight, alignment: \.top\)\s*\.padding\(\.vertical, 6\)/);
+  assert.match(strip, /\.accessibilityElement\(children: \.ignore\)\s*\.contentShape\(\.accessibility, Rectangle\(\)\)/);
+
+  const uiTest = readRepoFile('Tests/TideCurrentScreenshots/ScreenshotTests.swift');
+  assert.match(uiTest, /XCTAssertEqual\(slotFrame\.minY, currentFrame\.minY, accuracy: 1,/);
+  assert.match(uiTest, /XCTAssertEqual\(slotFrame\.height, currentFrame\.height, accuracy: 1,/);
+});
+
 test('Free home weather card shows current wind m/s with Pro hourly contrast, and catch entry trims duplicate optional labels', () => {
   const appSwift = readRepoFile('Sources/TideCurrent/TideCurrentApp.swift');
   assert.match(

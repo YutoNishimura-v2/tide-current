@@ -92,18 +92,18 @@ jobs:
           mkdir -p tmp/ci-logs "$RUNNER_TEMP/msil-fixtures"
           {
             printf '[%s] START fixtures\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            if [ "${RECORD_FIXTURES:-false}" != "true" ]; then
-              if git fetch --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/ci-msil-fixtures 2>/dev/null; then
-                git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/msil-fixtures"
-              fi
-            fi
-            if [ ! -s "$RUNNER_TEMP/msil-fixtures/manifest.json" ] ||
-               ! node .github/scripts/record-ci-fixtures.mjs --verify "$RUNNER_TEMP/msil-fixtures"; then
+            if [ "${RECORD_FIXTURES:-false}" = "true" ]; then
               if [ -z "$MSIL_SUBSCRIPTION_KEY" ]; then
                 echo "MSIL_SUBSCRIPTION_KEY secret is required" >&2
                 exit 1
               fi
               node .github/scripts/record-ci-fixtures.mjs "$RUNNER_TEMP/msil-fixtures"
+            else
+              git fetch --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/ci-msil-fixtures
+              git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/msil-fixtures"
+            fi
+            node .github/scripts/record-ci-fixtures.mjs --verify "$RUNNER_TEMP/msil-fixtures"
+            if [ "${RECORD_FIXTURES:-false}" = "true" ]; then
               bash .github/scripts/push-ci-fixtures.sh \
                 "$RUNNER_TEMP/msil-fixtures" "MSIL fixtures for $GITHUB_SHA"
             fi

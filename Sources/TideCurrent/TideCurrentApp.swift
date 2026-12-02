@@ -946,8 +946,14 @@ private struct UnifiedTideCurrentSection: View {
         }
     }
 
+    @ViewBuilder
     private var hourlyStrip: some View {
-        HStack(spacing: 0) {
+        let showsWindRows = isPro && windBatch != nil
+        let rowSpacing: CGFloat = 4
+        // Each column has one direction row and one gap per remaining row.
+        let textRows = showsWindRows ? 6 : 4
+        let columnHeight = CGFloat(textRows) * (textRowHeight + rowSpacing) + directionRowHeight
+        HStack(alignment: .top, spacing: 0) {
             ForEach(0..<24, id: \.self) { hour in
                 let isNow = isToday && hour == currentHour
                 let row = currentSupported ? reading(for: hour) : nil
@@ -960,7 +966,7 @@ private struct UnifiedTideCurrentSection: View {
                 } ?? ""
                 let turn = row?.isTurn == true ? "、転流" : ""
                 let slack = row?.isSlack == true ? "、潮止まり" : ""
-                VStack(spacing: 4) {
+                VStack(spacing: rowSpacing) {
                     Text(String(format: "%02d時", hour))
                         .font(.caption2.monospacedDigit())
                         .fontWeight(isNow ? .bold : .regular)
@@ -993,23 +999,25 @@ private struct UnifiedTideCurrentSection: View {
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(height == nil ? .secondary : .primary)
                         .frame(height: textRowHeight)
-                    if isPro, windBatch != nil {
-                        if let windRow {
-                            Image(systemName: "arrow.down")
-                                .rotationEffect(.degrees(windRow.directionDegrees))
-                                .font(.caption2)
-                                .foregroundStyle(.teal)
-                                .accessibilityHidden(true)
-                                .frame(height: textRowHeight)
-                            Text(String(format: "%.1fm/s", windRow.speedMs))
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 2)
-                                .frame(height: textRowHeight)
-                        } else {
-                            Color.clear.frame(height: textRowHeight)
-                            Text("—").font(.caption2).foregroundStyle(.secondary)
-                                .frame(height: textRowHeight)
+                    if showsWindRows {
+                        VStack(spacing: rowSpacing) {
+                            if let windRow {
+                                Image(systemName: "arrow.down")
+                                    .rotationEffect(.degrees(windRow.directionDegrees))
+                                    .font(.caption2)
+                                    .foregroundStyle(.teal)
+                                    .accessibilityHidden(true)
+                                    .frame(height: textRowHeight)
+                                Text(String(format: "%.1fm/s", windRow.speedMs))
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 2)
+                                    .frame(height: textRowHeight)
+                            } else {
+                                Color.clear.frame(height: textRowHeight)
+                                Text("—").font(.caption2).foregroundStyle(.secondary)
+                                    .frame(height: textRowHeight)
+                            }
                         }
                     }
                 }
@@ -1021,6 +1029,7 @@ private struct UnifiedTideCurrentSection: View {
                     let visibleCount = max(1, floor(width / slotWidth))
                     return width / visibleCount
                 }
+                .frame(height: columnHeight, alignment: .top)
                 .padding(.vertical, 6)
                 .background(isNow ? Color.red.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
                 .visualEffect { content, geometry in
@@ -1032,6 +1041,7 @@ private struct UnifiedTideCurrentSection: View {
                 }
                 .id(hour)
                 .accessibilityElement(children: .ignore)
+                .contentShape(.accessibility, Rectangle())
                 .accessibilityIdentifier("hourly-slot-\(hour)")
                 .accessibilityLabel("\(hour)時、\(speed)、\(tide)\(windVoice)\(turn)\(slack)")
             }
