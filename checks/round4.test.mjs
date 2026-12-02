@@ -296,7 +296,8 @@ test('tide chart and hourly strip identify turn markers and both wind rows', () 
 
 test('map time controls and the selected reference reading sit together beside either map', () => {
   const map = swiftSource('TideCurrent', 'CurrentMapScreen');
-  assert.match(map, /VStack\(alignment: \.leading, spacing: 8\) \{\s*if let batch = current\?\.batch \{\s*hourControls\(marks: marks\(for: batch\)\)\s*\}\s*if let prediction,[^\n]+\n\s*mapReading\(prediction\)/);
+  assert.match(map, /if let hourMarks \{ hourControls\(marks: hourMarks\) \}\s*if hasMap \{ speedLegend \}/);
+  assert.match(map, /if hasMap, let prediction \{\s*mapReading\(prediction\)\s*\}\s*if let hourMarks \{\s*CurrentHourSlider\(hour: \$hour, marks: hourMarks\)/);
   assert.match(map, /DatePicker\("予測日", selection: \$date, displayedComponents: \.date\)[\s\S]+?\.accessibilityIdentifier\("map-date"\)/);
   assert.match(map, /Text\("\\\(time\) 日本時間"\)\s*\.font\(\.headline\.monospacedDigit\(\)\)\s*\.accessibilityIdentifier\("map-hour"\)/);
   assert.match(map, /let reading = "基準点 \\\(currentArrowLabel\(point\)\)"\s*Label\(reading, systemImage: CurrentMapLandmark\.reference\.symbol\)/);
@@ -311,6 +312,12 @@ test('map time controls and the selected reference reading sit together beside e
   assert.match(map, /anchor: CurrentMapLandmark\.fishingSpot\.anchor\(fishingSpot: fishingSpot, reference: currentReference\)/);
   assert.match(outline, /landmark\.anchor\(fishingSpot: fishingSpot, reference: currentReference\)/);
   assert.match(outline, /fishingSpot\.location\.latitude < reference\.latitude[\s\S]+?self == northMarker \? \.bottom : \.top/);
+});
+
+test('the initial bay map is sized from the scroll viewport and measured header', () => {
+  const map = swiftSource('TideCurrent', 'CurrentMapScreen');
+  assert.match(map, /\.onGeometryChange\(for: CGFloat\.self\) \{ \$0\.size\.height \} action: \{ height in\s*mapHeaderHeight = height/);
+  assert.match(map, /liveMap\([^\n]+\)\s*\.containerRelativeFrame\(\.vertical\) \{ viewportHeight, _ in\s*let available = viewportHeight - Self\.topPadding - mapHeaderHeight - 2 \* Self\.sectionSpacing\s*[^\n]+\s*return min\(560, max\(170, available\.rounded\(\.down\)\)\)/);
 });
 
 test('map slider has intermediate ticks and keeps hour changes available at accessibility sizes', () => {
@@ -329,6 +336,8 @@ test('shared light and dark capture verifies the selected map time and reference
   const mapFlow = uiTest.slice(uiTest.indexOf('let hour = app.staticTexts["map-hour"]'),
     uiTest.indexOf('capture("map-plus-3h", appearance: appearance)'));
   assert.match(mapFlow, /XCTAssertEqual\(hour\.label, "09:00 日本時間"\)/);
+  assert.match(mapFlow, /let mapViewport = mapScroll\.frame\.intersection\(app\.windows\.firstMatch\.frame\)/);
+  assert.match(mapFlow, /XCTAssertGreaterThan\(map\.frame\.height, 540,/);
   assert.match(mapFlow, /XCTAssertTrue\(mapViewport\.contains\(map\.frame\)/);
   assert.match(mapFlow, /assertMapLegend\(in: app, viewport: mapViewport\)/);
   const windClient = swiftSource('TideCurrent', 'WeatherKitWindClient');

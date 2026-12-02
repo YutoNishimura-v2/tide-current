@@ -97,7 +97,8 @@ test('location denied keeps the reason above the spot header that opens the spot
 test('an offline current map keeps the selected arrows on the local outline and never goes blank', () => {
   assert.match(map, /let issue = isOffline \? PredictionIssue\.offline : current\?\.issue/);
   assert.match(map, /PredictionNotice\(issue: issue, topic: "潮流マップ", savedAt: current\?\.batch\?\.savedAt\) \{ retry \+= 1 \}/);
-  assert.match(map, /if let prediction, !prediction\.points\.isEmpty \{\s*mapReading\(prediction\)[\s\S]+?else if issue != nil \{[\s\S]+?CurrentMapPreview\(\)/);
+  assert.match(map, /let hasMap = [^\n]+prediction\?\.points\.isEmpty == false/);
+  assert.match(map, /if hasMap, let prediction \{\s*mapReading\(prediction\)[\s\S]+?else if issue != nil \{[\s\S]+?CurrentMapPreview\(\)/);
   assert.match(map, /liveMap\(points: prediction\.points, currentReference: point\?\.location\)/);
   assert.doesNotMatch(map, /CurrentMapOutline|DemoBayMap/);
   assert.match(map, /try await Self\.client\.hourly[\s\S]+?catch \{[\s\S]+?Self\.client\.cachedMap\(in: area, day: day\)[\s\S]+?savedAt: cached\.savedAt/);
@@ -202,7 +203,7 @@ test('the grid point picked on the home screen drives both map readings and turn
   assert.match(app, /let spot = chosenSpot\.flatMap[\s\S]+?Picker\("予測地点", selection: Binding\(get: \{ spot \}, set: \{ chosenSpot = \$0 \}\)\)[\s\S]+?CurrentMapScreen\(subscriptions: subscriptions, referenceSpot: spot, fishingSpot: fishingSpot/);
   assert.match(map, /currentReference: MSILCurrent\.Location\? \{ referenceSpot \?\? fishingSpot\?\.location \}/);
   assert.match(map, /mapReading\([^\n]+\n\s*let point = currentReference\.flatMap \{ MSILCurrent\.nearestPoint\(to: \$0, in: prediction\.points\)/);
-  assert.match(map, /hourControls\(marks: marks\(for: batch\)\)/);
+  assert.match(map, /let hourMarks = current\?\.batch\.map \{ marks\(for: \$0\) \}[\s\S]+?hourControls\(marks: hourMarks\)/);
   assert.match(map, /func marks\(for batch:[\s\S]+?let reference = currentReference \?\?[\s\S]+?CurrentMapDay\.marks\(for: reference, predictions: batch\.predictions\)/);
   const acrossGap = [
     { time: '202611260900', points: [{ location: selected, direction: 0, speedKt: 0.4 }] },
@@ -250,7 +251,7 @@ test('live and preview map arrows expose an individual Japanese direction and sp
 
 test('current and tide readings display the provider credit and disclaimer alongside the values', () => {
   assert.match(app, /DisclosureGroup\("予測データの出典"\)[\s\S]+?if currentBatch != nil \|\| usesMSILTides \{\s*MSILPredictionCredit\(\)/);
-  assert.match(map, /private func mapReading[\s\S]+?speedLegend[\s\S]+?MSILPredictionCredit\(\)/);
+  assert.match(map, /if hasMap \{ speedLegend \}[\s\S]+?mapReading\(prediction\)[\s\S]+?if hasMap \{\s*MSILPredictionCredit\(\)/);
   assert.match(app, /struct MSILPredictionCredit[\s\S]+?海洋状況表示システム（海しる）API[\s\S]+?海上保安庁が保証したものではありません/);
   assert.match(app, /var summary: some View[\s\S]+?\} footer: \{\s*tideAttribution\(for: nextToday == nil && nextTomorrow != nil \? followingDay \?\? table : table\)/);
   assert.doesNotMatch(app, /jmaTideCredit/);

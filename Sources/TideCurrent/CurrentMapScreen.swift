@@ -20,6 +20,7 @@ struct CurrentMapScreen: View {
     @State private var retry = 0
     @State private var tideResult: (day: String, spotID: String, table: TideTable?, issue: PredictionIssue?, savedAt: Date?)?
     @State private var windResult: (key: String, batch: HourlyWindBatch?)?
+    @State private var mapHeaderHeight: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var area: MSILCurrentArea? {
@@ -44,6 +45,8 @@ struct CurrentMapScreen: View {
                     longitudeDelta: CurrentMapDay.tokyoBayLongitudeDelta)
     )
     private static let calendar = PaidPredictions.calendar
+    private static let sectionSpacing: CGFloat = 4
+    private static let topPadding: CGFloat = 4
 
     var body: some View {
         let day = PaidPredictions.day(date)
@@ -52,22 +55,36 @@ struct CurrentMapScreen: View {
         let prediction = current?.batch?.predictions.first { $0.time == slot }
         let issue = isOffline ? PredictionIssue.offline : current?.issue
         let windBatch = windResult?.key == loadKey ? windResult?.batch : nil
+        let hourMarks = current?.batch.map { marks(for: $0) }
+        let hasMap = area != nil && plan != .free && prediction?.points.isEmpty == false
 
         ScrollView {
-            VStack(alignment: .leading, spacing: 6) {
-                if plan == .pro {
-                    HStack {
-                        DatePicker("予測日", selection: $date, displayedComponents: .date)
-                            .environment(\.calendar, Self.calendar)
-                            .environment(\.timeZone, Self.calendar.timeZone)
-                            .environment(\.locale, Locale(identifier: "ja_JP"))
-                            .frame(minHeight: 44)
-                            .accessibilityIdentifier("map-date")
-                        if current?.batch?.isSample == true {
-                            Spacer()
-                            Text("仮のデータ").font(.footnote).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: Self.sectionSpacing) {
+                VStack(alignment: .leading, spacing: Self.sectionSpacing) {
+                    if plan == .pro {
+                        HStack {
+                            DatePicker("予測日", selection: $date, displayedComponents: .date)
+                                .environment(\.calendar, Self.calendar)
+                                .environment(\.timeZone, Self.calendar.timeZone)
+                                .environment(\.locale, Locale(identifier: "ja_JP"))
+                                .frame(minHeight: 44)
+                                .accessibilityIdentifier("map-date")
+                            if current?.batch?.isSample == true {
+                                Spacer()
+                                Text("仮のデータ").font(.footnote).foregroundStyle(.secondary)
+                            }
                         }
                     }
+                    if area != nil && plan != .free {
+                        if let issue {
+                            PredictionNotice(issue: issue, topic: "潮流マップ", savedAt: current?.batch?.savedAt) { retry += 1 }
+                        }
+                        if let hourMarks { hourControls(marks: hourMarks) }
+                        if hasMap { speedLegend }
+                    }
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    mapHeaderHeight = height
                 }
 
                 if area == nil {
@@ -81,15 +98,15 @@ struct CurrentMapScreen: View {
                     .controlSize(.large)
                     .accessibilityIdentifier("map-upgrade")
                 } else {
-                    if let issue {
-                        PredictionNotice(issue: issue, topic: "潮流マップ", savedAt: current?.batch?.savedAt) { retry += 1 }
-                    }
                     VStack(alignment: .leading, spacing: 8) {
-                        if let batch = current?.batch {
-                            hourControls(marks: marks(for: batch))
-                        }
-                        if let prediction, !prediction.points.isEmpty {
+                        if hasMap, let prediction {
                             mapReading(prediction)
+                        }
+                        if let hourMarks {
+                            CurrentHourSlider(hour: $hour, marks: hourMarks) { isPlaying = false }
+                        }
+                        if hasMap {
+                            MSILPredictionCredit()
                         } else if issue != nil {
                             if current?.batch != nil {
                                 Text("選択時刻の保存データなし").font(.footnote)
@@ -113,7 +130,7 @@ struct CurrentMapScreen: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 8)
+            .padding(.top, Self.topPadding)
             .padding(.bottom, 16)
         }
         .accessibilityIdentifier("current-map-scroll")
@@ -238,9 +255,12 @@ struct CurrentMapScreen: View {
     private func mapReading(_ prediction: MSILCurrent.Prediction) -> some View {
         let point = currentReference.flatMap { MSILCurrent.nearestPoint(to: $0, in: prediction.points) }
             ?? prediction.points.first
-        speedLegend
         liveMap(points: prediction.points, currentReference: point?.location)
-            .frame(height: 560)
+            .containerRelativeFrame(.vertical) { viewportHeight, _ in
+                let available = viewportHeight - Self.topPadding - mapHeaderHeight - 2 * Self.sectionSpacing
+                // Keep the map usable when large controls leave little room in the viewport.
+                return min(560, max(170, available.rounded(.down)))
+            }
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay(alignment: .topLeading) {
                 if point != nil || fishingSpot != nil {
@@ -264,7 +284,6 @@ struct CurrentMapScreen: View {
                     .padding(8)
                 }
             }
-        MSILPredictionCredit()
     }
 
     private func marks(for batch: MSILCurrentClient.Batch) -> [CurrentMapDay.Mark] {
@@ -327,9 +346,31 @@ struct CurrentMapScreen: View {
                 Text(HourlyWindBatch.failureMessage)
                     .foregroundStyle(.secondary)
             }
-            CurrentHourSlider(hour: $hour, marks: marks) { isPlaying = false }
+            if !marks.isEmpty {
+                let selectedMark = marks.first { $0.hour == hour }
+                WrappingRow(spacing: 12) {
+                    markerLabel("潮止まり", symbol: "minus", color: .blue,
+                                selected: selectedMark?.isSlack == true)
+                        .accessibilityIdentifier("map-slack-marker")
+                    markerLabel("転流", symbol: "diamond.fill", color: .orange,
+                                selected: selectedMark?.isTurn == true)
+                        .accessibilityIdentifier("map-turn-marker")
+                }
+            }
         }
         .font(.caption)
+    }
+
+    private func markerLabel(_ name: String, symbol: String, color: Color, selected: Bool) -> some View {
+        let time = String(format: "%02d:00", hour)
+        return Label {
+            Text(selected ? "\(name) \(time)" : name)
+                .fontWeight(selected ? .semibold : .regular)
+        } icon: {
+            Image(systemName: symbol).foregroundStyle(color)
+                .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder
@@ -418,32 +459,7 @@ private struct CurrentHourSlider: View {
     private var selectedMark: CurrentMapDay.Mark? { marks.first { $0.hour == hour } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            adjustableTrack
-            if !marks.isEmpty {
-                WrappingRow(spacing: 12) {
-                    markerLabel("潮止まり", symbol: "minus", color: .blue,
-                                selected: selectedMark?.isSlack == true)
-                        .accessibilityIdentifier("map-slack-marker")
-                    markerLabel("転流", symbol: "diamond.fill", color: .orange,
-                                selected: selectedMark?.isTurn == true)
-                        .accessibilityIdentifier("map-turn-marker")
-                }
-                .font(.caption)
-            }
-        }
-    }
-
-    private func markerLabel(_ name: String, symbol: String, color: Color, selected: Bool) -> some View {
-        let time = String(format: "%02d:00", hour)
-        return Label {
-            Text(selected ? "\(name) \(time)" : name)
-                .fontWeight(selected ? .semibold : .regular)
-        } icon: {
-            Image(systemName: symbol).foregroundStyle(color)
-                .accessibilityHidden(true)
-        }
-        .accessibilityElement(children: .combine)
+        adjustableTrack
     }
 
     private var adjustableTrack: some View {
