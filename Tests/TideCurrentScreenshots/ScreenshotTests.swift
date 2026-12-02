@@ -155,9 +155,20 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(paywall.waitForNonExistence(timeout: 5), "Paywall did not dismiss")
         app.navigationBars.buttons.firstMatch.tap()
         expectExists(app.navigationBars["潮見表"], in: app, "Did not return to home after closing paywall and tapping back", timeout: 5)
-        let proWindOffer = element("hourly-wind-pro-offer", in: app)
-        // The row sits at the bottom of the hourly strip inside a lazily built List: reveal sweeps from the top.
-        reveal(proWindOffer, in: app) { app.swipeUp(velocity: .slow) }
+        // The map is below the hourly strip. Use the adjacent weather card as a landmark,
+        // then scroll toward earlier rows in small steps so the List materializes the offer.
+        let proWindOffer = app.buttons["hourly-wind-pro-offer"]
+        if !proWindOffer.isHittable {
+            reveal(weatherCard, in: app) { app.swipeDown(velocity: .slow) }
+            let list = app.collectionViews.firstMatch
+            let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.42))
+            let end = list.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.57))
+            for _ in 0..<6 {
+                if proWindOffer.isHittable { break }
+                start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+            }
+        }
+        if !proWindOffer.isHittable { fail("Free hourly wind offer missing above the weather card", in: app) }
         XCTAssertTrue(proWindOffer.label.contains("風：Proで1時間ごとに表示"),
                       "Expected Pro wind offer row in free hourly strip: \(proWindOffer.label)")
         capture("hourly-free", appearance: appearance)

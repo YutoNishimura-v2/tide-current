@@ -940,12 +940,9 @@ private struct UnifiedTideCurrentSection: View {
                         .buttonStyle(.plain)
                         .font(.footnote)
                         .foregroundStyle(Color.accentColor)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityAddTraits(.isButton)
                         .accessibilityIdentifier("hourly-wind-pro-offer")
                     }
                 }
-                .accessibilityIdentifier("hourly-strip-toggle")
             }
         }
     }
