@@ -285,10 +285,20 @@ test('screenshot capture finds the current disclosure after taking the unscrolle
   assert.doesNotMatch(uiTest, /"-tideSpotID"|"-favoriteFishingSpots"/);
 });
 
+test('tide chart and hourly strip identify turn markers and both wind rows', () => {
+  const app = swiftSource('TideCurrent', 'TideCurrentApp');
+  assert.match(app, /if !turns\.isEmpty \{\s*HStack\(spacing: 4\) \{\s*Image\(systemName: "diamond.fill"\)\s*\.foregroundStyle\(Color\.orange\)\s*\.accessibilityHidden\(true\)\s*Text\("転流"\)/);
+  assert.match(app, /"chart-slack-legend"\)[\s\S]+?if !winds\.isEmpty \{[\s\S]+?"chart-wind-change"\)[\s\S]+?\.padding\(\.top, turns\.isEmpty \? 0 : 4\)/);
+  assert.match(app, /if showsWindRows \{ windRowLabels \}\s*ScrollView\(\.horizontal\)/);
+  assert.match(app, /Text\("風向"\)\s*\.frame\(height: textRowHeight\)\s*\.accessibilityIdentifier\("hourly-wind-direction-label"\)/);
+  assert.match(app, /Text\("風速（m\/s）"\)\s*\.frame\(height: textRowHeight\)\s*\.accessibilityIdentifier\("hourly-wind-speed-label"\)/);
+});
+
 test('map time controls and the selected reference reading sit together beside either map', () => {
   const map = swiftSource('TideCurrent', 'CurrentMapScreen');
   assert.match(map, /VStack\(alignment: \.leading, spacing: 8\) \{\s*if let batch = current\?\.batch \{\s*hourControls\(marks: marks\(for: batch\)\)\s*\}\s*if let prediction,[^\n]+\n\s*mapReading\(prediction\)/);
-  assert.match(map, /Text\("[^\n]+月[^\n]+日[^\n]+日本時間"\)[\s\S]+?\.accessibilityIdentifier\("map-hour"\)/);
+  assert.match(map, /DatePicker\("予測日", selection: \$date, displayedComponents: \.date\)[\s\S]+?\.accessibilityIdentifier\("map-date"\)/);
+  assert.match(map, /Text\("\\\(time\) 日本時間"\)\s*\.font\(\.headline\.monospacedDigit\(\)\)\s*\.accessibilityIdentifier\("map-hour"\)/);
   assert.match(map, /let reading = "基準点 \\\(currentArrowLabel\(point\)\)"\s*Label\(reading, systemImage: CurrentMapLandmark\.reference\.symbol\)/);
   assert.match(map, /Label\("釣り場 \\\(fishingSpot\.name\)\", systemImage: CurrentMapLandmark\.fishingSpot\.symbol\)/);
   const outline = swiftSource('TideCurrent', 'DemoBayMap');
@@ -318,7 +328,9 @@ test('shared light and dark capture verifies the selected map time and reference
   );
   const mapFlow = uiTest.slice(uiTest.indexOf('let hour = app.staticTexts["map-hour"]'),
     uiTest.indexOf('capture("map-plus-3h", appearance: appearance)'));
-  assert.match(mapFlow, /XCTAssertEqual\(hour\.label, "11月26日 09:00 日本時間"\)/);
+  assert.match(mapFlow, /XCTAssertEqual\(hour\.label, "09:00 日本時間"\)/);
+  assert.match(mapFlow, /XCTAssertTrue\(mapViewport\.contains\(map\.frame\)/);
+  assert.match(mapFlow, /assertMapLegend\(in: app, viewport: mapViewport\)/);
   const windClient = swiftSource('TideCurrent', 'WeatherKitWindClient');
   const fixtureName = /url\(forResource: "(wind-replay-[^"]+)", withExtension: "json"\)/.exec(windClient);
   assert.ok(fixtureName, 'The map wind client must load the bundled replay');
@@ -332,8 +344,7 @@ test('shared light and dark capture verifies the selected map time and reference
   const index = hourly.time.indexOf(target.toISOString().slice(0, 16));
   assert.ok(index >= 0, 'The replay must include the +3h slot');
   const time = target.toISOString().slice(11, 16);
-  const date = `${target.getUTCMonth() + 1}月${target.getUTCDate()}日`;
-  assert.ok(mapFlow.includes(`XCTAssertEqual(hour.label, "${date} ${time} 日本時間")`));
+  assert.ok(mapFlow.includes(`XCTAssertEqual(hour.label, "${time} 日本時間")`));
   assert.ok(mapFlow.includes(`${hourly.wind_speed_10m[index].toFixed(1)}m/s")`));
   const firstStep = new Date(start).getUTCHours() + 1;
   assert.ok(mapFlow.includes(`for selectedHour in ${firstStep}...${target.getUTCHours()} {`),
@@ -366,6 +377,46 @@ test('both screenshot appearances open the paywall from the free map and verify 
   assert.match(paywallFlow, /let yearlyOption = element\("plan-yearly", in: app\)[\s\S]+?paywallViewport\.contains\(yearlyOption\.frame\)/);
   assert.match(paywallFlow, /let monthlyOption = element\("plan-monthly", in: app\)[\s\S]+?paywallViewport\.contains\(monthlyOption\.frame\)/);
   assert.match(paywallFlow, /let purchase = app\.buttons\["purchase-plan"\][\s\S]+?paywallViewport\.contains\(purchase\.frame\)[\s\S]+?XCTAssertTrue\(purchase\.isEnabled[\s\S]+?XCTAssertTrue\(purchase\.isHittable[\s\S]+?capture\("paywall", appearance: appearance\)/);
+});
+
+test('dark catch controls use opaque sRGB colours with at least 4.5:1 contrast', t => {
+  const entry = swiftSource('TideCurrent', 'CatchEntryView');
+  const sizes = /\bsizePresets = \[([0-9, ]+)\]/.exec(entry);
+  assert.ok(sizes, 'Size presets are missing');
+  const presets = sizes[1].split(',').map(Number);
+  assert.deepEqual(presets, [15, 20, 25, 30, 40, 50]);
+  assert.match(entry, /\.tint\(colorScheme == \.dark \? Color\("DarkControlLabel"\) : nil\)\s*\.listRowBackground\(colorScheme == \.dark \? Color\("DarkSpotPickerBackground"\) : nil\)/);
+  assert.match(entry, /if colorScheme == \.dark \{\s*label\s*\.foregroundStyle\(Color\("DarkControlLabel"\)\)[\s\S]+?\.background\(Color\("DarkSizePresetBackground"\), in: Capsule\(\)\)/);
+
+  const luminance = name => {
+    const { colors } = JSON.parse(readFileSync(
+      new URL(`../Sources/TideCurrent/Assets.xcassets/${name}.colorset/Contents.json`, import.meta.url), 'utf8',
+    ));
+    const dark = colors.find(entry => entry.appearances?.some(
+      appearance => appearance.appearance === 'luminosity' && appearance.value === 'dark',
+    ));
+    const { 'color-space': colorSpace, components } = (dark ?? colors.find(entry => !entry.appearances)).color;
+    assert.equal(colorSpace, 'srgb');
+    assert.equal(Number(components.alpha), 1);
+    const [red, green, blue] = ['red', 'green', 'blue'].map(channel => {
+      const value = Number(components[channel]);
+      assert.ok(value >= 0 && value <= 1);
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  };
+
+  const foreground = luminance('DarkControlLabel');
+  const chipBackground = luminance('DarkSizePresetBackground');
+  const spotBackground = luminance('DarkSpotPickerBackground');
+  const controls = presets.map(size => [`${size} cm`, chipBackground]);
+  controls.push(['釣り場', spotBackground]);
+  for (const [label, background] of controls) {
+    const ratio = (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
+    const measurement = `${label} ${ratio.toFixed(2)}:1`;
+    t.diagnostic(measurement);
+    assert.ok(ratio >= 4.5, measurement);
+  }
 });
 
 test('paywall purchase button is a high-contrast filled primary button pinned below the form with safeAreaInset', () => {

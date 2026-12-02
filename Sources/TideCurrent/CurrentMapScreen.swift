@@ -51,6 +51,7 @@ struct CurrentMapScreen: View {
         let slot = day.replacingOccurrences(of: "-", with: "") + String(format: "%02d00", hour)
         let prediction = current?.batch?.predictions.first { $0.time == slot }
         let issue = isOffline ? PredictionIssue.offline : current?.issue
+        let windBatch = windResult?.key == loadKey ? windResult?.batch : nil
 
         ScrollView {
             VStack(alignment: .leading, spacing: 6) {
@@ -61,13 +62,11 @@ struct CurrentMapScreen: View {
                             .environment(\.timeZone, Self.calendar.timeZone)
                             .environment(\.locale, Locale(identifier: "ja_JP"))
                             .frame(minHeight: 44)
+                            .accessibilityIdentifier("map-date")
                         if current?.batch?.isSample == true {
                             Spacer()
                             Text("仮のデータ").font(.footnote).foregroundStyle(.secondary)
                         }
-                    }
-                    if let fishingSpot {
-                        tidePanel(for: fishingSpot, day: day)
                     }
                 }
 
@@ -84,8 +83,6 @@ struct CurrentMapScreen: View {
                 } else {
                     if let issue {
                         PredictionNotice(issue: issue, topic: "潮流マップ", savedAt: current?.batch?.savedAt) { retry += 1 }
-                    } else if let savedAt = current?.batch?.savedAt {
-                        SavedPredictionAge(savedAt: savedAt)
                     }
                     VStack(alignment: .leading, spacing: 8) {
                         if let batch = current?.batch {
@@ -104,10 +101,22 @@ struct CurrentMapScreen: View {
                             ProgressView("潮流を読み込み中")
                         }
                     }
+                    if issue == nil, let savedAt = current?.batch?.savedAt {
+                        SavedPredictionAge(savedAt: savedAt)
+                    }
+                    if let windBatch, windBatch.wind(for: day, hour: hour) != nil {
+                        windCredit(for: windBatch, day: day)
+                    }
+                }
+                if plan == .pro, let fishingSpot {
+                    tidePanel(for: fishingSpot, day: day)
                 }
             }
-            .padding()
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 16)
         }
+        .accessibilityIdentifier("current-map-scroll")
         .navigationTitle(plan == .pro ? "潮汐・潮流" : "東京湾の潮流マップ")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: plan == .pro ? loadKey : nil) {
@@ -231,7 +240,7 @@ struct CurrentMapScreen: View {
             ?? prediction.points.first
         speedLegend
         liveMap(points: prediction.points, currentReference: point?.location)
-            .frame(height: 540)
+            .frame(height: 560)
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay(alignment: .topLeading) {
                 if point != nil || fishingSpot != nil {
@@ -276,26 +285,29 @@ struct CurrentMapScreen: View {
         let windLoaded = windResult?.key == loadKey
         let windBatch = windLoaded ? windResult?.batch : nil
         let wind = windBatch?.wind(for: dayString, hour: hour)
-        let month = Self.calendar.component(.month, from: date)
-        let day = Self.calendar.component(.day, from: date)
         let time = String(format: "%02d:00", hour)
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-            : AnyLayout(HStackLayout(spacing: 6))
         return VStack(alignment: .leading, spacing: 4) {
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                : AnyLayout(HStackLayout(spacing: 6))
             layout {
-                Text("\(month)月\(day)日 \(time) 日本時間")
-                    .font(.headline.monospacedDigit())
-                    .accessibilityIdentifier("map-hour")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { selectedTime(time, wind: wind) }
+                    VStack(alignment: .leading, spacing: 2) { selectedTime(time, wind: wind) }
+                }
                 if !dynamicTypeSize.isAccessibilitySize { Spacer() }
                 Button {
                     isPlaying = false
                     hour = min(CurrentMapDay.hours.upperBound, hour + 1)
                 } label: {
                     Text("＋1時間")
+                        .padding(.horizontal, 12)
                         .frame(minWidth: 44, minHeight: 44)
+                        .background(.quaternary, in: Capsule())
+                        .contentShape(Capsule())
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.plain)
+                .foregroundStyle(.primary)
                 .accessibilityLabel("1時間進める")
                 .accessibilityIdentifier("map-next-hour")
                 .disabled(hour == CurrentMapDay.hours.upperBound)
@@ -304,17 +316,14 @@ struct CurrentMapScreen: View {
                 } label: {
                     Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                         .frame(minWidth: 44, minHeight: 44)
+                        .background(.quaternary, in: Capsule())
+                        .contentShape(Capsule())
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.plain)
+                .foregroundStyle(.primary)
                 .accessibilityLabel(isPlaying ? "一時停止" : "再生")
             }
-            if let wind {
-                Text("風：\(HourlyWind.directionLabel(degrees: wind.directionDegrees)) \(String(format: "%.1f", wind.speedMs))m/s")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("map-wind-reading")
-                if let windBatch { windCredit(for: windBatch, day: dayString) }
-            } else if windLoaded {
+            if wind == nil, windLoaded {
                 Text(HourlyWindBatch.failureMessage)
                     .foregroundStyle(.secondary)
             }
@@ -323,19 +332,36 @@ struct CurrentMapScreen: View {
         .font(.caption)
     }
 
+    @ViewBuilder
+    private func selectedTime(_ time: String, wind: HourlyWind?) -> some View {
+        Text("\(time) 日本時間")
+            .font(.headline.monospacedDigit())
+            .accessibilityIdentifier("map-hour")
+        if let wind {
+            Text("風：\(HourlyWind.directionLabel(degrees: wind.directionDegrees)) \(String(format: "%.1f", wind.speedMs))m/s")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("map-wind-reading")
+        }
+    }
+
     private var speedLegend: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("流速（ノット）").foregroundStyle(.secondary)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    speedLegendItems
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    speedLegendItems
-                }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                speedLegendTitle
+                speedLegendItems
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                speedLegendTitle
+                WrappingRow(spacing: 8) { speedLegendItems }
             }
         }
         .font(.caption)
+    }
+
+    private var speedLegendTitle: some View {
+        Text("流速（ノット）").foregroundStyle(.secondary)
+            .accessibilityIdentifier("map-speed-legend-title")
     }
 
     @ViewBuilder private var speedLegendItems: some View {

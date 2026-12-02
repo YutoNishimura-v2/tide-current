@@ -862,8 +862,14 @@ private struct UnifiedTideCurrentSection: View {
     let onOpenPaywall: () -> Void
 
     @ScaledMetric(relativeTo: .caption2) private var slotWidth: CGFloat = 56
+    @ScaledMetric(relativeTo: .caption2) private var windSlotWidth: CGFloat = 48
     @ScaledMetric(relativeTo: .caption2) private var textRowHeight: CGFloat = 16
     @ScaledMetric(relativeTo: .caption) private var directionRowHeight: CGFloat = 16
+    private let rowSpacing: CGFloat = 4
+    private let columnPadding: CGFloat = 6
+    private let stripPadding: CGFloat = 4
+    private var showsWindRows: Bool { isPro && windBatch != nil }
+    private var tideRowsHeight: CGFloat { 4 * (textRowHeight + rowSpacing) + directionRowHeight }
     @State private var expanded = ScreenshotDemo.pro || ScreenshotDemo.paywall
     private var currentHour: Int { max(0, min(23, referenceMinute / 60)) }
 
@@ -888,20 +894,23 @@ private struct UnifiedTideCurrentSection: View {
                 DisclosureGroup("1時間ごとの潮位・潮流", isExpanded: $expanded) {
                     VStack(alignment: .leading, spacing: 4) {
                         ScrollViewReader { proxy in
-                            ScrollView(.horizontal) {
-                                hourlyStrip
-                                    .padding(.vertical, 4)
-                            }
-                            .scrollTargetBehavior(.viewAligned)
-                            .clipped()
-                            .onAppear {
-                                proxy.scrollTo(currentHour, anchor: .leading)
-                            }
-                            .onChange(of: spot.id) { _, _ in
-                                proxy.scrollTo(currentHour, anchor: .leading)
-                            }
-                            .onChange(of: day) { _, _ in
-                                proxy.scrollTo(currentHour, anchor: .leading)
+                            HStack(alignment: .top, spacing: 8) {
+                                if showsWindRows { windRowLabels }
+                                ScrollView(.horizontal) {
+                                    hourlyStrip
+                                        .padding(.vertical, stripPadding)
+                                }
+                                .scrollTargetBehavior(.viewAligned)
+                                .clipped()
+                                .onAppear {
+                                    proxy.scrollTo(currentHour, anchor: .leading)
+                                }
+                                .onChange(of: spot.id) { _, _ in
+                                    proxy.scrollTo(currentHour, anchor: .leading)
+                                }
+                                .onChange(of: day) { _, _ in
+                                    proxy.scrollTo(currentHour, anchor: .leading)
+                                }
                             }
                         }
                         Label("横にスクロール", systemImage: "arrow.left.and.right")
@@ -946,13 +955,28 @@ private struct UnifiedTideCurrentSection: View {
         }
     }
 
+    private var windRowLabels: some View {
+        VStack(alignment: .leading, spacing: rowSpacing) {
+            Color.clear.frame(width: 0, height: tideRowsHeight)
+                .accessibilityHidden(true)
+            Text("風向")
+                .frame(height: textRowHeight)
+                .accessibilityIdentifier("hourly-wind-direction-label")
+            Text("風速（m/s）")
+                .frame(height: textRowHeight)
+                .accessibilityIdentifier("hourly-wind-speed-label")
+        }
+        .font(.caption2)
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .fixedSize(horizontal: true, vertical: false)
+        .padding(.top, columnPadding + stripPadding)
+    }
+
     @ViewBuilder
     private var hourlyStrip: some View {
-        let showsWindRows = isPro && windBatch != nil
-        let rowSpacing: CGFloat = 4
-        // Each column has one direction row and one gap per remaining row.
-        let textRows = showsWindRows ? 6 : 4
-        let columnHeight = CGFloat(textRows) * (textRowHeight + rowSpacing) + directionRowHeight
+        let columnHeight = tideRowsHeight + (showsWindRows ? 2 * (textRowHeight + rowSpacing) : 0)
         HStack(alignment: .top, spacing: 0) {
             ForEach(0..<24, id: \.self) { hour in
                 let isNow = isToday && hour == currentHour
@@ -1026,11 +1050,12 @@ private struct UnifiedTideCurrentSection: View {
                 .padding(.horizontal, 2)
                 .containerRelativeFrame(.horizontal) { width, _ in
                     // An integral number of slots must also fit at the trailing scroll limit.
-                    let visibleCount = max(1, floor(width / slotWidth))
+                    let minimumWidth = showsWindRows ? windSlotWidth : slotWidth
+                    let visibleCount = max(1, floor(width / minimumWidth))
                     return width / visibleCount
                 }
                 .frame(height: columnHeight, alignment: .top)
-                .padding(.vertical, 6)
+                .padding(.vertical, columnPadding)
                 .background(isNow ? Color.red.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
                 .visualEffect { content, geometry in
                     let space = NamedCoordinateSpace.scrollView(axis: .horizontal)
@@ -1307,31 +1332,36 @@ private struct TideDayChart: View {
                     .accessibilityIdentifier("current-tide-level")
             }
             chart(events: events, slackTurns: turns, winds: winds)
-            if !turns.isEmpty || !winds.isEmpty {
+            if !turns.isEmpty {
+                HStack(spacing: 4) {
+                    Image(systemName: "diamond.fill")
+                        .foregroundStyle(Color.orange)
+                        .accessibilityHidden(true)
+                    Text("転流").foregroundStyle(.secondary)
+                }
+                .font(.caption2)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("chart-slack-legend")
+            }
+            if !winds.isEmpty {
                 WrappingRow(spacing: 8) {
-                    if !turns.isEmpty {
-                        Label("転流", systemImage: "diamond.fill")
-                            .foregroundStyle(Color.orange)
-                            .accessibilityIdentifier("chart-slack-legend")
-                    }
-                    if !winds.isEmpty {
-                        Text("風速（m/s）")
-                            .foregroundStyle(.secondary)
-                            .accessibilityIdentifier("chart-wind-change")
-                        ForEach(winds.indices, id: \.self) { index in
-                            let snapshot = winds[index]
-                            let speed = String(format: "%.1f", snapshot.wind.speedMs)
-                            VStack(spacing: 1) {
-                                Text("\(snapshot.hour)時")
-                                Text(speed).foregroundStyle(.primary)
-                            }
-                            .foregroundStyle(.secondary)
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel("\(snapshot.hour)時、秒速 \(speed)メートル")
+                    Text("風速（m/s）")
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("chart-wind-change")
+                    ForEach(winds.indices, id: \.self) { index in
+                        let snapshot = winds[index]
+                        let speed = String(format: "%.1f", snapshot.wind.speedMs)
+                        VStack(spacing: 1) {
+                            Text("\(snapshot.hour)時")
+                            Text(speed).foregroundStyle(.primary)
                         }
+                        .foregroundStyle(.secondary)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(snapshot.hour)時、秒速 \(speed)メートル")
                     }
                 }
                 .font(.caption2.monospacedDigit())
+                .padding(.top, turns.isEmpty ? 0 : 4)
             }
             if dynamicTypeSize.isAccessibilitySize {
                 ForEach(events, id: \.minute) { event in

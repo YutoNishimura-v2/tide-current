@@ -230,8 +230,9 @@ test('home line, slack/wind chart marks, rule docs, and sample-wind exclusion ar
   const chart = app.match(/private struct TideDayChart: View \{[\s\S]+?\n\}/)?.[0];
   assert.ok(chart, 'TideDayChart must exist');
   assert.match(chart, /ForEach\(slackTurns\)[\s\S]+?\.symbol\(\.diamond\)/);
-  assert.match(chart, /Label\("転流", systemImage: "diamond\.fill"\)/);
-  assert.doesNotMatch(chart, /Text\("転流|\.annotation\(/);
+  assert.match(chart, /HStack\(spacing: 4\) \{\s*Image\(systemName: "diamond\.fill"\)\s*\.foregroundStyle\(Color\.orange\)\s*\.accessibilityHidden\(true\)\s*Text\("転流"\)/);
+  assert.equal((chart.match(/Text\("転流"\)/g) ?? []).length, 1);
+  assert.doesNotMatch(chart, /\.annotation\(/);
   assert.match(chart, /guard isPro, let windBatch, !windBatch\.isSample else \{ return \[\] \}/);
   assert.match(chart, /\.accessibilityIdentifier\("chart-wind-change"\)/);
   assert.doesNotMatch(chart, /仮のデータ/);

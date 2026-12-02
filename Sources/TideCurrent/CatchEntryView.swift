@@ -16,6 +16,7 @@ struct CatchEntryView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
+    @Environment(\.colorScheme) private var colorScheme
     @State private var date = ScreenshotDemo.referenceTime
     @State private var spot: Spot?
     @State private var pin: MSILCurrent.Location?
@@ -66,6 +67,9 @@ struct CatchEntryView: View {
                         Text("地図で選ぶ").tag(Optional(Spot.pin))
                     }
                     .pickerStyle(.menu)
+                    .tint(colorScheme == .dark ? Color("DarkControlLabel") : nil)
+                    .listRowBackground(colorScheme == .dark ? Color("DarkSpotPickerBackground") : nil)
+                    .accessibilityIdentifier("catch-spot-picker")
                     if spot == .pin { pinMap }
                 }
 
@@ -151,7 +155,10 @@ struct CatchEntryView: View {
     private var sizePresetsRow: some View {
         WrappingRow(spacing: 8) {
             ForEach(Self.sizePresets, id: \.self) { preset in
-                if Double(size.trimmingCharacters(in: .whitespaces)) == Double(preset) {
+                let selected = Double(size.trimmingCharacters(in: .whitespaces)) == Double(preset)
+                if colorScheme == .dark {
+                    sizePreset(preset, selected: selected).buttonStyle(.plain)
+                } else if selected {
                     sizePreset(preset).buttonStyle(.borderedProminent)
                 } else {
                     sizePreset(preset).buttonStyle(.bordered)
@@ -161,14 +168,28 @@ struct CatchEntryView: View {
         .padding(.vertical, 4)
     }
 
-    private func sizePreset(_ preset: Int) -> some View {
+    private func sizePreset(_ preset: Int, selected: Bool = false) -> some View {
         Button {
             size = "\(preset)"
         } label: {
-            Text("\(preset) cm")
+            let label = Text("\(preset) cm")
                 .font(.body)
                 .frame(minHeight: 44)
+            if colorScheme == .dark {
+                label
+                    .foregroundStyle(Color("DarkControlLabel"))
+                    .padding(.horizontal, 12)
+                    .frame(minWidth: 44)
+                    .background(Color("DarkSizePresetBackground"), in: Capsule())
+                    .overlay {
+                        if selected { Capsule().strokeBorder(Color("DarkControlLabel"), lineWidth: 2) }
+                    }
+                    .contentShape(Capsule())
+            } else {
+                label
+            }
         }
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("size-preset-\(preset)")
     }
 

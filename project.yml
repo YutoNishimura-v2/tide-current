@@ -37,7 +37,10 @@ targets:
   TideCurrentScreenshots:
     type: bundle.ui-testing
     platform: iOS
-    sources: [Tests/TideCurrentScreenshots]
+    sources:
+      - path: Tests/TideCurrentScreenshots
+      - path: Sources/TideCurrent/Assets.xcassets
+        buildPhase: resources
     dependencies:
       - target: TideCurrent
     settings:

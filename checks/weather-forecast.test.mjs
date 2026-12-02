@@ -268,31 +268,35 @@ test('Hourly and map layouts avoid clipping at 390pt', () => {
   const slotMatch = appSwift.match(/@ScaledMetric\(relativeTo: \.caption2\) private var slotWidth: CGFloat = (\d+)/);
   assert.ok(slotMatch, 'Expected ScaledMetric slotWidth in UnifiedTideCurrentSection');
   assert.ok(Number(slotMatch[1]) >= 54, `Expected widened slotWidth >= 54, got ${slotMatch[1]}`);
-  assert.match(appSwift, /ScrollView\(\.horizontal\) \{\s*hourlyStrip\s*\.padding\(\.vertical, 4\)\s*\}\s*\.scrollTargetBehavior\(\.viewAligned\)/);
+  assert.match(appSwift, /private let stripPadding: CGFloat = 4/);
+  assert.match(appSwift, /ScrollView\(\.horizontal\) \{\s*hourlyStrip\s*\.padding\(\.vertical, stripPadding\)\s*\}\s*\.scrollTargetBehavior\(\.viewAligned\)/);
   assert.match(appSwift, /proxy\.scrollTo\(currentHour, anchor: \.leading\)/);
   assert.match(appSwift, /Label\("横にスクロール", systemImage: "arrow\.left\.and\.right"\)/);
   assert.match(appSwift, /private var hourlyStrip:[\s\S]*?\.scrollTargetLayout\(\)/);
   assert.match(appSwift, /String\(format: "%\.1fm\/s", windRow\.speedMs\)\)\s*\.font\(\.caption2\.monospacedDigit\(\)\)\s*\.foregroundStyle\(\.secondary\)\s*\.padding\(\.horizontal, 2\)/);
-  assert.match(appSwift, /\.minimumScaleFactor\(0\.7\)\s*\.padding\(\.horizontal, 2\)\s*\.containerRelativeFrame\(\.horizontal\)[\s\S]*?let visibleCount = max\(1, floor\(width \/ slotWidth\)\)\s*return width \/ visibleCount/);
+  assert.match(appSwift, /@ScaledMetric\(relativeTo: \.caption2\) private var windSlotWidth: CGFloat = 48/);
+  assert.match(appSwift, /\.minimumScaleFactor\(0\.7\)\s*\.padding\(\.horizontal, 2\)\s*\.containerRelativeFrame\(\.horizontal\)[\s\S]*?let minimumWidth = showsWindRows \? windSlotWidth : slotWidth\s*let visibleCount = max\(1, floor\(width \/ minimumWidth\)\)\s*return width \/ visibleCount/);
 
   const mapSwift = readRepoFile('Sources/TideCurrent/CurrentMapScreen.swift');
   assert.match(mapSwift, /private func mapReading[\s\S]*?\n\s*speedLegend\s*\n\s*liveMap\(points: prediction\.points/);
-  assert.match(mapSwift, /private var speedLegend: some View \{[\s\S]*?ViewThatFits\(in: \.horizontal\) \{\s*HStack\(spacing: 8\) \{\s*speedLegendItems\s*\}/);
+  assert.match(mapSwift, /private var speedLegend: some View \{\s*ViewThatFits\(in: \.horizontal\) \{\s*HStack\(spacing: 8\) \{\s*speedLegendTitle\s*speedLegendItems\s*\}\s*VStack\(alignment: \.leading, spacing: 4\) \{\s*speedLegendTitle\s*WrappingRow\(spacing: 8\) \{ speedLegendItems \}/);
+  assert.match(mapSwift, /Text\("流速（ノット）"\)/);
   assert.match(mapSwift, /ForEach\(CurrentMapDay\.SpeedStep\.allCases/);
   assert.match(mapSwift, /case \.underHalf: "0\.5未満"/);
   assert.match(mapSwift, /case \.halfToOne: "0\.5-1"/);
   assert.match(mapSwift, /case \.oneToTwo: "1-2"/);
   assert.match(mapSwift, /case \.twoOrMore: "2以上"/);
 
-  // At 390pt, all four classes fit in one row even at the inset width used by the previous overlay.
+  // Estimate the width of the title and all four classes at default text size.
   const maxAvailableWidth = 390 - 16 - 16;
+  const titleWidth = 7 * 12; // Seven full-width characters at caption (12pt).
   const arrowWidths = [10, 14, 18, 22].map(size => size + 4);
   const labelWidths = [44, 32, 22, 34]; // 0.5未満, 0.5-1, 1-2, 2以上 at caption (12pt)
   const itemWidths = arrowWidths.map((w, i) => w + 3 + labelWidths[i]);
-  const totalLegendRowWidth = itemWidths.reduce((a, b) => a + b, 0) + 8 * 3;
+  const totalLegendRowWidth = titleWidth + itemWidths.reduce((a, b) => a + b, 0) + 8 * 4;
   assert.ok(
     totalLegendRowWidth <= maxAvailableWidth,
-    `One-row speed legend (${totalLegendRowWidth}pt) must fit inside 390pt overlay (${maxAvailableWidth}pt)`,
+    `Estimated speed legend width (${totalLegendRowWidth}pt) must fit within ${maxAvailableWidth}pt`,
   );
 });
 
@@ -310,18 +314,26 @@ test('hourly accessibility frames use the same top and height as the visible col
   const strip = source.match(/private var hourlyStrip: some View \{[\s\S]+?\.scrollTargetLayout\(\)/)?.[0];
   assert.ok(strip);
   assert.match(strip, /HStack\(alignment: \.top, spacing: 0\)/);
-  const rowCounts = strip.match(/let textRows = showsWindRows \? (\d+) : (\d+)/);
-  assert.ok(rowCounts);
-  assert.match(strip, /let columnHeight = CGFloat\(textRows\) \* \(textRowHeight \+ rowSpacing\) \+ directionRowHeight/);
+  const tideRowCount = source.match(/private var tideRowsHeight: CGFloat \{ (\d+) \* \(textRowHeight \+ rowSpacing\) \+ directionRowHeight \}/);
+  const windRowCount = strip.match(/let columnHeight = tideRowsHeight \+ \(showsWindRows \? (\d+) \* \(textRowHeight \+ rowSpacing\) : 0\)/);
+  assert.ok(tideRowCount);
+  assert.ok(windRowCount);
   assert.match(strip, /VStack\(spacing: rowSpacing\)/);
   const [baseRows, windRows] = strip.split('if showsWindRows {');
+  assert.match(windRows, /^\s*VStack\(spacing: rowSpacing\) \{\s*if let windRow/);
   const [recordedWindRows, missingWindRows] = windRows.split('} else {');
   const countTextRows = part => [...part.matchAll(/\.frame\(height: textRowHeight\)/g)].length;
   assert.equal([...baseRows.matchAll(/\.frame\(height: directionRowHeight\)/g)].length, 1);
-  assert.equal(Number(rowCounts[2]), countTextRows(baseRows));
-  assert.equal(Number(rowCounts[1]), countTextRows(baseRows) + countTextRows(recordedWindRows));
+  assert.equal(Number(tideRowCount[1]), countTextRows(baseRows));
+  assert.equal(Number(windRowCount[1]), countTextRows(recordedWindRows));
   assert.equal(countTextRows(recordedWindRows), countTextRows(missingWindRows));
-  assert.match(strip, /\.frame\(height: columnHeight, alignment: \.top\)\s*\.padding\(\.vertical, 6\)/);
+  const labels = source.match(/private var windRowLabels: some View \{[\s\S]+?\n    \}/)?.[0];
+  assert.ok(labels);
+  assert.match(labels, /VStack\(alignment: \.leading, spacing: rowSpacing\) \{\s*Color\.clear\.frame\(width: 0, height: tideRowsHeight\)/);
+  assert.equal(countTextRows(labels), Number(windRowCount[1]));
+  assert.match(labels, /\.padding\(\.top, columnPadding \+ stripPadding\)/);
+  assert.match(source, /private let columnPadding: CGFloat = 6/);
+  assert.match(strip, /\.frame\(height: columnHeight, alignment: \.top\)\s*\.padding\(\.vertical, columnPadding\)/);
   assert.match(strip, /\.accessibilityElement\(children: \.ignore\)\s*\.contentShape\(\.accessibility, Rectangle\(\)\)/);
 
   const uiTest = readRepoFile('Tests/TideCurrentScreenshots/ScreenshotTests.swift');

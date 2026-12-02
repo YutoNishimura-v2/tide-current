@@ -53,6 +53,34 @@ final class ScreenshotTests: XCTestCase {
     }
 
     @MainActor
+    func testDarkCatchControlAssetContrast() throws {
+        let bundle = Bundle(for: type(of: self))
+        let dark = UITraitCollection(userInterfaceStyle: .dark)
+        func luminance(_ name: String) throws -> CGFloat {
+            let color = try XCTUnwrap(UIColor(named: name, in: bundle, compatibleWith: dark))
+            var red: CGFloat = 0
+            var green: CGFloat = 0
+            var blue: CGFloat = 0
+            var alpha: CGFloat = 0
+            XCTAssertTrue(color.getRed(&red, green: &green, blue: &blue, alpha: &alpha))
+            XCTAssertEqual(alpha, 1, name)
+            func linear(_ channel: CGFloat) -> CGFloat {
+                channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+        }
+        let foreground = try luminance("DarkControlLabel")
+        let controls = [15, 20, 25, 30, 40, 50].map { ("\($0) cm", "DarkSizePresetBackground") }
+            + [("釣り場", "DarkSpotPickerBackground")]
+        for (label, backgroundAsset) in controls {
+            let background = try luminance(backgroundAsset)
+            let ratio = (max(foreground, background) + 0.05) / (min(foreground, background) + 0.05)
+            print("\(label): \(String(format: "%.2f", ratio)):1")
+            XCTAssertGreaterThanOrEqual(ratio, 4.5, label)
+        }
+    }
+
+    @MainActor
     private func captureScreens(appearance: String) {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -91,6 +119,15 @@ final class ScreenshotTests: XCTestCase {
                       "Home must not show 仮のデータ when live tide and current are loaded")
         XCTAssertFalse(element("sample-data-label", in: app).exists,
                        "Home must not show 仮のデータ when live tide and current are loaded")
+        let turnLegend = element("chart-slack-legend", in: app)
+        let chartWind = element("chart-wind-change", in: app)
+        expectExists(turnLegend, in: app, "Chart turn legend missing", timeout: 5)
+        expectExists(chartWind, in: app, "Chart wind row missing", timeout: 5)
+        XCTAssertEqual(turnLegend.label, "転流")
+        XCTAssertEqual(chartWind.label, "風速（m/s）")
+        XCTAssertTrue(viewport.contains(turnLegend.frame) && viewport.contains(chartWind.frame))
+        XCTAssertGreaterThanOrEqual(turnLegend.frame.minY, chart.frame.maxY)
+        XCTAssertLessThan(turnLegend.frame.maxY, chartWind.frame.minY)
         capture("home", appearance: appearance)
 
         let weatherCard = element("weather-card", in: app)
@@ -147,10 +184,22 @@ final class ScreenshotTests: XCTestCase {
         tap(element("current-map", in: app), in: app)
         let hour = app.staticTexts["map-hour"]
         expectExists(hour, in: app, "Expected element missing", timeout: 12)
-        XCTAssertEqual(hour.label, "11月26日 09:00 日本時間")
+        XCTAssertEqual(hour.label, "09:00 日本時間")
+        let date = element("map-date", in: app)
+        expectExists(date, in: app, "Map date picker missing", timeout: 5)
+        let map = element("current-map-view", in: app)
+        let mapScroll = app.scrollViews["current-map-scroll"]
+        expectExists(map, in: app, "Initial map missing", timeout: 8)
+        expectExists(mapScroll, in: app, "Map viewport missing", timeout: 5)
         let mapWind = element("map-wind-reading", in: app)
         expectExists(mapWind, in: app, "Pro map wind line missing", timeout: 5)
         XCTAssertEqual(mapWind.label, "風：北北西 1.8m/s")
+        let mapViewport = mapScroll.frame.intersection(app.windows.firstMatch.frame)
+        XCTAssertGreaterThan(map.frame.height, 540, "The bay map must be taller than before")
+        XCTAssertTrue(mapViewport.contains(map.frame), "Initial map bottom is clipped: \(map.frame)")
+        XCTAssertTrue(mapViewport.contains(date.frame) && mapViewport.contains(hour.frame))
+        XCTAssertLessThanOrEqual(date.frame.maxY, hour.frame.minY)
+        assertMapLegend(in: app, viewport: mapViewport)
         assertReplayWindCredit(element("wind-source-time", in: app), in: app)
         let next = app.buttons["map-next-hour"]
         for selectedHour in 10...12 {
@@ -162,7 +211,7 @@ final class ScreenshotTests: XCTestCase {
             tap(next, in: app)
             let selectedTime = String(format: "%02d:00", selectedHour)
             let selected = NSPredicate(format: "identifier == %@ AND label == %@",
-                                       "map-hour", "11月26日 \(selectedTime) 日本時間")
+                                       "map-hour", "\(selectedTime) 日本時間")
             let updated = app.staticTexts.matching(selected).firstMatch
             // Retry one missed tap only while the previous hour is still selected.
             if !updated.waitForExistence(timeout: 3), hour.label == previousLabel {
@@ -170,7 +219,7 @@ final class ScreenshotTests: XCTestCase {
             }
             expectExists(updated, in: app, "Map hour did not advance to \(selectedTime)", timeout: 5)
         }
-        XCTAssertEqual(hour.label, "11月26日 12:00 日本時間")
+        XCTAssertEqual(hour.label, "12:00 日本時間")
         XCTAssertEqual(mapWind.label, "風：北北西 0.8m/s")
         for (id, name) in [("map-slack-marker", "潮止まり"), ("map-turn-marker", "転流")] {
             let marker = element(id, in: app)
@@ -192,13 +241,8 @@ final class ScreenshotTests: XCTestCase {
         expectExists(element("current-map-view", in: app), in: app, "MapKit base map missing", timeout: 8)
         expectExists(element("map-spot-pin", in: app), in: app, "Spot pin missing on map", timeout: 8)
         expectExists(element("map-current-arrow", in: app), in: app, "Current arrow missing on map", timeout: 8)
-        let mapViewport = app.windows.firstMatch.frame
-        for speedClass in 0..<4 {
-            let legend = element("map-speed-class-\(speedClass)", in: app)
-            expectExists(legend, in: app, "Map speed class \(speedClass) missing", timeout: 2)
-            XCTAssertTrue(legend.isHittable && mapViewport.contains(legend.frame),
-                          "Map speed class \(speedClass) is clipped: \(legend.frame)")
-        }
+        assertMapLegend(in: app, viewport: mapViewport)
+        XCTAssertTrue(mapViewport.contains(map.frame), "Selected-hour map bottom is clipped: \(map.frame)")
         capture("map-plus-3h", appearance: appearance)
         app.navigationBars.buttons.firstMatch.tap()
 
@@ -219,6 +263,17 @@ final class ScreenshotTests: XCTestCase {
         tap(app.buttons["catch-entry"], in: app)
         expectExists(app.buttons["catch-save"], in: app, "Expected element missing", timeout: 5)
         expectExists(app.buttons["size-preset-20"], in: app, "Size preset chip missing on catch entry", timeout: 2)
+        if appearance == "dark" {
+            let spotPicker = element("catch-spot-picker", in: app)
+            expectExists(spotPicker, in: app, "Catch spot picker missing", timeout: 5)
+            XCTAssertTrue([spotPicker.label, spotPicker.value as? String ?? ""]
+                .contains { $0.contains("若洲海浜公園") })
+            for size in [15, 20, 25, 30, 40, 50] {
+                let chip = app.buttons["size-preset-\(size)"]
+                expectExists(chip, in: app, "Dark size preset missing", timeout: 2)
+                XCTAssertEqual(chip.label, "\(size) cm")
+            }
+        }
         let catchTide = element("catch-tide-summary", in: app)
         expectExists(catchTide, in: app, "Catch tide for Wakasu at 09:00 missing", timeout: 5)
         let catchHeight = tideHeight(in: catchTide.label, unit: "cm")
@@ -282,6 +337,15 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(currentSlot.label.contains("風"), "Expected wind direction in hourly slot: \(currentSlot.label)")
         XCTAssertTrue(currentSlot.label.contains("メートル"), "Expected wind speed in hourly slot: \(currentSlot.label)")
         XCTAssertTrue(currentSlot.label.contains("北北西 1.8"), "Expected recorded 09:00 wind: \(currentSlot.label)")
+        let windDirection = element("hourly-wind-direction-label", in: app)
+        let windSpeed = element("hourly-wind-speed-label", in: app)
+        expectExists(windDirection, in: app, "Wind direction row label missing", timeout: 5)
+        expectExists(windSpeed, in: app, "Wind speed row label missing", timeout: 5)
+        XCTAssertEqual(windDirection.label, "風向")
+        XCTAssertEqual(windSpeed.label, "風速（m/s）")
+        XCTAssertTrue(windDirection.isHittable && windSpeed.isHittable)
+        XCTAssertLessThanOrEqual(windDirection.frame.maxY, windSpeed.frame.minY)
+        XCTAssertLessThanOrEqual(windSpeed.frame.maxX, currentSlot.frame.minX)
         if let catchHeight {
             let expectedLabel = NSPredicate(format: "label CONTAINS %@", "潮位 \(catchHeight)センチ")
             let loadedTide = XCTNSPredicateExpectation(predicate: expectedLabel, object: currentSlot)
@@ -314,6 +378,17 @@ final class ScreenshotTests: XCTestCase {
     private func tideHeight(in label: String, unit: String) -> Substring? {
         label.range(of: "(?<=潮位 )-?[0-9]+(?=\(unit))", options: .regularExpression)
             .map { label[$0] }
+    }
+
+    @MainActor
+    private func assertMapLegend(in app: XCUIApplication, viewport: CGRect) {
+        let ids = ["map-speed-legend-title"] + (0..<4).map { "map-speed-class-\($0)" }
+        for id in ids {
+            let legend = element(id, in: app)
+            expectExists(legend, in: app, "Map speed legend item missing", timeout: 2)
+            XCTAssertTrue(legend.isHittable && viewport.contains(legend.frame),
+                          "Map speed legend item \(id) is clipped: \(legend.frame)")
+        }
     }
 
     @MainActor
