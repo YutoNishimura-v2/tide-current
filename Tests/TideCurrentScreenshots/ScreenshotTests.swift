@@ -1,5 +1,6 @@
 
 import XCTest
+import UIKit
 
 final class ScreenshotTests: XCTestCase {
     @MainActor
@@ -10,6 +11,45 @@ final class ScreenshotTests: XCTestCase {
     @MainActor
     func testDarkScreens() {
         captureScreens(appearance: "dark")
+    }
+
+    @MainActor
+    func testCatchSizePresetsWrapAtDefaultAndLargerTextSizes() {
+        continueAfterFailure = false
+        for (category, launchValue) in [
+            (UIContentSizeCategory.large, "UICTContentSizeCategoryL"),
+            (.accessibilityMedium, "UICTContentSizeCategoryAccessibilityM")
+        ] {
+            let app = XCUIApplication()
+            app.launchArguments = [
+                "-screenshot-demo", "-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP",
+                "-UIPreferredContentSizeCategoryName", launchValue
+            ]
+            app.launch()
+            defer { app.terminate() }
+            tap(element("catch-log", in: app), in: app)
+            tap(app.buttons["catch-entry"], in: app)
+
+            let traits = UITraitCollection(preferredContentSizeCategory: category)
+            let font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits)
+            let viewport = app.windows.firstMatch.frame
+            var previousX: CGFloat?
+            var wrapped = false
+            for size in [15, 20, 25, 30, 40, 50] {
+                let chip = app.buttons["size-preset-\(size)"]
+                reveal(chip, in: app) { app.swipeUp(velocity: .slow) }
+                let label = "\(size) cm"
+                XCTAssertEqual(chip.label, label)
+                let frame = chip.frame
+                let textWidth = (label as NSString).size(withAttributes: [.font: font]).width
+                XCTAssertGreaterThanOrEqual(frame.width + 1, textWidth, "\(category): \(label)")
+                XCTAssertGreaterThanOrEqual(frame.minX, viewport.minX)
+                XCTAssertLessThanOrEqual(frame.maxX, viewport.maxX)
+                if let previousX, frame.minX <= previousX { wrapped = true }
+                previousX = frame.minX
+            }
+            XCTAssertTrue(wrapped, "\(category): size presets should wrap")
+        }
     }
 
     @MainActor
@@ -107,6 +147,12 @@ final class ScreenshotTests: XCTestCase {
         for _ in 0..<3 { tap(next, in: app) }
         XCTAssertEqual(hour.label, "11月26日 12:00 日本時間")
         XCTAssertEqual(mapWind.label, "風：北北西 0.8m/s")
+        for (id, name) in [("map-slack-marker", "潮止まり"), ("map-turn-marker", "転流")] {
+            let marker = element(id, in: app)
+            expectExists(marker, in: app, "Slider marker name missing", timeout: 5)
+            XCTAssertTrue(marker.isHittable && marker.label.hasPrefix(name))
+        }
+        XCTAssertEqual(element("map-slack-marker", in: app).label, "潮止まり 12:00")
         let reference = element("map-reference-reading", in: app)
         expectExists(reference, in: app, "Expected element missing", timeout: 2)
         XCTAssertTrue(reference.label.contains("基準点"), "Expected reference reading: \(reference.label)")
@@ -219,6 +265,12 @@ final class ScreenshotTests: XCTestCase {
         let scrollCue = element("hourly-scroll-cue", in: app)
         expectExists(scrollCue, in: app, "Hourly strip scroll cue missing", timeout: 2)
         XCTAssertTrue(scrollCue.isHittable, "The scroll cue must be visible alongside the hourly strip")
+        for adjacentHour in 11...13 {
+            let slot = element("hourly-slot-\(adjacentHour)", in: app)
+            expectExists(slot, in: app, "Hourly strip slot \(adjacentHour) missing", timeout: 2)
+            XCTAssertEqual(slot.frame.minY, currentSlot.frame.minY, accuracy: 1)
+            XCTAssertEqual(slot.frame.height, currentSlot.frame.height, accuracy: 1)
+        }
         capture("hourly-wind", appearance: appearance)
     }
 

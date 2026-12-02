@@ -287,6 +287,15 @@ test('Hourly and map layouts avoid clipping at 390pt', () => {
   );
 });
 
+test('hourly columns reserve the same event row for turns, slack water, and unmarked hours', () => {
+  const source = readRepoFile('Sources/TideCurrent/TideCurrentApp.swift');
+  const strip = source.match(/private var hourlyStrip: some View \{[\s\S]+?\.scrollTargetLayout\(\)/)?.[0];
+  assert.ok(strip);
+  assert.match(source, /@ScaledMetric\(relativeTo: \.caption2\) private var textRowHeight: CGFloat = \d+/);
+  assert.match(strip, /Color\.clear\.frame\(height: textRowHeight\)\s*\.overlay \{\s*if let row, row\.isTurn \|\| row\.isSlack \{\s*Text\(row\.isTurn \? "転流" : "潮止"\)/);
+  assert.match(strip, /Text\(height\.map[\s\S]+?\.frame\(height: textRowHeight\)/);
+});
+
 test('Free home weather card shows current wind m/s with Pro hourly contrast, and catch entry trims duplicate optional labels', () => {
   const appSwift = readRepoFile('Sources/TideCurrent/TideCurrentApp.swift');
   assert.match(

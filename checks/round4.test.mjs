@@ -110,10 +110,12 @@ test('spot screen puts the tide countdown first and fits the whole tide curve ab
   assert.match(chart, /AxisMarks\(values: \[0\.0, 6, 12, 18, 24\]\)[\s\S]+?Text\("\\\(Int\(hour\)\)時"\)/);
   assert.match(chart, /ForEach\(events, id: \\\.minute\)[\s\S]+?PointMark\([\s\S]+?Text\("\\\(clock\(event\.minute\)\) \\\(Int\(event\.heightCm\.rounded\(\)\)\)cm"\)/);
   assert.match(chart, /RuleMark\(x: \.value\("現在", nowHour\)\)/);
-  assert.match(app, /ForEach\(0\.\.<24, id: \\\.self\) \{ hour in[\s\S]+?currentDirectionIcon\(row\.point\)[\s\S]+?String\(format: "%\.1fkt", row\.point\.speedKt\)[\s\S]+?Text\("\\\(Int\(height\.rounded\(\)\)\)cm"\)/);
+  assert.match(unified, /ForEach\(0\.\.<24, id: \\\.self\) \{ hour in[\s\S]+?currentDirectionIcon\(row\.point\)[\s\S]+?Text\(row\.map \{ String\(format: "%\.1fkt", \$0\.point\.speedKt\) \} \?\? "—"\)[\s\S]+?Text\(height\.map \{ "\\\(Int\(\$0\.rounded\(\)\)\)cm" \} \?\? "—"\)/);
 
-  // No app-made weather forecasts added (official JMA 降水確率 is shown as published).
-  assert.doesNotMatch(app, /風速|波高|水温/);
+  // The chart uses published wind readings for the selected day.
+  assert.match(chart, /guard isPro, let windBatch, !windBatch\.isSample else \{ return \[\] \}[\s\S]+?windBatch\.wind\(for: table\.day, hour: hour\)/);
+  assert.match(chart, /let winds = windSnapshots[\s\S]+?Text\("風速（m\/s）"\)[\s\S]+?ForEach\(winds\.indices, id: \\\.self\) \{ index in\s*let snapshot = winds\[index\]\s*let speed = String\(format: "%\.1f", snapshot\.wind\.speedMs\)\s*VStack\(spacing: 1\) \{\s*Text\("\\\(snapshot\.hour\)時"\)\s*Text\(speed\)/);
+  assert.doesNotMatch(app, /波高|水温/);
 });
 
 test('tide countdown labels high and low tides and rolls over to the next calendar day', () => {
@@ -234,9 +236,11 @@ test('screenshot capture finds the current disclosure after taking the unscrolle
   assert.ok(label, 'Expected the current disclosure label');
   assert.match(label, /\.accessibilityElement\(children: \.combine\)\s*\.accessibilityIdentifier\("current-detail"\)/);
 
-  const homeCapture = uiTest.indexOf('capture("home", appearance: appearance)');
-  assert.ok(homeCapture >= 0);
-  const beforeHome = uiTest.slice(0, homeCapture);
+  const captureScreens = uiTest.indexOf('private func captureScreens(appearance: String) {');
+  assert.ok(captureScreens >= 0);
+  const homeCapture = uiTest.indexOf('capture("home", appearance: appearance)', captureScreens);
+  assert.ok(homeCapture > captureScreens);
+  const beforeHome = uiTest.slice(captureScreens, homeCapture);
   assert.match(beforeHome, /let saveSpot = app\.buttons\["釣り場を保存"\]/);
   assert.match(beforeHome, /expectExists\(saveSpot, in: app,/);
   assert.doesNotMatch(beforeHome, /\btap\(|swipeUp/);

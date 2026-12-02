@@ -255,16 +255,6 @@ struct CurrentMapScreen: View {
                     .padding(8)
                 }
             }
-            .overlay(alignment: .bottomLeading) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) { markLegend }
-                    VStack(alignment: .leading, spacing: 4) { markLegend }
-                }
-                .font(.caption)
-                .padding(8)
-                .background(.background.opacity(0.88), in: RoundedRectangle(cornerRadius: 8))
-                .padding(8)
-            }
         MSILPredictionCredit()
     }
 
@@ -291,7 +281,6 @@ struct CurrentMapScreen: View {
         let month = Self.calendar.component(.month, from: date)
         let day = Self.calendar.component(.day, from: date)
         let time = String(format: "%02d:00", hour)
-        let mark = marks.first(where: { $0.hour == hour })
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(spacing: 6))
@@ -300,10 +289,6 @@ struct CurrentMapScreen: View {
                 Text("\(month)月\(day)日 \(time) 日本時間")
                     .font(.headline.monospacedDigit())
                     .accessibilityIdentifier("map-hour")
-                if let mark {
-                    if mark.isSlack { Text("潮止まり").font(.caption).foregroundStyle(.secondary) }
-                    if mark.isTurn { Text("転流").font(.caption).foregroundStyle(.secondary) }
-                }
                 if !dynamicTypeSize.isAccessibilitySize { Spacer() }
                 Button {
                     isPlaying = false
@@ -338,11 +323,6 @@ struct CurrentMapScreen: View {
             CurrentHourSlider(hour: $hour, marks: marks) { isPlaying = false }
         }
         .font(.caption)
-    }
-
-    @ViewBuilder private var markLegend: some View {
-        Label("潮止まり", systemImage: "minus").foregroundStyle(Color.blue)
-        Label("転流", systemImage: "diamond.fill").foregroundStyle(Color.orange)
     }
 
     private var speedLegend: some View {
@@ -411,15 +391,47 @@ private struct CurrentHourSlider: View {
     private let inset: CGFloat = 16
     private let lastHour = CurrentMapDay.hours.upperBound
     private let ticks = [6, 12, 18]
+    private var selectedMark: CurrentMapDay.Mark? { marks.first { $0.hour == hour } }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            adjustableTrack
+            if !marks.isEmpty {
+                WrappingRow(spacing: 12) {
+                    markerLabel("潮止まり", symbol: "minus", color: .blue,
+                                selected: selectedMark?.isSlack == true)
+                        .accessibilityIdentifier("map-slack-marker")
+                    markerLabel("転流", symbol: "diamond.fill", color: .orange,
+                                selected: selectedMark?.isTurn == true)
+                        .accessibilityIdentifier("map-turn-marker")
+                }
+                .font(.caption)
+            }
+        }
+    }
+
+    private func markerLabel(_ name: String, symbol: String, color: Color, selected: Bool) -> some View {
+        let time = String(format: "%02d:00", hour)
+        return Label {
+            Text(selected ? "\(name) \(time)" : name)
+                .fontWeight(selected ? .semibold : .regular)
+        } icon: {
+            Image(systemName: symbol).foregroundStyle(color)
+                .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var adjustableTrack: some View {
         VStack(spacing: 0) {
             track
             tickLabels
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("予測時刻")
-        .accessibilityValue("\(hour)時、日本時間")
+        .accessibilityValue("\(hour)時、日本時間"
+                            + (selectedMark?.isSlack == true ? "、潮止まり" : "")
+                            + (selectedMark?.isTurn == true ? "、転流" : ""))
         .accessibilityHint("上下にスワイプすると1時間ずつ変更できます")
         .accessibilityAdjustableAction { direction in
             onEdit()

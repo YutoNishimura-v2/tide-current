@@ -149,22 +149,27 @@ struct CatchEntryView: View {
     }
 
     private var sizePresetsRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(Self.sizePresets, id: \.self) { preset in
-                    if Double(size.trimmingCharacters(in: .whitespaces)) == Double(preset) {
-                        Button("\(preset) cm") { size = "\(preset)" }
-                            .buttonStyle(.borderedProminent)
-                            .accessibilityIdentifier("size-preset-\(preset)")
-                    } else {
-                        Button("\(preset) cm") { size = "\(preset)" }
-                            .buttonStyle(.bordered)
-                            .accessibilityIdentifier("size-preset-\(preset)")
-                    }
+        WrappingRow(spacing: 8) {
+            ForEach(Self.sizePresets, id: \.self) { preset in
+                if Double(size.trimmingCharacters(in: .whitespaces)) == Double(preset) {
+                    sizePreset(preset).buttonStyle(.borderedProminent)
+                } else {
+                    sizePreset(preset).buttonStyle(.bordered)
                 }
             }
-            .padding(.vertical, 4)
         }
+        .padding(.vertical, 4)
+    }
+
+    private func sizePreset(_ preset: Int) -> some View {
+        Button {
+            size = "\(preset)"
+        } label: {
+            Text("\(preset) cm")
+                .font(.body)
+                .frame(minHeight: 44)
+        }
+        .accessibilityIdentifier("size-preset-\(preset)")
     }
 
     private var pinMap: some View {

@@ -862,6 +862,8 @@ private struct UnifiedTideCurrentSection: View {
     let onOpenPaywall: () -> Void
 
     @ScaledMetric(relativeTo: .caption2) private var slotWidth: CGFloat = 56
+    @ScaledMetric(relativeTo: .caption2) private var textRowHeight: CGFloat = 16
+    @ScaledMetric(relativeTo: .caption) private var directionRowHeight: CGFloat = 16
     @State private var expanded = ScreenshotDemo.pro || ScreenshotDemo.paywall
     private var currentHour: Int { max(0, min(23, referenceMinute / 60)) }
 
@@ -954,7 +956,7 @@ private struct UnifiedTideCurrentSection: View {
                 let speed = row.map { currentArrowLabel($0.point) } ?? "潮流データなし"
                 let tide = height.map { "潮位 \(Int($0.rounded()))センチ" } ?? "潮位データなし"
                 let windVoice = windRow.map {
-                    "、風 \(HourlyWind.directionLabel(degrees: $0.directionDegrees)) \(String(format: "%.1f", $0.speedMs))メートル"
+                    "、風 \(HourlyWind.directionLabel(degrees: $0.directionDegrees)) \(String(format: "%.1f", $0.speedMs))メートル毎秒"
                 } ?? ""
                 let turn = row?.isTurn == true ? "、転流" : ""
                 let slack = row?.isSlack == true ? "、潮止まり" : ""
@@ -963,31 +965,34 @@ private struct UnifiedTideCurrentSection: View {
                         .font(.caption2.monospacedDigit())
                         .fontWeight(isNow ? .bold : .regular)
                         .foregroundStyle(isNow ? Color.red : .secondary)
-                    if let row {
-                        currentDirectionIcon(row.point)
-                            .font(.caption)
-                            .foregroundStyle(CurrentMapDay.SpeedStep(knots: row.point.speedKt).color)
-                        Text(String(format: "%.1fkt", row.point.speedKt))
-                            .font(.caption2.monospacedDigit())
-                        if row.isTurn {
-                            Text("転流").font(.caption2).foregroundStyle(Color.orange)
-                        } else if row.isSlack {
-                            Text("潮止").font(.caption2).foregroundStyle(Color.blue)
+                        .frame(height: textRowHeight)
+                    Group {
+                        if let row {
+                            currentDirectionIcon(row.point)
+                                .foregroundStyle(CurrentMapDay.SpeedStep(knots: row.point.speedKt).color)
                         } else {
-                            Text(" ").font(.caption2)
+                            Text("—").foregroundStyle(.secondary)
                         }
-                    } else {
-                        Text("—").font(.caption).foregroundStyle(.secondary)
-                        Text("—").font(.caption2).foregroundStyle(.secondary)
-                        Text(" ").font(.caption2)
                     }
-                    if let height {
-                        Text("\(Int(height.rounded()))cm")
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.primary)
-                    } else {
-                        Text("—").font(.caption2).foregroundStyle(.secondary)
-                    }
+                    .font(.caption)
+                    .frame(height: directionRowHeight)
+                    Text(row.map { String(format: "%.1fkt", $0.point.speedKt) } ?? "—")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(row == nil ? .secondary : .primary)
+                        .frame(height: textRowHeight)
+                    // Size the event row independently of the label, including empty hours.
+                    Color.clear.frame(height: textRowHeight)
+                        .overlay {
+                            if let row, row.isTurn || row.isSlack {
+                                Text(row.isTurn ? "転流" : "潮止")
+                                    .font(.caption2)
+                                    .foregroundStyle(row.isTurn ? Color.orange : Color.blue)
+                            }
+                        }
+                    Text(height.map { "\(Int($0.rounded()))cm" } ?? "—")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(height == nil ? .secondary : .primary)
+                        .frame(height: textRowHeight)
                     if isPro, windBatch != nil {
                         if let windRow {
                             Image(systemName: "arrow.down")
@@ -995,13 +1000,16 @@ private struct UnifiedTideCurrentSection: View {
                                 .font(.caption2)
                                 .foregroundStyle(.teal)
                                 .accessibilityHidden(true)
+                                .frame(height: textRowHeight)
                             Text(String(format: "%.1fm/s", windRow.speedMs))
                                 .font(.caption2.monospacedDigit())
                                 .foregroundStyle(.secondary)
                                 .padding(.horizontal, 2)
+                                .frame(height: textRowHeight)
                         } else {
+                            Color.clear.frame(height: textRowHeight)
                             Text("—").font(.caption2).foregroundStyle(.secondary)
-                            Text(" ").font(.caption2)
+                                .frame(height: textRowHeight)
                         }
                     }
                 }
@@ -1290,18 +1298,27 @@ private struct TideDayChart: View {
             }
             chart(events: events, slackTurns: turns, winds: winds)
             if !turns.isEmpty || !winds.isEmpty {
-                HStack(spacing: 10) {
+                WrappingRow(spacing: 8) {
                     if !turns.isEmpty {
                         Label("転流", systemImage: "diamond.fill")
                             .foregroundStyle(Color.orange)
                             .accessibilityIdentifier("chart-slack-legend")
                     }
                     if !winds.isEmpty {
-                        Text("風 " + winds.map { "\($0.hour)時\(Int($0.wind.speedMs.rounded()))m" }.joined(separator: "→"))
+                        Text("風速（m/s）")
                             .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
                             .accessibilityIdentifier("chart-wind-change")
+                        ForEach(winds.indices, id: \.self) { index in
+                            let snapshot = winds[index]
+                            let speed = String(format: "%.1f", snapshot.wind.speedMs)
+                            VStack(spacing: 1) {
+                                Text("\(snapshot.hour)時")
+                                Text(speed).foregroundStyle(.primary)
+                            }
+                            .foregroundStyle(.secondary)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("\(snapshot.hour)時、秒速 \(speed)メートル")
+                        }
                     }
                 }
                 .font(.caption2.monospacedDigit())
@@ -1332,7 +1349,7 @@ private struct TideDayChart: View {
         ].compactMap { $0 }
         let turns = events.map { "\($0.kind == .high ? "満潮" : "干潮") \(spokenTide($0.minute, $0.heightCm))" }
             + slackTurns.map { "転流 \($0.hour)時" }
-            + winds.map { "風 \($0.hour)時\(Int($0.wind.speedMs.rounded()))メートル" }
+            + winds.map { "風速 \($0.hour)時、秒速 \(String(format: "%.1f", $0.wind.speedMs))メートル" }
         let showsEventLabels = !dynamicTypeSize.isAccessibilitySize
         let highs = showsEventLabels ? events.filter { $0.kind == .high } : []
         let lows = showsEventLabels ? events.filter { $0.kind == .low } : []
