@@ -270,7 +270,8 @@ test('Hourly and map layouts avoid clipping at 390pt', () => {
   assert.ok(Number(slotMatch[1]) >= 54, `Expected widened slotWidth >= 54, got ${slotMatch[1]}`);
   assert.match(appSwift, /private let stripPadding: CGFloat = 4/);
   assert.match(appSwift, /ScrollView\(\.horizontal\) \{\s*hourlyStrip\s*\.padding\(\.vertical, stripPadding\)\s*\}\s*\.scrollTargetBehavior\(\.viewAligned\)/);
-  assert.match(appSwift, /proxy\.scrollTo\(currentHour, anchor: \.leading\)/);
+  assert.match(appSwift, /\.scrollPosition\(id: \$leadingHour, anchor: \.leading\)\s*\.contentMargins\(\.horizontal, 0, for: \.scrollContent\)/);
+  assert.match(appSwift, /\.onAppear \{\s*leadingHour = currentHour\s*\}/);
   assert.match(appSwift, /Label\("横にスクロール", systemImage: "arrow\.left\.and\.right"\)/);
   assert.match(appSwift, /private var hourlyStrip:[\s\S]*?\.scrollTargetLayout\(\)/);
   assert.match(appSwift, /String\(format: "%\.1fm\/s", windRow\.speedMs\)\)\s*\.font\(\.caption2\.monospacedDigit\(\)\)\s*\.foregroundStyle\(\.secondary\)\s*\.padding\(\.horizontal, 2\)/);
@@ -329,7 +330,7 @@ test('hourly accessibility frames use the same top and height as the visible col
   assert.equal(countTextRows(recordedWindRows), countTextRows(missingWindRows));
   const labels = source.match(/private var windRowLabels: some View \{[\s\S]+?\n    \}/)?.[0];
   assert.ok(labels);
-  assert.match(labels, /VStack\(alignment: \.leading, spacing: rowSpacing\) \{\s*Color\.clear\.frame\(width: 0, height: tideRowsHeight\)/);
+  assert.match(labels, /VStack\(alignment: \.trailing, spacing: rowSpacing\) \{\s*Color\.clear\.frame\(width: 0, height: tideRowsHeight\)/);
   assert.equal(countTextRows(labels), Number(windRowCount[1]));
   assert.match(labels, /\.padding\(\.top, columnPadding \+ stripPadding\)/);
   assert.match(source, /private let columnPadding: CGFloat = 6/);

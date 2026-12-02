@@ -346,6 +346,12 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(windDirection.isHittable && windSpeed.isHittable)
         XCTAssertLessThanOrEqual(windDirection.frame.maxY, windSpeed.frame.minY)
         XCTAssertLessThanOrEqual(windSpeed.frame.maxX, currentSlot.frame.minX)
+        XCTAssertTrue(currentSlot.isHittable)
+        for label in [windDirection, windSpeed] {
+            let gap = currentSlot.frame.minX - label.frame.maxX
+            XCTAssertGreaterThanOrEqual(gap, 0, label.label)
+            XCTAssertLessThanOrEqual(gap, 9, label.label)
+        }
         if let catchHeight {
             let expectedLabel = NSPredicate(format: "label CONTAINS %@", "潮位 \(catchHeight)センチ")
             let loadedTide = XCTNSPredicateExpectation(predicate: expectedLabel, object: currentSlot)

@@ -871,6 +871,7 @@ private struct UnifiedTideCurrentSection: View {
     private var showsWindRows: Bool { isPro && windBatch != nil }
     private var tideRowsHeight: CGFloat { 4 * (textRowHeight + rowSpacing) + directionRowHeight }
     @State private var expanded = ScreenshotDemo.pro || ScreenshotDemo.paywall
+    @State private var leadingHour: Int?
     private var currentHour: Int { max(0, min(23, referenceMinute / 60)) }
 
     private func reading(for hour: Int) -> MSILCurrent.Reading? {
@@ -893,25 +894,27 @@ private struct UnifiedTideCurrentSection: View {
             Section {
                 DisclosureGroup("1時間ごとの潮位・潮流", isExpanded: $expanded) {
                     VStack(alignment: .leading, spacing: 4) {
-                        ScrollViewReader { proxy in
-                            HStack(alignment: .top, spacing: 8) {
-                                if showsWindRows { windRowLabels }
-                                ScrollView(.horizontal) {
-                                    hourlyStrip
-                                        .padding(.vertical, stripPadding)
-                                }
-                                .scrollTargetBehavior(.viewAligned)
-                                .clipped()
-                                .onAppear {
-                                    proxy.scrollTo(currentHour, anchor: .leading)
-                                }
-                                .onChange(of: spot.id) { _, _ in
-                                    proxy.scrollTo(currentHour, anchor: .leading)
-                                }
-                                .onChange(of: day) { _, _ in
-                                    proxy.scrollTo(currentHour, anchor: .leading)
-                                }
+                        HStack(alignment: .top, spacing: 6) {
+                            if showsWindRows { windRowLabels }
+                            ScrollView(.horizontal) {
+                                hourlyStrip
+                                    .padding(.vertical, stripPadding)
                             }
+                            .scrollTargetBehavior(.viewAligned)
+                            .scrollPosition(id: $leadingHour, anchor: .leading)
+                            .contentMargins(.horizontal, 0, for: .scrollContent)
+                            .clipped()
+                            // Lay out the new widths from the retained hour when the wind rows appear.
+                            .id(showsWindRows)
+                        }
+                        .onAppear {
+                            leadingHour = currentHour
+                        }
+                        .onChange(of: spot.id) { _, _ in
+                            leadingHour = currentHour
+                        }
+                        .onChange(of: day) { _, _ in
+                            leadingHour = currentHour
                         }
                         Label("横にスクロール", systemImage: "arrow.left.and.right")
                             .font(.caption2)
@@ -956,7 +959,7 @@ private struct UnifiedTideCurrentSection: View {
     }
 
     private var windRowLabels: some View {
-        VStack(alignment: .leading, spacing: rowSpacing) {
+        VStack(alignment: .trailing, spacing: rowSpacing) {
             Color.clear.frame(width: 0, height: tideRowsHeight)
                 .accessibilityHidden(true)
             Text("風向")
