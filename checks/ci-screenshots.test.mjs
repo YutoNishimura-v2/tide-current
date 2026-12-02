@@ -413,3 +413,71 @@ test('failure index builder lists missing secret and relay start failures under 
     rmSync(sandbox, { recursive: true, force: true });
   }
 });
+
+function evaluateJobIf(expr, github) {
+  const stripped = expr
+    .replace(/'[^']*'/g, '')
+    .replace(/\bgithub(?:\.[A-Za-z0-9_]+)+\b/g, '')
+    .replace(/&&|\|\||==|[()\s]/g, '');
+  assert.equal(stripped, '', `Unexpected tokens in screenshots job if condition: ${expr}`);
+  return Boolean(new Function('github', `return (${expr});`)(github));
+}
+
+test('screenshots.yml runs workflow_dispatch on any branch while limiting push to the default branch', () => {
+  const workflowText = readFileSync(workflowPath, 'utf8');
+  const match = /^  screenshots:\r?\n    if:\s*(.+)$/m.exec(workflowText);
+  assert.ok(match, 'screenshots.yml must declare jobs.screenshots.if');
+  const expr = match[1].trim();
+  const repo = { default_branch: 'main' };
+
+  assert.equal(
+    evaluateJobIf(expr, {
+      event_name: 'workflow_dispatch',
+      ref_type: 'branch',
+      ref_name: 'aegis-build/ee93981-pr_mx5l3p0vea41bba8',
+      event: { repository: repo },
+    }),
+    true,
+    'workflow_dispatch must run on a pinned build branch',
+  );
+  assert.equal(
+    evaluateJobIf(expr, {
+      event_name: 'workflow_dispatch',
+      ref_type: 'branch',
+      ref_name: 'main',
+      event: { repository: repo },
+    }),
+    true,
+    'workflow_dispatch must run on the default branch',
+  );
+  assert.equal(
+    evaluateJobIf(expr, {
+      event_name: 'push',
+      ref_type: 'branch',
+      ref_name: 'main',
+      event: { repository: repo },
+    }),
+    true,
+    'push must run on the default branch',
+  );
+  assert.equal(
+    evaluateJobIf(expr, {
+      event_name: 'push',
+      ref_type: 'branch',
+      ref_name: 'aegis-build/ee93981-pr_mx5l3p0vea41bba8',
+      event: { repository: repo },
+    }),
+    false,
+    'push must be skipped on non-default branches',
+  );
+  assert.equal(
+    evaluateJobIf(expr, {
+      event_name: 'push',
+      ref_type: 'tag',
+      ref_name: 'main',
+      event: { repository: repo },
+    }),
+    false,
+    'push must be skipped for tags',
+  );
+});
