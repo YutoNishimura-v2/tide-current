@@ -932,6 +932,7 @@ private struct UnifiedTideCurrentSection: View {
                                 Image(systemName: "chevron.right")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
+                                    .accessibilityHidden(true)
                             }
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
@@ -939,6 +940,8 @@ private struct UnifiedTideCurrentSection: View {
                         .buttonStyle(.plain)
                         .font(.footnote)
                         .foregroundStyle(Color.accentColor)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(.isButton)
                         .accessibilityIdentifier("hourly-wind-pro-offer")
                     }
                 }

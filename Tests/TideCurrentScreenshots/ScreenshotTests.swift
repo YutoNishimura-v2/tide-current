@@ -153,13 +153,16 @@ final class ScreenshotTests: XCTestCase {
         capture("paywall", appearance: appearance)
 
         app.buttons["閉じる"].tap()
+        XCTAssertTrue(paywall.waitForNonExistence(timeout: 5), "Paywall did not dismiss")
         app.navigationBars.buttons.firstMatch.tap()
-        let proWindOffer = app.buttons["hourly-wind-pro-offer"]
+        XCTAssertTrue(app.navigationBars["潮見表"].waitForExistence(timeout: 5),
+                      "Did not return to home after closing paywall and tapping back")
+        let proWindOffer = element("hourly-wind-pro-offer", in: app)
         for _ in 0..<4 {
             if proWindOffer.isHittable { break }
             app.swipeDown(velocity: .slow)
         }
-        reveal(proWindOffer) { app.swipeUp(velocity: .slow) }
+        reveal(proWindOffer, in: app) { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(proWindOffer.label.contains("風：Proで1時間ごとに表示"),
                       "Expected Pro wind offer row in free hourly strip: \(proWindOffer.label)")
         capture("hourly-free", appearance: appearance)
@@ -196,12 +199,29 @@ final class ScreenshotTests: XCTestCase {
     }
 
     @MainActor
-    private func reveal(_ element: XCUIElement, scrolling scroll: () -> Void) {
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication? = nil, scrolling scroll: () -> Void) {
         for _ in 0..<4 {
             if element.isHittable { break }
             scroll()
         }
-        XCTAssertTrue(element.isHittable, "Missing control: \(element)")
+        XCTAssertTrue(element.isHittable, revealFailureMessage(for: element, in: app ?? XCUIApplication()))
+    }
+
+    @MainActor
+    private func revealFailureMessage(for element: XCUIElement, in app: XCUIApplication) -> String {
+        let navBar = app.navigationBars.firstMatch
+        let screenTitle: String
+        if !navBar.exists {
+            screenTitle = "(no navigation bar)"
+        } else if !navBar.identifier.isEmpty {
+            screenTitle = navBar.identifier
+        } else if navBar.staticTexts.firstMatch.exists {
+            screenTitle = navBar.staticTexts.firstMatch.label
+        } else {
+            screenTitle = "(untitled)"
+        }
+        let excerpt = String(app.debugDescription.prefix(2000))
+        return "Missing control: \(element) on screen '\(screenTitle)'\napp.debugDescription excerpt:\n\(excerpt)"
     }
 
     @MainActor
