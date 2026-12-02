@@ -20,7 +20,10 @@ STEP_ORDER = [
 ]
 
 ERROR_LINE_RE = re.compile(
-    r"(?:error:|"
+    r"(?:^FAIL\s|"
+    r"timeout|"
+    r"error=|"
+    r"error:|"
     r"\*\* BUILD FAILED \*\*|"
     r"\*\* TEST FAILED \*\*|"
     r"Testing failed|"

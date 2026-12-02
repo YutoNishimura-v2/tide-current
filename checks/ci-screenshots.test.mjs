@@ -527,3 +527,54 @@ test('xcodebuild build-for-testing receives MSIL_RELAY_BASE_URL because Info.pli
     'project.yml must map Info.plist MSILRelayBaseURL to $(MSIL_RELAY_BASE_URL)',
   );
 });
+
+test('failure index builder lists fixture recorder FAIL and timeout lines under エラー行', () => {
+  const python = findPython3();
+  const sandbox = mkdtempSync(join(tmpdir(), 'ci-shots-recorder-fail-test-'));
+
+  try {
+    const logsDir = join(sandbox, 'ci-logs');
+    const shotsDir = join(sandbox, 'ci-shots');
+    mkdirSync(logsDir, { recursive: true });
+
+    writeFileSync(
+      join(logsDir, '03b-prepare-fixtures.log'),
+      [
+        '[08:45:43Z] START fixtures',
+        'GET /tide-prediction/v3/station attempt=1/3 error=TimeoutError duration=45001ms',
+        'The operation was aborted due to timeout',
+        'FAIL /tide-prediction/v3/station Upstream /tide-prediction/v3/station failed (TimeoutError: The operation was aborted due to timeout); missing=1 [/tide-prediction/v3/station]',
+      ].join('\n') + '\n',
+      'utf8',
+    );
+
+    execFileSync(
+      python,
+      [failureIndexScriptPath, '--logs-dir', logsDir, '--output-dir', shotsDir],
+      {
+        cwd: repoRoot,
+        env: {
+          ...process.env,
+          GITHUB_SHA: 'aed36cb1234567890abcdef1234567890abcdef1',
+          GITHUB_SERVER_URL: 'https://github.com',
+          GITHUB_REPOSITORY: 'YutoNishimura-v2/tide-current',
+          GITHUB_RUN_ID: '46844154434',
+          STEPS_JSON: JSON.stringify({
+            fixtures: { outcome: 'failure' },
+          }),
+        },
+        encoding: 'utf8',
+      },
+    );
+
+    const failureIndex = readFileSync(join(shotsDir, 'index.md'), 'utf8');
+    const errorSectionMatch = /## エラー行\r?\n([\s\S]*?)\r?\n## ステップログ/.exec(failureIndex);
+    assert.ok(errorSectionMatch, 'index.md must contain エラー行 section');
+    assert.doesNotMatch(errorSectionMatch[1], /\(該当行なし\)/);
+    assert.match(errorSectionMatch[1], /\[03b-prepare-fixtures\.log\] GET \/tide-prediction\/v3\/station attempt=1\/3 error=TimeoutError/);
+    assert.match(errorSectionMatch[1], /\[03b-prepare-fixtures\.log\] The operation was aborted due to timeout/);
+    assert.match(errorSectionMatch[1], /\[03b-prepare-fixtures\.log\] FAIL \/tide-prediction\/v3\/station /);
+  } finally {
+    rmSync(sandbox, { recursive: true, force: true });
+  }
+});

@@ -124,6 +124,20 @@ function validateUpstreamShape(kind, data) {
   }
 }
 
+export const DEFAULT_TIMEOUT_MS = 45_000;
+export const DEFAULT_MAX_ATTEMPTS = 3;
+export const DEFAULT_BACKOFF_MS = [2_000, 8_000];
+
+function redactKey(text, key) {
+  const str = String(text ?? '');
+  if (!key) return str;
+  return str.replaceAll(key, '[REDACTED]');
+}
+
+function defaultSleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
 export async function recordFixtures({
   outDir,
   key,
@@ -131,6 +145,11 @@ export async function recordFixtures({
   fetchImpl = fetch,
   spot = loadDefaultDemoSpot(),
   now = () => new Date().toISOString(),
+  log = line => console.log(line),
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  maxAttempts = DEFAULT_MAX_ATTEMPTS,
+  backoffMs = DEFAULT_BACKOFF_MS,
+  sleep = defaultSleep,
 }) {
   if (!key) {
     throw new Error('MSIL_SUBSCRIPTION_KEY is required');
@@ -139,56 +158,129 @@ export async function recordFixtures({
 
   async function fetchAndSave(entry) {
     const url = `${upstreamBase}${entry.upstreamPath}`;
-    const response = await fetchImpl(url, {
-      method: 'GET',
-      redirect: 'manual',
-      signal: AbortSignal.timeout(15_000),
-      headers: { 'Ocp-Apim-Subscription-Key': key },
-    });
-    if (!response.ok) {
-      throw new Error(`Upstream ${entry.upstreamPath} failed with status=${response.status}`);
+    let lastError;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      const startedAt = Date.now();
+      let response;
+      let raw = '';
+      try {
+        response = await fetchImpl(url, {
+          method: 'GET',
+          redirect: 'manual',
+          signal: AbortSignal.timeout(timeoutMs),
+          headers: { 'Ocp-Apim-Subscription-Key': key },
+        });
+        raw = await response.text();
+      } catch (error) {
+        const durationMs = Date.now() - startedAt;
+        const errorName = redactKey(error?.name || 'Error', key);
+        const errorMessage = redactKey(error?.message ?? error, key);
+        log(`GET ${entry.upstreamPath} attempt=${attempt}/${maxAttempts} error=${errorName} duration=${durationMs}ms`);
+        lastError = new Error(`Upstream ${entry.upstreamPath} failed (${errorName}: ${errorMessage})`);
+        if (attempt < maxAttempts) {
+          const delayMs = backoffMs[attempt - 1] ?? backoffMs[backoffMs.length - 1] ?? 0;
+          if (delayMs > 0) await sleep(delayMs);
+          continue;
+        }
+        throw lastError;
+      }
+
+      const durationMs = Date.now() - startedAt;
+      const bytes = Buffer.byteLength(raw, 'utf8');
+      log(`GET ${entry.upstreamPath} attempt=${attempt}/${maxAttempts} status=${response.status} bytes=${bytes} duration=${durationMs}ms`);
+
+      if (!response.ok) {
+        lastError = new Error(`Upstream ${entry.upstreamPath} failed with status=${response.status}`);
+        const retryableStatus = response.status === 429 || (response.status >= 500 && response.status < 600);
+        if (retryableStatus && attempt < maxAttempts) {
+          const delayMs = backoffMs[attempt - 1] ?? backoffMs[backoffMs.length - 1] ?? 0;
+          if (delayMs > 0) await sleep(delayMs);
+          continue;
+        }
+        throw lastError;
+      }
+
+      if (containsSecret(raw, key)) {
+        throw new Error(`Upstream ${entry.upstreamPath} echoed subscription key`);
+      }
+      const data = JSON.parse(raw.trim());
+      validateUpstreamShape(entry.kind, data);
+      writeFileSync(join(outDir, entry.file), raw, 'utf8');
+      const sha256 = createHash('sha256').update(raw, 'utf8').digest('hex');
+      return {
+        data,
+        manifestEntry: {
+          relayPath: entry.relayPath,
+          upstreamPath: entry.upstreamPath,
+          file: entry.file,
+          fetchedAt: now(),
+          sha256,
+        },
+      };
     }
-    const raw = await response.text();
-    if (containsSecret(raw, key)) {
-      throw new Error(`Upstream ${entry.upstreamPath} echoed subscription key`);
-    }
-    const data = JSON.parse(raw.trim());
-    validateUpstreamShape(entry.kind, data);
-    writeFileSync(join(outDir, entry.file), raw, 'utf8');
-    const sha256 = createHash('sha256').update(raw, 'utf8').digest('hex');
-    return {
-      data,
-      manifestEntry: {
-        relayPath: entry.relayPath,
-        upstreamPath: entry.upstreamPath,
-        file: entry.file,
-        fetchedAt: now(),
-        sha256,
-      },
-    };
+    throw lastError;
   }
 
-  const stationReq = {
-    kind: 'tide-station',
-    relayPath: '/tide/station',
-    upstreamPath: '/tide-prediction/v3/station',
-    file: 'tide-station.json',
-  };
-  const stationResult = await fetchAndSave(stationReq);
-  const nearest = findNearestStation(stationResult.data, spot);
-  const entries = [stationResult.manifestEntry];
+  const entries = [];
+  let stationCode = null;
+  let remaining = [];
+  let currentReq = null;
 
-  const remaining = demoRequiredRequests(nearest.code).filter(req => req.kind !== 'tide-station');
-  for (const req of remaining) {
-    const result = await fetchAndSave(req);
-    entries.push(result.manifestEntry);
+  try {
+    const stationReq = {
+      kind: 'tide-station',
+      relayPath: '/tide/station',
+      upstreamPath: '/tide-prediction/v3/station',
+      file: 'tide-station.json',
+    };
+    currentReq = stationReq;
+    const stationResult = await fetchAndSave(stationReq);
+    entries.push(stationResult.manifestEntry);
+
+    const nearest = findNearestStation(stationResult.data, spot);
+    stationCode = nearest.code;
+
+    remaining = demoRequiredRequests(nearest.code).filter(req => req.kind !== 'tide-station');
+    for (const req of remaining) {
+      currentReq = req;
+      const result = await fetchAndSave(req);
+      entries.push(result.manifestEntry);
+    }
+  } catch (error) {
+    const fetchedPaths = new Set(entries.map(e => e.upstreamPath));
+    const missing = currentReq?.kind === 'tide-station'
+      ? ['/tide-prediction/v3/station']
+      : remaining.map(r => r.upstreamPath).filter(p => !fetchedPaths.has(p));
+    const failedPath = currentReq?.upstreamPath ?? 'unknown';
+    const safeMessage = redactKey(error?.message ?? error, key);
+    const partialManifest = {
+      version: 1,
+      partial: true,
+      demoDayJST: DEMO_DAY,
+      spotId: spot.id,
+      stationCode,
+      source: SOURCE,
+      entries,
+      missing,
+      failed: {
+        upstreamPath: failedPath,
+        error: safeMessage,
+      },
+    };
+    const partialJson = `${JSON.stringify(partialManifest, null, 2)}\n`;
+    if (!containsSecret(partialJson, key)) {
+      writeFileSync(join(outDir, 'manifest-partial.json'), partialJson, 'utf8');
+    }
+    log(`FAIL ${failedPath} ${safeMessage}; missing=${missing.length} [${missing.join(', ')}]`);
+    error.loggedByRecorder = true;
+    throw error;
   }
 
   const manifest = {
     version: 1,
     demoDayJST: DEMO_DAY,
     spotId: spot.id,
-    stationCode: nearest.code,
+    stationCode,
     source: SOURCE,
     entries,
   };
@@ -234,7 +326,9 @@ async function main() {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   main().catch(error => {
-    console.error(error?.message ?? error);
+    if (!error?.loggedByRecorder) {
+      console.error(`FAIL ${error?.message ?? error}`);
+    }
     process.exit(1);
   });
 }

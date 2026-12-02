@@ -9,7 +9,13 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import worker, { CurrentRelay } from '../relay/worker.mjs';
 import { createFixtureFetch, createRelayClock, createRelayHandler } from '../.github/scripts/run-ci-relay.mjs';
-import { demoRequiredRequests, recordFixtures, verifyManifestCoverage } from '../.github/scripts/record-ci-fixtures.mjs';
+import {
+  DEFAULT_BACKOFF_MS,
+  DEFAULT_TIMEOUT_MS,
+  demoRequiredRequests,
+  recordFixtures,
+  verifyManifestCoverage,
+} from '../.github/scripts/record-ci-fixtures.mjs';
 import { readCurrentSample } from '../test/helpers/no-real-root.mjs';
 
 const now = Date.parse('2026-11-26T00:00:00Z');
@@ -800,4 +806,239 @@ test('demoRequiredRequests matches the exact dates, areaCode, and hours requeste
 
   const actualPaths = new Set(demoRequiredRequests('0114').map(r => r.relayPath));
   assert.deepEqual(actualPaths, expectedPaths);
+});
+
+test('recordFixtures logs one line per request with path/status/bytes/duration and never the key', async t => {
+  const sandbox = mkdtempSync(join(tmpdir(), 'ci-record-log-test-'));
+  t.after(() => rmSync(sandbox, { recursive: true, force: true }));
+
+  assert.equal(DEFAULT_TIMEOUT_MS, 45_000);
+  assert.deepEqual(DEFAULT_BACKOFF_MS, [2_000, 8_000]);
+
+  const secret = 'super-secret-msil-key-12345';
+  const stationBody = JSON.stringify({
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [139.77, 35.65] },
+        properties: { stationCode: '0114', nameJa: '東京' },
+      },
+    ],
+  });
+  const tideBody = JSON.stringify({
+    stationCode: '0114',
+    interval: 60,
+    tide: Array.from({ length: 1440 }, (_, i) => i % 200),
+  });
+  const currentBody = readCurrentSample();
+
+  const logs = [];
+  const mockFetch = async url => {
+    const parsed = new URL(String(url));
+    if (parsed.pathname === '/tide-prediction/v3/station') {
+      return new Response(stationBody, { status: 200 });
+    }
+    if (parsed.pathname === '/tide-prediction/v3/data') {
+      return new Response(tideBody, { status: 200 });
+    }
+    if (parsed.pathname === '/tidal-current-prediction/v3/data') {
+      return new Response(currentBody, { status: 200 });
+    }
+    return new Response('not found', { status: 404 });
+  };
+
+  const manifest = await recordFixtures({
+    outDir: sandbox,
+    key: secret,
+    fetchImpl: mockFetch,
+    log: line => logs.push(line),
+    now: () => '2026-12-02T00:00:00.000Z',
+  });
+
+  assert.equal(manifest.entries.length, 30);
+  assert.equal(logs.length, 30);
+  for (const line of logs) {
+    assert.match(line, /^GET \/\S+ attempt=1\/3 status=200 bytes=\d+ duration=\d+ms$/);
+    assert.equal(line.includes(secret), false, `Log line must never contain key: ${line}`);
+  }
+  assert.ok(logs.some(line => line.startsWith('GET /tide-prediction/v3/station ')));
+});
+
+test('recordFixtures retries timeouts, 5xx, and 429 up to 3 attempts with backoff, and fails immediately on non-429 4xx', async t => {
+  const secret = 'retry-secret-key';
+  const stationBody = JSON.stringify({
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [139.77, 35.65] },
+        properties: { stationCode: '0114', nameJa: '東京' },
+      },
+    ],
+  });
+  const tideBody = JSON.stringify({
+    stationCode: '0114',
+    interval: 60,
+    tide: [10, 20, 30],
+  });
+  const currentBody = readCurrentSample();
+
+  // Case 1: Timeout on attempt 1, 429 on attempt 2, 200 on attempt 3 with backoff [2000, 8000].
+  {
+    const sandbox = mkdtempSync(join(tmpdir(), 'ci-record-retry-ok-'));
+    t.after(() => rmSync(sandbox, { recursive: true, force: true }));
+    const sleepCalls = [];
+    const logs = [];
+    let stationAttempts = 0;
+
+    const mockFetch = async url => {
+      const parsed = new URL(String(url));
+      if (parsed.pathname === '/tide-prediction/v3/station') {
+        stationAttempts += 1;
+        if (stationAttempts === 1) {
+          const err = new Error('The operation was aborted due to timeout');
+          err.name = 'TimeoutError';
+          throw err;
+        }
+        if (stationAttempts === 2) {
+          return new Response('rate limited', { status: 429 });
+        }
+        return new Response(stationBody, { status: 200 });
+      }
+      if (parsed.pathname === '/tide-prediction/v3/data') {
+        return new Response(tideBody, { status: 200 });
+      }
+      return new Response(currentBody, { status: 200 });
+    };
+
+    const manifest = await recordFixtures({
+      outDir: sandbox,
+      key: secret,
+      fetchImpl: mockFetch,
+      log: line => logs.push(line),
+      sleep: async ms => { sleepCalls.push(ms); },
+    });
+
+    assert.equal(stationAttempts, 3);
+    assert.deepEqual(sleepCalls, [2_000, 8_000]);
+    assert.equal(manifest.entries.length, 30);
+    assert.match(logs[0], /^GET \/tide-prediction\/v3\/station attempt=1\/3 error=TimeoutError duration=\d+ms$/);
+    assert.match(logs[1], /^GET \/tide-prediction\/v3\/station attempt=2\/3 status=429 bytes=\d+ duration=\d+ms$/);
+    assert.match(logs[2], /^GET \/tide-prediction\/v3\/station attempt=3\/3 status=200 bytes=\d+ duration=\d+ms$/);
+  }
+
+  // Case 2: 503 three times fails after 3 attempts and names the path.
+  {
+    const sandbox = mkdtempSync(join(tmpdir(), 'ci-record-retry-503-'));
+    t.after(() => rmSync(sandbox, { recursive: true, force: true }));
+    const sleepCalls = [];
+    const logs = [];
+    let attempts = 0;
+
+    await assert.rejects(
+      () => recordFixtures({
+        outDir: sandbox,
+        key: secret,
+        fetchImpl: async () => {
+          attempts += 1;
+          return new Response('unavailable', { status: 503 });
+        },
+        log: line => logs.push(line),
+        sleep: async ms => { sleepCalls.push(ms); },
+      }),
+      err => err.message.includes('/tide-prediction/v3/station') && err.message.includes('503'),
+    );
+
+    assert.equal(attempts, 3);
+    assert.deepEqual(sleepCalls, [2_000, 8_000]);
+    assert.ok(logs.some(line => line.startsWith('FAIL /tide-prediction/v3/station ')));
+  }
+
+  // Case 3: 404 fails immediately on attempt 1 with path in message and no backoff sleep.
+  {
+    const sandbox = mkdtempSync(join(tmpdir(), 'ci-record-404-'));
+    t.after(() => rmSync(sandbox, { recursive: true, force: true }));
+    const sleepCalls = [];
+    const logs = [];
+    let attempts = 0;
+
+    await assert.rejects(
+      () => recordFixtures({
+        outDir: sandbox,
+        key: secret,
+        fetchImpl: async () => {
+          attempts += 1;
+          return new Response('not found', { status: 404 });
+        },
+        log: line => logs.push(line),
+        sleep: async ms => { sleepCalls.push(ms); },
+      }),
+      err => err.message.includes('/tide-prediction/v3/station') && err.message.includes('404'),
+    );
+
+    assert.equal(attempts, 1);
+    assert.deepEqual(sleepCalls, []);
+    assert.ok(logs.some(line => line.startsWith('FAIL /tide-prediction/v3/station ')));
+  }
+});
+
+test('recordFixtures saves fetched fixtures and writes manifest-partial.json listing missing paths on failure', async t => {
+  const sandbox = mkdtempSync(join(tmpdir(), 'ci-record-partial-'));
+  t.after(() => rmSync(sandbox, { recursive: true, force: true }));
+
+  const secret = 'partial-secret-key';
+  const stationBody = JSON.stringify({
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [139.77, 35.65] },
+        properties: { stationCode: '0114', nameJa: '東京' },
+      },
+    ],
+  });
+  const tideBody = JSON.stringify({
+    stationCode: '0114',
+    interval: 60,
+    tide: [10, 20, 30],
+  });
+
+  const logs = [];
+  const mockFetch = async url => {
+    const parsed = new URL(String(url));
+    if (parsed.pathname === '/tide-prediction/v3/station') {
+      return new Response(stationBody, { status: 200 });
+    }
+    if (parsed.pathname === '/tide-prediction/v3/data' && parsed.searchParams.get('date') === '20261126') {
+      return new Response(tideBody, { status: 200 });
+    }
+    return new Response('gateway timeout', { status: 504 });
+  };
+
+  await assert.rejects(
+    () => recordFixtures({
+      outDir: sandbox,
+      key: secret,
+      fetchImpl: mockFetch,
+      log: line => logs.push(line),
+      sleep: async () => {},
+    }),
+    err => err.message.includes('/tide-prediction/v3/data?stationCode=0114&date=20261127'),
+  );
+
+  const files = readdirSync(sandbox);
+  assert.ok(files.includes('tide-station.json'), 'Already fetched station fixture must remain on disk');
+  assert.ok(files.includes('tide-0114-20261126.json'), 'Already fetched tide fixture must remain on disk');
+  assert.equal(files.includes('manifest.json'), false, 'Complete manifest.json must not be written on failure');
+  assert.ok(files.includes('manifest-partial.json'), 'Partial manifest must be written on failure');
+
+  const partial = JSON.parse(readFileSync(join(sandbox, 'manifest-partial.json'), 'utf8'));
+  assert.equal(partial.partial, true);
+  assert.equal(partial.stationCode, '0114');
+  assert.equal(partial.entries.length, 2);
+  assert.equal(partial.missing.length, 28);
+  assert.equal(partial.missing[0], '/tide-prediction/v3/data?stationCode=0114&date=20261127');
+  assert.equal(partial.failed.upstreamPath, '/tide-prediction/v3/data?stationCode=0114&date=20261127');
+  assert.ok(logs.some(line => line.startsWith('FAIL /tide-prediction/v3/data?stationCode=0114&date=20261127 ')));
 });
