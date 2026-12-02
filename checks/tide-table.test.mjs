@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import './app-store-metadata.test.mjs';
+import './best-fishing-window.test.mjs';
 import './icon-candidates.test.mjs';
 import './personal-features.test.mjs';
 import './polish-r2.test.mjs';

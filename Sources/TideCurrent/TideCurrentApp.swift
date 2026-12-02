@@ -222,10 +222,26 @@ private struct TideScreen: View {
                 } else if let spot {
                     Section {
                         countdownCard()
+                        if let bestWindow = BestFishingWindow.evaluate(
+                            day: selectedDay,
+                            tideTable: activeTideTable,
+                            currentRows: currentRows(for: spot, batch: forecastCurrent),
+                            windBatch: activeWindBatch,
+                            isPro: subscriptions.plan == .pro
+                        ) {
+                            BestFishingWindowLine(window: bestWindow, isToday: isToday)
+                        }
                         if let locationReason { Text(locationReason).foregroundStyle(.secondary) }
                         homeHeader(for: spot)
                         if let tideTable = activeTideTable, !tideTable.hourly.isEmpty {
-                            TideDayChart(table: tideTable, isToday: isToday, referenceMinute: activeTideMinute)
+                            TideDayChart(
+                                table: tideTable,
+                                isToday: isToday,
+                                referenceMinute: activeTideMinute,
+                                currentRows: currentRows(for: spot, batch: forecastCurrent),
+                                windBatch: activeWindBatch,
+                                isPro: subscriptions.plan == .pro
+                            )
                         }
                         forecastUpgradeButton
                     }
@@ -1156,18 +1172,87 @@ private struct WeatherSection: View {
     }
 }
 
-/// The selected day's tide curve: 0〜24時 axis, high and low times, and the 現在 line for today.
+/// Compact one-line best fishing window summary with tap-to-open reason.
+private struct BestFishingWindowLine: View {
+    let window: BestFishingWindow
+    let isToday: Bool
+
+    @State private var expanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button {
+                expanded.toggle()
+            } label: {
+                HStack(spacing: 6) {
+                    Text(window.headline(isToday: isToday))
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(Color.accentColor)
+                    Spacer()
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("best-fishing-window")
+
+            if expanded {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(window.reasonLines, id: \.self) { line in
+                        Text(line)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .accessibilityIdentifier("best-fishing-window-reason")
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+/// The selected day's tide curve: 0〜24時 axis, high and low times, slack-water marks, wind change, and the 現在 line for today.
 private struct TideDayChart: View {
     let table: TideTable
     let isToday: Bool
     let referenceMinute: Int
+    var currentRows: [MSILCurrent.Reading] = []
+    var windBatch: HourlyWindBatch? = nil
+    var isPro: Bool = false
 
     @ScaledMetric(relativeTo: .caption2) private var chartHeight: CGFloat = 190
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private var nowHour: Double { Double(max(0, min(1439, referenceMinute))) / 60.0 }
 
+    private struct SlackTurn: Identifiable {
+        let hour: Int
+        let heightCm: Double
+        var id: Int { hour }
+    }
+
+    private var slackTurns: [SlackTurn] {
+        let dayPrefix = table.day.replacingOccurrences(of: "-", with: "")
+        return currentRows.compactMap { row in
+            guard row.isTurn, row.time.hasPrefix(dayPrefix),
+                  let hour = Int(row.time.dropFirst(8).prefix(2)),
+                  let height = table.heightCm(at: hour * 60) else { return nil }
+            return SlackTurn(hour: hour, heightCm: height)
+        }
+    }
+
+    private var windSnapshots: [(hour: Int, wind: HourlyWind)] {
+        guard isPro, let windBatch, !windBatch.isSample else { return [] }
+        return [0, 6, 12, 18].compactMap { hour in
+            windBatch.wind(for: table.day, hour: hour).map { (hour: hour, wind: $0) }
+        }
+    }
+
     var body: some View {
         let events = table.dailyHighLow(on: table.day)
+        let turns = slackTurns
+        let winds = windSnapshots
         VStack(alignment: .leading, spacing: 4) {
             if isToday, let currentHeight = table.heightCm(at: referenceMinute) {
                 let state = CatchConditions.tideState(in: table, day: table.day, minute: referenceMinute)
@@ -1181,18 +1266,39 @@ private struct TideDayChart: View {
                     .accessibilityLabel(displayText)
                     .accessibilityIdentifier("current-tide-level")
             }
-            chart(events: events)
+            chart(events: events, slackTurns: turns, winds: winds)
+            if !turns.isEmpty || !winds.isEmpty {
+                HStack(spacing: 10) {
+                    if !turns.isEmpty {
+                        Label("転流", systemImage: "diamond.fill")
+                            .foregroundStyle(Color.orange)
+                            .accessibilityIdentifier("chart-slack-legend")
+                    }
+                    if !winds.isEmpty {
+                        Text("風 " + winds.map { "\($0.hour)時\(Int($0.wind.speedMs.rounded()))m" }.joined(separator: "→"))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .accessibilityIdentifier("chart-wind-change")
+                    }
+                }
+                .font(.caption2.monospacedDigit())
+            }
             if dynamicTypeSize.isAccessibilitySize {
                 // The in-chart labels are hidden at accessibility sizes, so list the turns as text.
                 ForEach(events, id: \.minute) { event in
                     Text("\(event.kind == .high ? "満潮" : "干潮") \(clock(event.minute)) \(Int(event.heightCm.rounded()))cm")
                         .font(.subheadline.monospacedDigit())
                 }
+                ForEach(turns) { turn in
+                    Text("転流 \(String(format: "%02d:00", turn.hour))")
+                        .font(.subheadline.monospacedDigit())
+                }
             }
         }
     }
 
-    private func chart(events: [TideTable.Event]) -> some View {
+    private func chart(events: [TideTable.Event], slackTurns: [SlackTurn], winds: [(hour: Int, wind: HourlyWind)]) -> some View {
         let readings = table.hourly.map { (minute: $0.minute, height: $0.heightCm) }
             + events.map { (minute: $0.minute, height: $0.heightCm) }
         let heights = readings.map { $0.height }
@@ -1208,6 +1314,8 @@ private struct TideDayChart: View {
             lowest.map { "最低 \(spokenTide($0.minute, $0.height))" }
         ].compactMap { $0 }
         let turns = events.map { "\($0.kind == .high ? "満潮" : "干潮") \(spokenTide($0.minute, $0.heightCm))" }
+            + slackTurns.map { "転流 \($0.hour)時" }
+            + winds.map { "風 \($0.hour)時\(Int($0.wind.speedMs.rounded()))メートル" }
         // Keep 現在 clear of a high-tide label: put it at the bottom when a high is within two hours.
         let nowLabelAtTop = !events.contains { $0.kind == .high && abs(Double($0.minute) / 60 - nowHour) < 2 }
         let edgeFit = AnnotationOverflowResolution(x: .fit(to: .chart), y: .disabled)
@@ -1233,6 +1341,20 @@ private struct TideDayChart: View {
                         if !dynamicTypeSize.isAccessibilitySize {
                             Text("\(clock(event.minute)) \(Int(event.heightCm.rounded()))cm")
                                 .font(.caption2.monospacedDigit())
+                        }
+                    }
+            }
+            ForEach(slackTurns) { turn in
+                PointMark(x: .value("時刻", Double(turn.hour)),
+                          y: .value("潮位", turn.heightCm))
+                    .symbol(.diamond)
+                    .symbolSize(50)
+                    .foregroundStyle(Color.orange)
+                    .annotation(position: .top, spacing: 2, overflowResolution: edgeFit) {
+                        if !dynamicTypeSize.isAccessibilitySize {
+                            Text("転流")
+                                .font(.caption2)
+                                .foregroundStyle(Color.orange)
                         }
                     }
             }
