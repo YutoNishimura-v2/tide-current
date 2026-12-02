@@ -112,6 +112,13 @@ final class ScreenshotTests: XCTestCase {
         expectExists(element("current-map-view", in: app), in: app, "MapKit base map missing", timeout: 8)
         expectExists(element("map-spot-pin", in: app), in: app, "Spot pin missing on map", timeout: 8)
         expectExists(element("map-current-arrow", in: app), in: app, "Current arrow missing on map", timeout: 8)
+        let mapViewport = app.windows.firstMatch.frame
+        for speedClass in 0..<4 {
+            let legend = element("map-speed-class-\(speedClass)", in: app)
+            expectExists(legend, in: app, "Map speed class \(speedClass) missing", timeout: 2)
+            XCTAssertTrue(legend.isHittable && mapViewport.contains(legend.frame),
+                          "Map speed class \(speedClass) is clipped: \(legend.frame)")
+        }
         capture("map-plus-3h", appearance: appearance)
         app.navigationBars.buttons.firstMatch.tap()
 
@@ -165,6 +172,9 @@ final class ScreenshotTests: XCTestCase {
         expectExists(currentSlot, in: app, "Hourly strip slot 9 missing", timeout: 5)
         XCTAssertTrue(currentSlot.label.contains("風"), "Expected wind direction in hourly slot: \(currentSlot.label)")
         XCTAssertTrue(currentSlot.label.contains("メートル"), "Expected wind speed in hourly slot: \(currentSlot.label)")
+        let scrollCue = element("hourly-scroll-cue", in: app)
+        expectExists(scrollCue, in: app, "Hourly strip scroll cue missing", timeout: 2)
+        XCTAssertTrue(scrollCue.isHittable, "The scroll cue must be visible alongside the hourly strip")
         capture("hourly-wind", appearance: appearance)
     }
 

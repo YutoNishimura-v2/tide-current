@@ -860,7 +860,6 @@ private struct UnifiedTideCurrentSection: View {
 
     @ScaledMetric(relativeTo: .caption2) private var slotWidth: CGFloat = 56
     @State private var expanded = ScreenshotDemo.pro || ScreenshotDemo.paywall
-    private var totalWidth: CGFloat { slotWidth * 24 }
     private var currentHour: Int { max(0, min(23, referenceMinute / 60)) }
 
     private func reading(for hour: Int) -> MSILCurrent.Reading? {
@@ -883,22 +882,26 @@ private struct UnifiedTideCurrentSection: View {
             Section {
                 DisclosureGroup("1時間ごとの潮位・潮流", isExpanded: $expanded) {
                     ScrollViewReader { proxy in
-                        ScrollView(.horizontal, showsIndicators: true) {
+                        ScrollView(.horizontal) {
                             hourlyStrip
-                                .frame(width: totalWidth, alignment: .leading)
-                                .padding(.horizontal, 4)
                                 .padding(.vertical, 4)
                         }
+                        .scrollTargetBehavior(.viewAligned)
+                        .clipped()
                         .onAppear {
-                            proxy.scrollTo(currentHour, anchor: .center)
+                            proxy.scrollTo(currentHour, anchor: .leading)
                         }
                         .onChange(of: spot.id) { _, _ in
-                            proxy.scrollTo(currentHour, anchor: .center)
+                            proxy.scrollTo(currentHour, anchor: .leading)
                         }
                         .onChange(of: day) { _, _ in
-                            proxy.scrollTo(currentHour, anchor: .center)
+                            proxy.scrollTo(currentHour, anchor: .leading)
                         }
                     }
+                    Label("横にスクロール", systemImage: "arrow.left.and.right")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("hourly-scroll-cue")
                     Text("↗ 上げ潮　↘ 下げ潮")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
@@ -1011,7 +1014,11 @@ private struct UnifiedTideCurrentSection: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .padding(.horizontal, 2)
-                .frame(width: slotWidth)
+                .containerRelativeFrame(.horizontal) { width, _ in
+                    // An integral number of slots must also fit at the trailing scroll limit.
+                    let visibleCount = max(1, floor(width / slotWidth))
+                    return width / visibleCount
+                }
                 .padding(.vertical, 6)
                 .background(isNow ? Color.red.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
                 .id(hour)
@@ -1020,6 +1027,7 @@ private struct UnifiedTideCurrentSection: View {
                 .accessibilityLabel("\(hour)時、\(speed)、\(tide)\(windVoice)\(turn)\(slack)")
             }
         }
+        .scrollTargetLayout()
     }
 }
 
@@ -1290,13 +1298,8 @@ private struct TideDayChart: View {
                 .font(.caption2.monospacedDigit())
             }
             if dynamicTypeSize.isAccessibilitySize {
-                // The in-chart labels are hidden at accessibility sizes, so list the turns as text.
                 ForEach(events, id: \.minute) { event in
                     Text("\(event.kind == .high ? "満潮" : "干潮") \(clock(event.minute)) \(Int(event.heightCm.rounded()))cm")
-                        .font(.subheadline.monospacedDigit())
-                }
-                ForEach(turns) { turn in
-                    Text("転流 \(String(format: "%02d:00", turn.hour))")
                         .font(.subheadline.monospacedDigit())
                 }
             }
@@ -1310,8 +1313,8 @@ private struct TideDayChart: View {
         let minValue = heights.min() ?? 0
         let maxValue = heights.max() ?? 100
         let span = max(20, maxValue - minValue)
-        let yMin = minValue - span * 0.28
-        let yMax = maxValue + span * 0.32
+        let yMin = minValue - span * 0.08
+        let yMax = maxValue + span * 0.08
         let highest = readings.max { $0.height < $1.height }
         let lowest = readings.min { $0.height < $1.height }
         let extremes = [
@@ -1321,11 +1324,43 @@ private struct TideDayChart: View {
         let turns = events.map { "\($0.kind == .high ? "満潮" : "干潮") \(spokenTide($0.minute, $0.heightCm))" }
             + slackTurns.map { "転流 \($0.hour)時" }
             + winds.map { "風 \($0.hour)時\(Int($0.wind.speedMs.rounded()))メートル" }
-        // Keep 現在 clear of a high-tide label: put it at the bottom when a high is within two hours.
-        let nowLabelAtTop = !events.contains { $0.kind == .high && abs(Double($0.minute) / 60 - nowHour) < 2 }
-        let edgeFit = AnnotationOverflowResolution(x: .fit(to: .chart), y: .disabled)
+        let showsEventLabels = !dynamicTypeSize.isAccessibilitySize
+        let highs = showsEventLabels ? events.filter { $0.kind == .high } : []
+        let lows = showsEventLabels ? events.filter { $0.kind == .low } : []
 
-        return Chart {
+        return VStack(spacing: 2) {
+            if isToday || !highs.isEmpty {
+                TideChartLabelBand(minutes: (isToday ? [Int(nowHour * 60)] : []) + highs.map(\.minute),
+                                   nearestPlotAtBottom: true) {
+                    if isToday {
+                        Text("現在")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .fixedSize()
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.red, in: Capsule())
+                    }
+                    eventLabels(highs)
+                }
+            }
+            tidePlot(events: events, slackTurns: slackTurns, yMin: yMin, yMax: yMax)
+            if !lows.isEmpty {
+                TideChartLabelBand(minutes: lows.map(\.minute), nearestPlotAtBottom: false) {
+                    eventLabels(lows)
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("1時間ごとの潮位曲線")
+        .accessibilityValue((extremes + turns).joined(separator: "、"))
+        .accessibilityIdentifier("tide-chart")
+    }
+
+    private func tidePlot(events: [TideTable.Event], slackTurns: [SlackTurn], yMin: Double, yMax: Double) -> some View {
+        Chart {
             ForEach(table.hourly, id: \.minute) { reading in
                 AreaMark(x: .value("時刻", Double(reading.minute) / 60),
                          yStart: .value("基準", yMin),
@@ -1341,13 +1376,6 @@ private struct TideDayChart: View {
                 PointMark(x: .value("時刻", Double(event.minute) / 60),
                           y: .value("潮位", event.heightCm))
                     .foregroundStyle(event.kind == .high ? Color.blue : Color.teal)
-                    .annotation(position: event.kind == .high ? .top : .bottom, spacing: 2,
-                                overflowResolution: edgeFit) {
-                        if !dynamicTypeSize.isAccessibilitySize {
-                            Text("\(clock(event.minute)) \(Int(event.heightCm.rounded()))cm")
-                                .font(.caption2.monospacedDigit())
-                        }
-                    }
             }
             ForEach(slackTurns) { turn in
                 PointMark(x: .value("時刻", Double(turn.hour)),
@@ -1355,31 +1383,14 @@ private struct TideDayChart: View {
                     .symbol(.diamond)
                     .symbolSize(50)
                     .foregroundStyle(Color.orange)
-                    .annotation(position: .top, spacing: 2, overflowResolution: edgeFit) {
-                        if !dynamicTypeSize.isAccessibilitySize {
-                            Text("転流")
-                                .font(.caption2)
-                                .foregroundStyle(Color.orange)
-                        }
-                    }
             }
             if isToday {
                 RuleMark(x: .value("現在", nowHour))
                     .foregroundStyle(Color.red)
                     .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 2]))
-                    .annotation(position: .overlay, alignment: nowLabelAtTop ? .top : .bottom, spacing: 2,
-                                overflowResolution: edgeFit) {
-                        Text("現在")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .fixedSize()
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.red, in: Capsule())
-                    }
             }
         }
-        .chartXScale(domain: 0...24)
+        .chartXScale(domain: 0...24, range: .plotDimension(padding: 0))
         .chartYScale(domain: yMin...yMax)
         .chartXAxis {
             AxisMarks(values: [0.0, 6, 12, 18, 24]) { value in
@@ -1393,13 +1404,15 @@ private struct TideDayChart: View {
             }
         }
         .chartYAxis(.hidden)
-        .padding(.horizontal, 12)
-        .frame(height: min(chartHeight, 320))
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("1時間ごとの潮位曲線")
-        .accessibilityValue((extremes + turns).joined(separator: "、"))
-        .accessibilityIdentifier("tide-chart")
+        .frame(height: min(chartHeight - 32, 288))
+    }
+
+    private func eventLabels(_ events: [TideTable.Event]) -> some View {
+        ForEach(events, id: \.minute) { event in
+            Text("\(clock(event.minute)) \(Int(event.heightCm.rounded()))cm")
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(event.kind == .high ? Color.blue : Color.teal)
+        }
     }
 
     private func clock(_ minute: Int) -> String {
@@ -1408,6 +1421,30 @@ private struct TideDayChart: View {
 
     private func spokenTide(_ minute: Int, _ height: Double) -> String {
         "\(minute / 60)時\(minute % 60)分、\(Int(height.rounded()))センチ"
+    }
+}
+
+private struct TideChartLabelBand: Layout {
+    let minutes: [Int]
+    let nearestPlotAtBottom: Bool
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? subviews.reduce(0) { $0 + $1.sizeThatFits(.unspecified).width }
+        let height = frames(width: width, subviews: subviews).map(\.maxY).max() ?? 0
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, rect) in zip(subviews, frames(width: bounds.width, subviews: subviews)) {
+            let y = nearestPlotAtBottom ? bounds.maxY - rect.maxY : bounds.minY + rect.minY
+            view.place(at: CGPoint(x: bounds.minX + rect.minX, y: y), anchor: .topLeading,
+                       proposal: ProposedViewSize(rect.size))
+        }
+    }
+
+    private func frames(width: CGFloat, subviews: Subviews) -> [CGRect] {
+        let sizes = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)) }
+        return TideChartLabelPlacement.frames(minutes: minutes, sizes: sizes, width: width)
     }
 }
 

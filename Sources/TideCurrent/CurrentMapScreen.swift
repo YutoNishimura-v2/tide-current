@@ -227,6 +227,7 @@ struct CurrentMapScreen: View {
     private func mapReading(_ prediction: MSILCurrent.Prediction) -> some View {
         let point = currentReference.flatMap { MSILCurrent.nearestPoint(to: $0, in: prediction.points) }
             ?? prediction.points.first
+        speedLegend
         liveMap(points: prediction.points, currentReference: point?.location)
             .frame(height: 540)
             .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -253,12 +254,9 @@ struct CurrentMapScreen: View {
                 }
             }
             .overlay(alignment: .bottomLeading) {
-                VStack(alignment: .leading, spacing: 4) {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 12) { markLegend }
-                        VStack(alignment: .leading, spacing: 4) { markLegend }
-                    }
-                    speedLegend
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { markLegend }
+                    VStack(alignment: .leading, spacing: 4) { markLegend }
                 }
                 .font(.caption)
                 .padding(8)
@@ -346,7 +344,7 @@ struct CurrentMapScreen: View {
                 HStack(spacing: 8) {
                     speedLegendItems
                 }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), alignment: .leading)], alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 4) {
                     speedLegendItems
                 }
             }
@@ -361,6 +359,7 @@ struct CurrentMapScreen: View {
                 Text(step.label)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
+                    .accessibilityIdentifier("map-speed-class-\(step.rawValue)")
             }
         }
     }

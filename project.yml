@@ -24,7 +24,10 @@ targets:
   TideDomainTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [Tests/TideDomainTests]
+    sources:
+      - path: Tests/TideDomainTests
+      - path: Resources/tide-sample-tokyo-bay.json
+        buildPhase: resources
     dependencies:
       - target: TideDomain
     settings:

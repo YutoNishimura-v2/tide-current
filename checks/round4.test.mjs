@@ -101,15 +101,15 @@ test('spot screen puts the tide countdown first and fits the whole tide curve ab
   assert.match(unified, /Section \{\s*DisclosureGroup\("1時間ごとの潮位・潮流"(?:, isExpanded: \$expanded)?\) \{[\s\S]+?ScrollView\(\.horizontal[\s\S]+?hourlyStrip/);
   assert.doesNotMatch(unified, /Chart|tideCurve/);
   const chart = app.match(/private struct TideDayChart: View \{[\s\S]+?\n\}/)[0];
-  assert.match(chart, /\.frame\(height: min\(chartHeight, 320\)\)\s+\.frame\(maxWidth: \.infinity\)/);
+  assert.match(chart, /\.frame\(height: min\(chartHeight - 32, 288\)\)/);
   assert.doesNotMatch(unified, /MSILPredictionCredit|Link\(source\.text/);
   assert.match(app, /Label\("設定"[\s\S]+?DisclosureGroup\("予測データの出典"\)[\s\S]+?MSILPredictionCredit\(\)/);
   assert.doesNotMatch(app, /jmaTideCredit/);
   assert.equal((app.match(/DisclosureGroup\("予測データの出典"\)/g) ?? []).length, 1);
-  assert.match(chart, /\.chartXScale\(domain: 0\.\.\.24\)/);
+  assert.match(chart, /\.chartXScale\(domain: 0\.\.\.24, range: \.plotDimension\(padding: 0\)\)/);
   assert.match(chart, /AxisMarks\(values: \[0\.0, 6, 12, 18, 24\]\)[\s\S]+?Text\("\\\(Int\(hour\)\)時"\)/);
   assert.match(chart, /ForEach\(events, id: \\\.minute\)[\s\S]+?PointMark\([\s\S]+?Text\("\\\(clock\(event\.minute\)\) \\\(Int\(event\.heightCm\.rounded\(\)\)\)cm"\)/);
-  assert.match(chart, /RuleMark\(x: \.value\("現在", nowHour\)\)[\s\S]+?Text\("現在"\)/);
+  assert.match(chart, /RuleMark\(x: \.value\("現在", nowHour\)\)/);
   assert.match(app, /ForEach\(0\.\.<24, id: \\\.self\) \{ hour in[\s\S]+?currentDirectionIcon\(row\.point\)[\s\S]+?String\(format: "%\.1fkt", row\.point\.speedKt\)[\s\S]+?Text\("\\\(Int\(height\.rounded\(\)\)\)cm"\)/);
 
   // No app-made weather forecasts added (official JMA 降水確率 is shown as published).
@@ -359,9 +359,11 @@ test('home puts the day curve with times and the 現在 line in the first screen
   }
   assert.match(app, /\.navigationBarTitleDisplayMode\(\.inline\)/);
   assert.match(app, /\.navigationDestination\(isPresented: \$showsSpotPicker\) \{\s*FishingSpotPicker\(/);
-  // The curve keeps its axis, high/low times and now line, and shows turns as text at accessibility sizes.
+  // The curve keeps its axis, high/low times and now line, with a shared layout for the event labels and now badge.
   const chart = app.match(/private struct TideDayChart: View \{[\s\S]+?\n\}/)[0];
-  assert.match(chart, /abs\(Double\(\$0\.minute\) \/ 60 - nowHour\) < 2/);
+  assert.match(chart, /TideChartLabelBand\(minutes: \(isToday \? \[Int\(nowHour \* 60\)\] : \[\]\) \+ highs\.map/);
+  assert.match(chart, /TideChartLabelBand\(minutes: lows\.map/);
+  assert.match(app, /TideChartLabelPlacement\.frames\(minutes: minutes, sizes: sizes, width: width\)/);
   assert.match(chart, /if dynamicTypeSize\.isAccessibilitySize \{[\s\S]+?ForEach\(events, id: \\\.minute\)[\s\S]+?Text\("\\\(event\.kind == \.high \? "満潮" : "干潮"\)/);
   assert.match(chart, /\.accessibilityIdentifier\("tide-chart"\)/);
   // The screenshot test fails when the curve is not whole inside the first viewport, in light and dark.

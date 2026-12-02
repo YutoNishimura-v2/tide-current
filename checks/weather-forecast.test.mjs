@@ -276,18 +276,23 @@ test('Hourly and map layouts avoid clipping at 390pt', () => {
   const slotMatch = appSwift.match(/@ScaledMetric\(relativeTo: \.caption2\) private var slotWidth: CGFloat = (\d+)/);
   assert.ok(slotMatch, 'Expected ScaledMetric slotWidth in UnifiedTideCurrentSection');
   assert.ok(Number(slotMatch[1]) >= 54, `Expected widened slotWidth >= 54, got ${slotMatch[1]}`);
-  assert.match(appSwift, /hourlyStrip\s*\.frame\(width: totalWidth, alignment: \.leading\)\s*\.padding\(\.horizontal, 4\)/);
+  assert.match(appSwift, /ScrollView\(\.horizontal\) \{\s*hourlyStrip\s*\.padding\(\.vertical, 4\)\s*\}\s*\.scrollTargetBehavior\(\.viewAligned\)/);
+  assert.match(appSwift, /proxy\.scrollTo\(currentHour, anchor: \.leading\)/);
+  assert.match(appSwift, /Label\("横にスクロール", systemImage: "arrow\.left\.and\.right"\)/);
+  assert.match(appSwift, /private var hourlyStrip:[\s\S]*?\.scrollTargetLayout\(\)/);
   assert.match(appSwift, /String\(format: "%\.1fm\/s", windRow\.speedMs\)\)\s*\.font\(\.caption2\.monospacedDigit\(\)\)\s*\.foregroundStyle\(\.secondary\)\s*\.padding\(\.horizontal, 2\)/);
-  assert.match(appSwift, /\.minimumScaleFactor\(0\.7\)\s*\.padding\(\.horizontal, 2\)\s*\.frame\(width: slotWidth\)/);
+  assert.match(appSwift, /\.minimumScaleFactor\(0\.7\)\s*\.padding\(\.horizontal, 2\)\s*\.containerRelativeFrame\(\.horizontal\)[\s\S]*?let visibleCount = max\(1, floor\(width \/ slotWidth\)\)\s*return width \/ visibleCount/);
 
   const mapSwift = readRepoFile('Sources/TideCurrent/CurrentMapScreen.swift');
+  assert.match(mapSwift, /private func mapReading[\s\S]*?\n\s*speedLegend\s*\n\s*liveMap\(points: prediction\.points/);
   assert.match(mapSwift, /private var speedLegend: some View \{[\s\S]*?ViewThatFits\(in: \.horizontal\) \{\s*HStack\(spacing: 8\) \{\s*speedLegendItems\s*\}/);
+  assert.match(mapSwift, /ForEach\(CurrentMapDay\.SpeedStep\.allCases/);
   assert.match(mapSwift, /case \.underHalf: "0\.5未満"/);
   assert.match(mapSwift, /case \.halfToOne: "0\.5-1"/);
   assert.match(mapSwift, /case \.oneToTwo: "1-2"/);
   assert.match(mapSwift, /case \.twoOrMore: "2以上"/);
 
-  // At 390pt viewport width (358pt inside 8pt outer + 8pt inner padding), 4 compact legend items fit in one row.
+  // At 390pt, all four classes fit in one row even at the inset width used by the previous overlay.
   const maxAvailableWidth = 390 - 16 - 16;
   const arrowWidths = [10, 14, 18, 22].map(size => size + 4);
   const labelWidths = [44, 32, 22, 34]; // 0.5未満, 0.5-1, 1-2, 2以上 at caption (12pt)
