@@ -285,7 +285,7 @@ test('Free hourly screenshot reaches hourly-wind-pro-offer and hourly/map layout
   const screenshotTests = readRepoFile('Tests/TideCurrentScreenshots/ScreenshotTests.swift');
   assert.match(
     screenshotTests,
-    /app\.navigationBars\.buttons\.firstMatch\.tap\(\)\s*XCTAssertTrue\(app\.navigationBars\["潮見表"\]\.waitForExistence\(timeout: 5\),[\s\S]*?\)\s*let proWindOffer = element\("hourly-wind-pro-offer", in: app\)\s*for _ in 0\.\.<4 \{\s*if proWindOffer\.isHittable \{ break \}\s*app\.swipeDown\(velocity: \.slow\)\s*\}\s*reveal\(proWindOffer, in: app\) \{ app\.swipeUp\(velocity: \.slow\) \}/,
+    /app\.navigationBars\.buttons\.firstMatch\.tap\(\)\s*expectExists\(app\.navigationBars\["潮見表"\],[\s\S]*?\)\s*let proWindOffer = element\("hourly-wind-pro-offer", in: app\)[\s\S]*?reveal\(proWindOffer, in: app\) \{ app\.swipeUp\(velocity: \.slow\) \}/,
   );
 
   const mapSwift = readRepoFile('Sources/TideCurrent/CurrentMapScreen.swift');

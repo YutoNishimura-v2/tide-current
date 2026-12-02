@@ -238,14 +238,14 @@ test('screenshot capture finds the current disclosure after taking the unscrolle
   assert.ok(homeCapture >= 0);
   const beforeHome = uiTest.slice(0, homeCapture);
   assert.match(beforeHome, /let saveSpot = app\.buttons\["釣り場を保存"\]/);
-  assert.match(beforeHome, /saveSpot\.waitForExistence\(/);
+  assert.match(beforeHome, /expectExists\(saveSpot, in: app,/);
   assert.doesNotMatch(beforeHome, /\btap\(|swipeUp/);
   assert.match(beforeHome, /element\("current-detail", in: app\)/);
   assert.match(uiTest.slice(homeCapture), /tap\(current, in: app\)/);
   assert.match(uiTest, /reveal\(element\("current-reading", in: app\)\) \{ app\.swipeUp/);
   assert.match(uiTest, /reveal\(current\) \{ app\.swipeDown/);
   assert.match(uiTest, /reveal\(element\) \{ app\.swipeUp[^\n]+\n\s*element\.tap\(\)/);
-  assert.match(uiTest, /for _ in 0\.\.<4 \{\s*if element\.isHittable \{ break \}\s*scroll\(\)\s*\}\s*XCTAssertTrue\(element\.isHittable/);
+  assert.match(uiTest, /for _ in 0\.\.<4 \{\s*if element\.isHittable \{ return \}\s*scroll\(\)\s*\}[\s\S]*?if !element\.isHittable \{ fail\("Missing control/);
   assert.doesNotMatch(uiTest, /"-tideSpotID"|"-favoriteFishingSpots"/);
 });
 
@@ -287,9 +287,9 @@ test('shared light and dark capture verifies the selected map time and reference
   assert.match(mapFlow, /XCTAssertEqual\(hour\.label, "11月26日 12:00 日本時間"\)/);
   assert.match(mapFlow, /XCTAssertTrue\(reference\.label\.contains\("基準点"\)/);
   assert.match(mapFlow, /XCTAssertTrue\(reference\.label\.contains\("ノット"\)/);
-  assert.match(mapFlow, /element\("current-map-view", in: app\)\.waitForExistence/);
-  assert.match(mapFlow, /element\("map-spot-pin", in: app\)\.waitForExistence/);
-  assert.match(mapFlow, /element\("map-current-arrow", in: app\)\.waitForExistence/);
+  assert.match(mapFlow, /expectExists\(element\("current-map-view", in: app\), in: app,/);
+  assert.match(mapFlow, /expectExists\(element\("map-spot-pin", in: app\), in: app,/);
+  assert.match(mapFlow, /expectExists\(element\("map-current-arrow", in: app\), in: app,/);
 });
 
 test('both screenshot appearances open the paywall from the free map and verify the enabled purchase button', () => {
@@ -306,7 +306,7 @@ test('both screenshot appearances open the paywall from the free map and verify 
     ?.replace(/^\s*\/\/[^\n]*$/gm, '');
   assert.ok(paywallFlow, 'Expected a relaunch in the free plan');
   assert.match(paywallFlow, /app\.launch\(\)\s*tap\(element\("current-map", in: app\), in: app\)\s*tap\(app\.buttons\["map-upgrade"\], in: app\)/);
-  assert.match(paywallFlow, /tap\(app\.buttons\["map-upgrade"\], in: app\)\s*let paywall = app\.navigationBars\["有料プラン"\]\s*XCTAssertTrue\(paywall\.waitForExistence\(/,
+  assert.match(paywallFlow, /tap\(app\.buttons\["map-upgrade"\], in: app\)\s*let paywall = app\.navigationBars\["有料プラン"\]\s*expectExists\(paywall, in: app,/,
     'Wait for the visible sheet before searching for an offscreen row');
   assert.match(paywallFlow, /let yearlyOption = element\("plan-yearly", in: app\)[\s\S]+?paywallViewport\.contains\(yearlyOption\.frame\)/);
   assert.match(paywallFlow, /let monthlyOption = element\("plan-monthly", in: app\)[\s\S]+?paywallViewport\.contains\(monthlyOption\.frame\)/);
@@ -366,7 +366,7 @@ test('home puts the day curve with times and the 現在 line in the first screen
   assert.match(chart, /\.accessibilityIdentifier\("tide-chart"\)/);
   // The screenshot test fails when the curve is not whole inside the first viewport, in light and dark.
   const beforeHome = uiTest.slice(0, uiTest.indexOf('capture("home", appearance: appearance)'));
-  assert.match(beforeHome, /let chart = element\("tide-chart", in: app\)\s*XCTAssertTrue\(chart\.waitForExistence\(/);
+  assert.match(beforeHome, /let chart = element\("tide-chart", in: app\)[\s\S]*?expectExists\(chart, in: app,/);
   assert.match(beforeHome, /let viewport = app\.windows\.firstMatch\.frame[\s\S]+?XCTAssertTrue\(viewport\.contains\(chart\.frame\)/);
   assert.match(uiTest, /func testLightScreens\(\) \{\s*captureScreens\(appearance: "light"\)/);
   assert.match(uiTest, /func testDarkScreens\(\) \{\s*captureScreens\(appearance: "dark"\)/);
