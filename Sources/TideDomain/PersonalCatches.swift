@@ -64,6 +64,12 @@ public enum PersonalCatches {
             self.nextTurnMinute = nextTurnMinute
             self.currentSpeed = currentSpeed
         }
+
+        public var tideLabel: String {
+            let pattern = Pattern(self)
+            return [pattern.tideName ?? "潮回り不明", pattern.tidePhase?.label ?? "潮の向き不明"]
+                .joined(separator: "・")
+        }
     }
 
     public struct CatchPatternSummary: Equatable, Sendable {

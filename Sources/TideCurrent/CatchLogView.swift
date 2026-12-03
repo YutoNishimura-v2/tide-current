@@ -80,7 +80,7 @@ struct CatchLogView: View {
         }
     }
 
-    private func catchRow(_ record: CatchRecord) -> some View {
+    private func catchRow(_ record: CatchRecord, tideLabel: String? = nil) -> some View {
         NavigationLink {
             CatchDetailView(record: record)
         } label: {
@@ -92,6 +92,11 @@ struct CatchLogView: View {
                     Text("\(record.date.formatted(tripDateFormat)) ・ \(record.spotName)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    if let tideLabel {
+                        Text(tideLabel)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
             .frame(minHeight: 44)
@@ -117,12 +122,12 @@ struct CatchLogView: View {
         }
         Section("よく釣れた潮と時間帯") {
             if let summary = PersonalCatches.summarize(inputs) {
-                let matches = summary.matchingIndices.map { records[$0] }
                 NavigationLink {
                     List {
-                        ForEach(matches) { record in
+                        ForEach(summary.matchingIndices, id: \.self) { index in
+                            let record = records[index]
                             Section {
-                                catchRow(record)
+                                catchRow(record, tideLabel: inputs[index].tideLabel)
                                 NavigationLink("この釣り場の潮見表") {
                                     CatchTideTableView(record: record)
                                 }

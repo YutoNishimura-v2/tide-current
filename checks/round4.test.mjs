@@ -289,7 +289,7 @@ test('tide chart and hourly strip identify turn markers and both wind rows', () 
   const app = swiftSource('TideCurrent', 'TideCurrentApp');
   assert.match(app, /if !turns\.isEmpty \{\s*HStack\(spacing: 4\) \{\s*Image\(systemName: "diamond.fill"\)\s*\.foregroundStyle\(Color\.orange\)\s*\.accessibilityHidden\(true\)\s*Text\("転流"\)/);
   assert.match(app, /"chart-slack-legend"\)[\s\S]+?if !winds\.isEmpty \{[\s\S]+?"chart-wind-change"\)[\s\S]+?\.padding\(\.top, turns\.isEmpty \? 0 : 4\)/);
-  assert.match(app, /HStack\(alignment: \.top, spacing: 6\) \{\s*if showsWindRows \{ windRowLabels \}\s*ScrollViewReader \{ proxy in\s*ScrollView\(\.horizontal\) \{\s*hourlyStrip/);
+  assert.match(app, /HStack\(alignment: \.top, spacing: 6\) \{\s*hourlyRowLabels\s*ScrollViewReader \{ proxy in\s*ScrollView\(\.horizontal\) \{\s*hourlyStrip/);
   assert.match(app, /Text\("風向"\)\s*\.frame\(height: textRowHeight\)\s*\.accessibilityIdentifier\("hourly-wind-direction-label"\)/);
   assert.match(app, /Text\("風速（m\/s）"\)\s*\.frame\(height: textRowHeight\)\s*\.accessibilityIdentifier\("hourly-wind-speed-label"\)/);
 });

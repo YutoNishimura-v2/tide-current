@@ -175,6 +175,9 @@ struct Paywall: View {
                             Text("釣行例　\(tripSpot.name)").font(.headline)
                             Text("\(tripDate.formatted(dateFormat))の狙い目 \(example.timeRangeText)")
                                 .font(.subheadline.monospacedDigit())
+                            Text(example.shortReason)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("paywall-trip-example")

@@ -54,7 +54,6 @@ struct CurrentMapScreen: View {
         let slot = day.replacingOccurrences(of: "-", with: "") + String(format: "%02d00", hour)
         let prediction = current?.batch?.predictions.first { $0.time == slot }
         let issue = isOffline ? PredictionIssue.offline : current?.issue
-        let windBatch = windResult?.key == loadKey ? windResult?.batch : nil
         let hourMarks = current?.batch.map { marks(for: $0) }
         let hasMap = area != nil && plan != .free && prediction?.points.isEmpty == false
 
@@ -121,9 +120,7 @@ struct CurrentMapScreen: View {
                     if issue == nil, let savedAt = current?.batch?.savedAt {
                         SavedPredictionAge(savedAt: savedAt)
                     }
-                    if let windBatch, windBatch.wind(for: day, hour: hour) != nil {
-                        windCredit(for: windBatch, day: day)
-                    }
+                    if !hasMap { mapWindCredit }
                 }
                 if plan == .pro, let fishingSpot {
                     tidePanel(for: fishingSpot, day: day)
@@ -284,6 +281,23 @@ struct CurrentMapScreen: View {
                     .padding(8)
                 }
             }
+            .overlay(alignment: .bottomTrailing) {
+                mapWindCredit
+                    .padding(.trailing, 8)
+                    .padding(.bottom, 30)
+            }
+    }
+
+    @ViewBuilder
+    private var mapWindCredit: some View {
+        let day = PaidPredictions.day(date)
+        if windResult?.key == loadKey, let batch = windResult?.batch,
+           batch.wind(for: day, hour: hour) != nil {
+            windCredit(for: batch, day: day)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(.background.opacity(0.94), in: RoundedRectangle(cornerRadius: 8))
+        }
     }
 
     private func marks(for batch: MSILCurrentClient.Batch) -> [CurrentMapDay.Mark] {

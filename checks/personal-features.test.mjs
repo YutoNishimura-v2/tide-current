@@ -155,7 +155,7 @@ test('catch history identifies each trip by its Japan date and location', () => 
   const log = source('Sources/TideCurrent/CatchLogView.swift');
   assert.match(log, /func catchRow[\s\S]+?record\.date\.formatted\(tripDateFormat\)[\s\S]+?record\.spotName/);
   assert.match(log, /var tripDateFormat: Date\.FormatStyle \{\s*\.init\(date: \.abbreviated, time: \.shortened,[\s\S]+?timeZone: PaidPredictions\.calendar\.timeZone\)/);
-  assert.equal([...log.matchAll(/catchRow\(record\)/g)].length, 2);
+  assert.equal([...log.matchAll(/catchRow\(record[),]/g)].length, 2);
   assert.match(log, /timeZone: PaidPredictions\.calendar\.timeZone/);
 });
 
@@ -234,8 +234,11 @@ test('catch pattern summary picks the most frequent tide phase and time band and
   assert.match(logSwift, /PersonalCatches\.summarize\(/);
   assert.match(logSwift, /2件以上記録すると/);
   assert.match(logSwift, /\.accessibilityIdentifier\("catch-pattern-summary"\)/);
-  assert.match(logSwift, /let matches = summary\.matchingIndices\.map \{ records\[\$0\] \}/);
-  assert.match(logSwift, /ForEach\(matches\)/);
+  assert.match(logSwift, /ForEach\(summary\.matchingIndices, id: \\.self\) \{ index in\s*let record = records\[index\]\s*Section \{\s*catchRow\(record, tideLabel: inputs\[index\]\.tideLabel\)/);
+  assert.match(logSwift, /if let tideLabel \{\s*Text\(tideLabel\)/);
+  const catchesSwift = source('Sources/TideDomain/PersonalCatches.swift');
+  assert.match(catchesSwift, /var tideLabel: String \{\s*let pattern = Pattern\(self\)\s*return \[pattern\.tideName \?\? "潮回り不明", pattern\.tidePhase\?\.label \?\? "潮の向き不明"\]/);
+  assert.match(catchesSwift, /let patterns = catches\.map\(Pattern\.init\)/);
   assert.match(logSwift, /NavigationLink\("この釣り場の潮見表"\) \{\s*CatchTideTableView\(record: record\)/);
   assert.match(logSwift, /near: record\.location, day: day, includeFollowingDay: false/);
 
@@ -250,6 +253,8 @@ test('paywall trip example uses the shared window and appears before prices', ()
   const example = paywall.indexOf('"paywall-trip-example"');
   assert.ok(example >= 0 && example < paywall.indexOf('Section("契約期間と料金")'));
   assert.match(paywall, /tripDate\.formatted\(dateFormat\)[^\n]*example\.timeRangeText/);
+  assert.match(paywall, /example\.timeRangeText[^\n]*\n\s*\.font\([^\n]+\)\s*Text\(example\.shortReason\)/);
+  assert.match(source('Sources/TideCurrent/TideCurrentApp.swift'), /Text\(window\.shortReason\)/);
   assert.match(paywall, /let day = PaidPredictions\.day\(tripDate\)/);
   assert.match(paywall, /MSILTideClient\(\)\.predictions\(for: spot, day: day/);
   assert.match(paywall, /loadedWindow = BestFishingWindow\.evaluate\(day: day, tideTable: tables\?\.first/);

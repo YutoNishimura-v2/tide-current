@@ -871,9 +871,11 @@ private struct UnifiedTideCurrentSection: View {
     private var showsWindRows: Bool { isPro && windBatch != nil }
     private var tideRowsHeight: CGFloat { 4 * (textRowHeight + rowSpacing) + directionRowHeight }
     @State private var expanded = ScreenshotDemo.pro || ScreenshotDemo.paywall
-    private static let initialHour = 9
-    @State private var leadingHour: Int? = UnifiedTideCurrentSection.initialHour
+    @State private var leadingHour: Int?
+    @State private var anchoredSelection: String?
     private var currentHour: Int { max(0, min(23, referenceMinute / 60)) }
+    private var startHour: Int { isToday ? currentHour : 9 }
+    private var stripSelection: String { "\(spot.id)-\(day)" }
 
     private func reading(for hour: Int) -> MSILCurrent.Reading? {
         let target = day.replacingOccurrences(of: "-", with: "") + String(format: "%02d00", hour)
@@ -896,7 +898,7 @@ private struct UnifiedTideCurrentSection: View {
                 DisclosureGroup("1時間ごとの潮位・潮流", isExpanded: $expanded) {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .top, spacing: 6) {
-                            if showsWindRows { windRowLabels }
+                            hourlyRowLabels
                             ScrollViewReader { proxy in
                                 ScrollView(.horizontal) {
                                     hourlyStrip
@@ -908,16 +910,17 @@ private struct UnifiedTideCurrentSection: View {
                                 .clipped()
                                 .contentShape(Rectangle())
                                 .accessibilityIdentifier("hourly-strip")
-                                .onAppear { [hour = leadingHour ?? Self.initialHour] in
+                                .onAppear { [hour = anchoredSelection == stripSelection ? leadingHour ?? startHour : startHour] in
+                                    anchoredSelection = stripSelection
+                                    leadingHour = hour
                                     proxy.scrollTo(hour, anchor: .leading)
                                 }
                                 // Reapply the retained hour when wind changes the viewport and slot widths.
                                 .id(showsWindRows)
-                                .onChange(of: spot.id) { _, _ in
-                                    proxy.scrollTo(Self.initialHour, anchor: .leading)
-                                }
-                                .onChange(of: day) { _, _ in
-                                    proxy.scrollTo(Self.initialHour, anchor: .leading)
+                                .onChange(of: stripSelection) { _, selection in
+                                    anchoredSelection = selection
+                                    leadingHour = startHour
+                                    proxy.scrollTo(startHour, anchor: .leading)
                                 }
                             }
                         }
@@ -963,16 +966,23 @@ private struct UnifiedTideCurrentSection: View {
         }
     }
 
-    private var windRowLabels: some View {
+    private var hourlyRowLabels: some View {
         VStack(alignment: .trailing, spacing: rowSpacing) {
-            Color.clear.frame(width: 0, height: tideRowsHeight)
+            Color.clear.frame(width: 0, height: textRowHeight)
                 .accessibilityHidden(true)
-            Text("風向")
-                .frame(height: textRowHeight)
-                .accessibilityIdentifier("hourly-wind-direction-label")
-            Text("風速（m/s）")
-                .frame(height: textRowHeight)
-                .accessibilityIdentifier("hourly-wind-speed-label")
+            Text("流向").frame(height: directionRowHeight)
+            Text("流速（kt）").frame(height: textRowHeight)
+            Color.clear.frame(width: 0, height: textRowHeight)
+                .accessibilityHidden(true)
+            Text("潮位（cm）").frame(height: textRowHeight)
+            if showsWindRows {
+                Text("風向")
+                    .frame(height: textRowHeight)
+                    .accessibilityIdentifier("hourly-wind-direction-label")
+                Text("風速（m/s）")
+                    .frame(height: textRowHeight)
+                    .accessibilityIdentifier("hourly-wind-speed-label")
+            }
         }
         .font(.caption2)
         .foregroundStyle(.secondary)
@@ -1057,10 +1067,7 @@ private struct UnifiedTideCurrentSection: View {
                 .minimumScaleFactor(0.7)
                 .padding(.horizontal, 2)
                 .containerRelativeFrame(.horizontal) { width, _ in
-                    // An integral number of slots must also fit at the trailing scroll limit.
-                    let minimumWidth = showsWindRows ? windSlotWidth : slotWidth
-                    let visibleCount = max(1, floor(width / minimumWidth))
-                    return width / visibleCount
+                    hourSlotWidth(in: width)
                 }
                 .frame(height: columnHeight, alignment: .top)
                 .padding(.vertical, columnPadding)
@@ -1072,8 +1079,21 @@ private struct UnifiedTideCurrentSection: View {
                 .accessibilityIdentifier("hourly-slot-\(hour)")
                 .accessibilityLabel("\(hour)時、\(speed)、\(tide)\(windVoice)\(turn)\(slack)")
             }
+            if isToday {
+                // Leave enough scroll range to lead with the current hour even at 23:00.
+                Color.clear
+                    .containerRelativeFrame(.horizontal) { width, _ in width - hourSlotWidth(in: width) }
+                    .frame(height: 0)
+                    .accessibilityHidden(true)
+            }
         }
         .scrollTargetLayout()
+    }
+
+    private func hourSlotWidth(in width: CGFloat) -> CGFloat {
+        let minimumWidth = showsWindRows ? windSlotWidth : slotWidth
+        let visibleCount = max(1, floor(width / minimumWidth))
+        return width / visibleCount
     }
 }
 
