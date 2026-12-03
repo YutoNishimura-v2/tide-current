@@ -98,15 +98,18 @@ final class ScreenshotTests: XCTestCase {
         // The chart only exists once the live tide request has answered; give the relay time.
         expectExists(chart, in: app, "Tide chart missing on the home", timeout: 40)
         let viewport = app.windows.firstMatch.frame
-        XCTAssertFalse(chart.frame.isEmpty, "Tide chart has no frame")
-        XCTAssertTrue(viewport.contains(chart.frame),
-                      "Tide chart \(chart.frame) is not fully inside the first viewport \(viewport)")
+        let chartFrame = chart.frame
+        XCTAssertFalse(chartFrame.isEmpty, "Tide chart has no frame")
+        XCTAssertTrue(viewport.contains(chartFrame),
+                      "Tide chart \(chartFrame) is not fully inside the first viewport \(viewport)")
         let currentTide = element("current-tide-level", in: app)
         expectExists(currentTide, in: app, "Current tide level label missing on home", timeout: 5)
-        XCTAssertTrue(currentTide.label.contains("現在"), "Expected 現在 in current tide label: \(currentTide.label)")
-        XCTAssertTrue(currentTide.label.contains("cm"), "Expected current tide cm value in label: \(currentTide.label)")
-        XCTAssertTrue(viewport.contains(currentTide.frame),
-                      "Current tide level \(currentTide.frame) is not inside the first viewport \(viewport)")
+        let tideLabel = currentTide.label
+        let tideFrame = currentTide.frame
+        XCTAssertTrue(tideLabel.contains("現在"), "Expected 現在 in current tide label: \(tideLabel)")
+        XCTAssertTrue(tideLabel.contains("cm"), "Expected current tide cm value in label: \(tideLabel)")
+        XCTAssertTrue(viewport.contains(tideFrame),
+                      "Current tide level \(tideFrame) is not inside the first viewport \(viewport)")
         let bestWindow = element("best-fishing-window", in: app)
         expectExists(bestWindow, in: app, "Best-time window missing", timeout: 5)
         XCTAssertTrue(bestWindow.label.contains("潮位変化"))
@@ -181,7 +184,7 @@ final class ScreenshotTests: XCTestCase {
         reveal(current) { app.swipeDown(velocity: .slow) }
         current.tap()
 
-        tap(element("current-map", in: app), in: app)
+        tap(app.buttons["current-map"], in: app)
         let hour = app.staticTexts["map-hour"]
         expectExists(hour, in: app, "Expected element missing", timeout: 12)
         XCTAssertEqual(hour.label, "09:00 日本時間")
@@ -303,43 +306,50 @@ final class ScreenshotTests: XCTestCase {
         app.terminate()
         app.launchArguments.append("-screenshot-paywall")
         app.launch()
-        tap(element("current-map", in: app), in: app)
+        tap(app.buttons["current-map"], in: app)
         tap(app.buttons["map-upgrade"], in: app)
         let paywall = app.navigationBars["有料プラン"]
         expectExists(paywall, in: app, "Free map upgrade did not present the paywall", timeout: 5)
         let paywallViewport = app.windows.firstMatch.frame
-        let yearlyOption = element("plan-yearly", in: app)
+        let yearlyOption = app.buttons["plan-yearly"]
         expectExists(yearlyOption, in: app, "Yearly plan price and period missing on paywall", timeout: 5)
-        let trip = element("paywall-trip-example", in: app)
+        let trip = app.staticTexts["paywall-trip-example"]
         expectExists(trip, in: app, "Trip example missing on paywall", timeout: 15)
         // December 12 is a Saturday 16 days after the fixture's November 26 home date.
-        XCTAssertTrue(trip.label.contains("若洲海浜公園") && trip.label.contains("12月12日") && trip.label.contains("〜"))
-        XCTAssertLessThan(trip.frame.maxY, yearlyOption.frame.midY)
-        XCTAssertFalse(yearlyOption.frame.isEmpty, "Yearly plan option has no frame")
-        XCTAssertTrue(paywallViewport.contains(yearlyOption.frame),
-                      "Yearly plan \(yearlyOption.frame) is not inside the first viewport \(paywallViewport)")
-        let monthlyOption = element("plan-monthly", in: app)
+        let tripLabel = trip.label
+        let yearlyFrame = yearlyOption.frame
+        XCTAssertTrue(tripLabel.contains("若洲海浜公園") && tripLabel.contains("12月12日") && tripLabel.contains("〜"))
+        XCTAssertLessThan(trip.frame.maxY, yearlyFrame.midY)
+        XCTAssertFalse(yearlyFrame.isEmpty, "Yearly plan option has no frame")
+        XCTAssertTrue(paywallViewport.contains(yearlyFrame),
+                      "Yearly plan \(yearlyFrame) is not inside the first viewport \(paywallViewport)")
+        let monthlyOption = app.buttons["plan-monthly"]
         expectExists(monthlyOption, in: app, "Monthly plan price and period missing on paywall", timeout: 2)
-        XCTAssertFalse(monthlyOption.frame.isEmpty, "Monthly plan option has no frame")
-        XCTAssertTrue(paywallViewport.contains(monthlyOption.frame),
-                      "Monthly plan \(monthlyOption.frame) is not inside the first viewport \(paywallViewport)")
+        let monthlyFrame = monthlyOption.frame
+        XCTAssertFalse(monthlyFrame.isEmpty, "Monthly plan option has no frame")
+        XCTAssertTrue(paywallViewport.contains(monthlyFrame),
+                      "Monthly plan \(monthlyFrame) is not inside the first viewport \(paywallViewport)")
         let purchase = app.buttons["purchase-plan"]
         expectExists(purchase, in: app, "Purchase button missing on the first paywall screen", timeout: 2)
-        XCTAssertFalse(purchase.frame.isEmpty, "Purchase button has no frame")
-        XCTAssertTrue(paywallViewport.contains(purchase.frame),
+        let purchaseFrame = purchase.frame
+        XCTAssertFalse(purchaseFrame.isEmpty, "Purchase button has no frame")
+        XCTAssertTrue(paywallViewport.contains(purchaseFrame),
                       "Purchase button \(purchase.frame) is not inside the first viewport \(paywallViewport)")
         XCTAssertTrue(purchase.isEnabled, "Purchase button must be enabled in screenshot demo")
         XCTAssertTrue(purchase.isHittable, "Purchase button must be hittable in the first paywall screen")
-        let tideBenefit = element("paywall-tide-benefit", in: app)
-        let windBenefit = element("paywall-wind-benefit", in: app)
-        for benefit in [tideBenefit, windBenefit] {
-            expectExists(benefit, in: app, "Paid benefit missing on first view", timeout: 2)
-            XCTAssertTrue(benefit.isHittable && paywallViewport.contains(benefit.frame))
-            XCTAssertLessThanOrEqual(benefit.frame.maxY, purchase.frame.minY)
+        let tideBenefit = app.staticTexts["paywall-tide-benefit"]
+        let windBenefit = app.staticTexts["paywall-wind-benefit"]
+        expectExists(tideBenefit, in: app, "Paid benefit missing on first view", timeout: 2)
+        expectExists(windBenefit, in: app, "Paid benefit missing on first view", timeout: 2)
+        let tideBenefitFrame = tideBenefit.frame
+        let windBenefitFrame = windBenefit.frame
+        for (benefit, frame) in [(tideBenefit, tideBenefitFrame), (windBenefit, windBenefitFrame)] {
+            XCTAssertTrue(benefit.isHittable && paywallViewport.contains(frame))
+            XCTAssertLessThanOrEqual(frame.maxY, purchaseFrame.minY)
         }
         XCTAssertEqual(tideBenefit.label, "潮見表は30日先まで")
         XCTAssertEqual(windBenefit.label, "釣り場ごとの毎時の風")
-        XCTAssertLessThanOrEqual(tideBenefit.frame.maxY, windBenefit.frame.minY)
+        XCTAssertLessThanOrEqual(tideBenefitFrame.maxY, windBenefitFrame.minY)
         expectPurchaseTerms("14日後に初回", renewal: "毎年", in: app)
         capture("paywall", appearance: appearance)
 
@@ -355,9 +365,9 @@ final class ScreenshotTests: XCTestCase {
             app.terminate()
             app.launchArguments = paywallArguments + [argument]
             app.launch()
-            tap(element("current-map", in: app), in: app)
+            tap(app.buttons["current-map"], in: app)
             tap(app.buttons["map-upgrade"], in: app)
-            expectExists(element("paywall-trip-example", in: app), in: app, "Trip example missing on paywall", timeout: 15)
+            expectExists(trip, in: app, "Trip example missing on paywall", timeout: 15)
             expectPurchaseTerms(terms, renewal: "毎年", in: app)
             capture(screen, appearance: appearance)
         }
@@ -436,7 +446,8 @@ final class ScreenshotTests: XCTestCase {
     private func expectPurchaseTerms(_ firstCharge: String, renewal: String, in app: XCUIApplication) {
         let terms = labelledElement("purchase-terms", containing: firstCharge, in: app)
         expectExists(terms, in: app, "Purchase terms missing for \(firstCharge)", timeout: 5)
-        XCTAssertTrue(terms.label.contains(renewal) && terms.label.contains("自動更新"), terms.label)
+        let label = terms.label
+        XCTAssertTrue(label.contains(renewal) && label.contains("自動更新"), label)
         let frame = terms.frame
         let gap = app.buttons["purchase-plan"].frame.minY - frame.maxY
         XCTAssertTrue(!frame.isEmpty && app.windows.firstMatch.frame.contains(frame))
@@ -522,7 +533,8 @@ final class ScreenshotTests: XCTestCase {
     @MainActor
     private func expectExists(_ element: XCUIElement, in app: XCUIApplication, _ message: String,
                               timeout: TimeInterval) {
-        if element.waitForExistence(timeout: timeout) { return }
+        // An assertion on the current screen can usually skip XCTest's first polling interval.
+        if element.exists || element.waitForExistence(timeout: timeout) { return }
         fail("\(message): \(element)", in: app)
     }
 

@@ -392,12 +392,12 @@ test('both screenshot appearances open the paywall from the free map and verify 
   const paywallFlow = uiTest.split('app.launchArguments.append("-screenshot-paywall")')[1]
     ?.replace(/^\s*\/\/[^\n]*$/gm, '');
   assert.ok(paywallFlow, 'Expected a relaunch in the free plan');
-  assert.match(paywallFlow, /app\.launch\(\)\s*tap\(element\("current-map", in: app\), in: app\)\s*tap\(app\.buttons\["map-upgrade"\], in: app\)/);
+  assert.match(paywallFlow, /app\.launch\(\)\s*tap\(app\.buttons\["current-map"\], in: app\)\s*tap\(app\.buttons\["map-upgrade"\], in: app\)/);
   assert.match(paywallFlow, /tap\(app\.buttons\["map-upgrade"\], in: app\)\s*let paywall = app\.navigationBars\["有料プラン"\]\s*expectExists\(paywall, in: app,/,
     'Wait for the visible sheet before searching for an offscreen row');
-  assert.match(paywallFlow, /let yearlyOption = element\("plan-yearly", in: app\)[\s\S]+?paywallViewport\.contains\(yearlyOption\.frame\)/);
-  assert.match(paywallFlow, /let monthlyOption = element\("plan-monthly", in: app\)[\s\S]+?paywallViewport\.contains\(monthlyOption\.frame\)/);
-  assert.match(paywallFlow, /let purchase = app\.buttons\["purchase-plan"\][\s\S]+?paywallViewport\.contains\(purchase\.frame\)[\s\S]+?XCTAssertTrue\(purchase\.isEnabled[\s\S]+?XCTAssertTrue\(purchase\.isHittable[\s\S]+?capture\("paywall", appearance: appearance\)/);
+  assert.match(paywallFlow, /let yearlyOption = app\.buttons\["plan-yearly"\][\s\S]+?let yearlyFrame = yearlyOption\.frame[\s\S]+?paywallViewport\.contains\(yearlyFrame\)/);
+  assert.match(paywallFlow, /let monthlyOption = app\.buttons\["plan-monthly"\][\s\S]+?let monthlyFrame = monthlyOption\.frame[\s\S]+?paywallViewport\.contains\(monthlyFrame\)/);
+  assert.match(paywallFlow, /let purchase = app\.buttons\["purchase-plan"\][\s\S]+?let purchaseFrame = purchase\.frame[\s\S]+?paywallViewport\.contains\(purchaseFrame\)[\s\S]+?XCTAssertTrue\(purchase\.isEnabled[\s\S]+?XCTAssertTrue\(purchase\.isHittable[\s\S]+?capture\("paywall", appearance: appearance\)/);
 });
 
 test('dark action and map caption text have at least 4.5:1 contrast on their rendered backgrounds', t => {
@@ -533,7 +533,7 @@ test('home puts the day curve with times and the 現在 line in the first screen
   // The screenshot test fails when the curve is not whole inside the first viewport, in light and dark.
   const beforeHome = uiTest.slice(0, uiTest.indexOf('capture("home", appearance: appearance)'));
   assert.match(beforeHome, /let chart = element\("tide-chart", in: app\)[\s\S]*?expectExists\(chart, in: app,/);
-  assert.match(beforeHome, /let viewport = app\.windows\.firstMatch\.frame[\s\S]+?XCTAssertTrue\(viewport\.contains\(chart\.frame\)/);
+  assert.match(beforeHome, /let viewport = app\.windows\.firstMatch\.frame[\s\S]+?let chartFrame = chart\.frame[\s\S]+?XCTAssertTrue\(viewport\.contains\(chartFrame\)/);
   assert.match(uiTest, /func testLightScreens\(\) \{\s*captureScreens\(appearance: "light"\)/);
   assert.match(uiTest, /func testDarkScreens\(\) \{\s*captureScreens\(appearance: "dark"\)/);
 });
@@ -554,6 +554,7 @@ test('home shows readable 現在 label with current tide level and prev/next day
   assert.match(picker, /\.accessibilityIdentifier\("forecast-next-day"\)/);
   assert.match(picker, /else if subscriptions\.plan == \.free \{\s*showsPaywall = true/);
   assert.match(uiTest, /let currentTide = element\("current-tide-level", in: app\)/);
-  assert.match(uiTest, /currentTide\.label\.contains\("現在"\)/);
-  assert.match(uiTest, /currentTide\.label\.contains\("cm"\)/);
+  assert.match(uiTest, /let tideLabel = currentTide\.label\b/);
+  assert.match(uiTest, /tideLabel\.contains\("現在"\)/);
+  assert.match(uiTest, /tideLabel\.contains\("cm"\)/);
 });

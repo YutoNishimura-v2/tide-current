@@ -22,22 +22,32 @@ jobs:
   screenshots:
     if: github.event_name == 'workflow_dispatch' || (github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch)
     runs-on: macos-latest
-    timeout-minutes: 25
+    # Run #66 took 24m28s through publish, then hit 25m in cleanup.
+    # Keep about 10m above that observed duration for runner variance and cleanup.
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: python3 -u .github/scripts/run-ci-step.py {0}
     steps:
       - name: Checkout repository
         id: checkout
+        timeout-minutes: 2
         uses: actions/checkout@v4
         with:
           persist-credentials: false
 
       - name: Set up Node.js
         id: node
+        timeout-minutes: 2
         uses: actions/setup-node@v4
         with:
           node-version: '22.13'
 
       - name: Select and boot an iPhone simulator
         id: simulator
+        env:
+          CI_STEP_NAME: iPhoneシミュレータの選択と起動
+          CI_STEP_TIMEOUT_SECONDS: '180'
         run: |
           set -eo pipefail
           mkdir -p tmp/ci-logs
@@ -61,6 +71,9 @@ jobs:
 
       - name: Install XcodeGen
         id: install
+        env:
+          CI_STEP_NAME: XcodeGenのインストール
+          CI_STEP_TIMEOUT_SECONDS: '180'
         run: |
           set -eo pipefail
           mkdir -p tmp/ci-logs
@@ -72,6 +85,9 @@ jobs:
 
       - name: Generate Xcode project
         id: xcodegen
+        env:
+          CI_STEP_NAME: Xcodeプロジェクトの生成
+          CI_STEP_TIMEOUT_SECONDS: '60'
         run: |
           set -eo pipefail
           mkdir -p tmp/ci-logs
@@ -84,6 +100,8 @@ jobs:
       - name: Prepare MSIL replay fixtures
         id: fixtures
         env:
+          CI_STEP_NAME: 海しるの記録データの準備
+          CI_STEP_TIMEOUT_SECONDS: ${{ inputs.record_fixtures && '300' || '120' }}
           GH_TOKEN: ${{ github.token }}
           MSIL_SUBSCRIPTION_KEY: ${{ secrets.MSIL_SUBSCRIPTION_KEY }}
           RECORD_FIXTURES: ${{ inputs.record_fixtures }}
@@ -123,6 +141,9 @@ jobs:
       - name: Build and capture screens
         id: build
         env:
+          # Observed 22m16s on the slow runner. Leave time to publish a failure log.
+          CI_STEP_NAME: ビルドとスクリーンショット撮影
+          CI_STEP_TIMEOUT_SECONDS: '1440'
           DEVICE: ${{ steps.simulator.outputs.device }}
         run: |
           set -eo pipefail
@@ -132,7 +153,11 @@ jobs:
             rm -f "$RUNNER_TEMP/relay-port.txt" "$RUNNER_TEMP/relay.log"
             node .github/scripts/run-ci-relay.mjs --replay "$RUNNER_TEMP/msil-fixtures" "$RUNNER_TEMP/relay-port.txt" >"$RUNNER_TEMP/relay.log" 2>&1 &
             relay_pid=$!
-            trap 'kill "$relay_pid" 2>/dev/null || true' EXIT
+            stop_relay() {
+              kill "$relay_pid" 2>/dev/null || true
+              wait "$relay_pid" 2>/dev/null || true
+            }
+            trap stop_relay EXIT
             for _ in $(seq 1 300); do
               if [ -s "$RUNNER_TEMP/relay-port.txt" ]; then break; fi
               if ! kill -0 "$relay_pid" 2>/dev/null; then break; fi
@@ -159,11 +184,13 @@ jobs:
               exit 1
             fi
             printf '[%s] END relay start\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            printf '[%s] START simulator readiness\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
             xcrun simctl bootstatus "$DEVICE" -b
             # Xcode 26.6 rejected the ISO timestamp and accepts the demo time 9:41.
             xcrun simctl status_bar "$DEVICE" override --time '9:41' \
               --dataNetwork wifi --wifiMode active --wifiBars 3 \
               --cellularMode active --cellularBars 4 --batteryState discharging --batteryLevel 100
+            printf '[%s] END simulator readiness\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
             printf '[%s] START build\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
             xcodebuild build-for-testing -project TideCurrent.xcodeproj -scheme TideCurrentScreenshots \
               -destination "platform=iOS Simulator,id=$DEVICE" \
@@ -175,6 +202,7 @@ jobs:
             xcodebuild test-without-building -project TideCurrent.xcodeproj -scheme TideCurrentScreenshots \
               -destination "platform=iOS Simulator,id=$DEVICE" \
               -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/tide-shots-build" \
+              -test-timeouts-enabled YES -maximum-test-execution-time-allowance 600 \
               -resultBundlePath "$RUNNER_TEMP/tide-shots.xcresult" \
               MSIL_RELAY_BASE_URL="http://127.0.0.1:$RELAY_PORT" \
               CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO | while IFS= read -r line; do
@@ -188,6 +216,9 @@ jobs:
 
       - name: Export and validate screenshots
         id: export
+        env:
+          CI_STEP_NAME: スクリーンショットの書き出しと検証
+          CI_STEP_TIMEOUT_SECONDS: '120'
         run: |
           set -eo pipefail
           mkdir -p tmp/ci-logs
@@ -206,6 +237,8 @@ jobs:
       - name: Publish fresh orphan branch
         id: publish
         env:
+          CI_STEP_NAME: スクリーンショットの公開
+          CI_STEP_TIMEOUT_SECONDS: '120'
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eo pipefail
@@ -221,6 +254,8 @@ jobs:
         id: publish_failure
         if: failure()
         env:
+          CI_STEP_NAME: 失敗ログの公開
+          CI_STEP_TIMEOUT_SECONDS: '120'
           GH_TOKEN: ${{ github.token }}
           STEPS_JSON: ${{ toJSON(steps) }}
         run: |

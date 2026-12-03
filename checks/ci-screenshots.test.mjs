@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +12,12 @@ const workflowPath = new URL('../.github/workflows/screenshots.yml', import.meta
 const pushScriptPath = new URL('../.github/scripts/push-ci-shots.sh', import.meta.url);
 const failureIndexScriptPath = fileURLToPath(new URL('../.github/scripts/build-ci-failure-index.py', import.meta.url));
 const prependStatusScriptPath = fileURLToPath(new URL('../.github/scripts/prepend-ci-status.py', import.meta.url));
+
+function makeScratch(prefix) {
+  const scratch = join(repoRoot, 'tmp');
+  mkdirSync(scratch, { recursive: true });
+  return mkdtempSync(join(scratch, prefix));
+}
 
 function parseWorkflowSteps(yamlText) {
   const lines = yamlText.split(/\r?\n/);
@@ -156,7 +161,7 @@ test('screenshot simulator receives the supported status bar time and battery st
 
 test('failure index builder and success status helper produce the required index.md output', () => {
   const python = findPython3();
-  const sandbox = mkdtempSync(join(tmpdir(), 'ci-shots-test-'));
+  const sandbox = makeScratch('ci-shots-test-');
 
   try {
     const logsDir = join(sandbox, 'ci-logs');
@@ -239,7 +244,7 @@ test('failure index builder and success status helper produce the required index
 
 test('failure index builder strips ::add-mask:: credential lines from index.md and .txt copies', () => {
   const python = findPython3();
-  const sandbox = mkdtempSync(join(tmpdir(), 'ci-shots-redact-test-'));
+  const sandbox = makeScratch('ci-shots-redact-test-');
 
   try {
     const logsDir = join(sandbox, 'ci-logs');
@@ -345,7 +350,8 @@ test('screenshots assert the recorded wind source, speed and missing placeholder
   const showsSampleMatch = /private var showsSampleLabel: Bool \{([\s\S]*?)\n    \}/.exec(appSwift);
   assert.ok(showsSampleMatch, 'showsSampleLabel must exist in TideCurrentApp.swift');
   assert.doesNotMatch(showsSampleMatch[1], /activeWindBatch/);
-  assert.match(uiTest, /windSource\.label\.contains\("Open-Meteo"\)/);
+  assert.match(uiTest, /assertReplayWindCredit\(windSource, in: app\)/);
+  assert.match(uiTest, /private func assertReplayWindCredit\(_ credit:[\s\S]+?credit\.label\.contains\("Open-Meteo"\)/);
   assert.match(uiTest, /currentSlot\.label\.contains\("北北西 1\.8"\)/);
   assert.match(uiTest, /XCTAssertFalse\(app\.staticTexts\["風：仮のデータ"\]\.exists\)/);
 });
@@ -410,16 +416,30 @@ test('fixture verifier prints the manifest file and missing tide date on one lin
   }
 });
 
-test('screenshots.yml sets timeout-minutes 25, uses replay mode by default, and logs per-stage timestamps', () => {
+test('screenshots.yml bounds each step and reserves job time for publishing and cleanup', () => {
   const workflowText = readFileSync(workflowPath, 'utf8');
-  assert.match(workflowText, /^\s*timeout-minutes:\s*25\s*$/m, 'screenshots.yml must set timeout-minutes: 25');
+  const jobMinutes = Number(/^ {4}timeout-minutes: (\d+)$/m.exec(workflowText)?.[1]);
+  assert.match(workflowText, /shell: python3 -u \.github\/scripts\/run-ci-step\.py \{0\}/);
+  const steps = parseWorkflowSteps(workflowText);
+  for (const step of steps) {
+    if (step.uses) {
+      assert.ok(Number(step['timeout-minutes']) > 0);
+    } else {
+      const definition = workflowText.split(`        id: ${step.id}\n`)[1].split('\n      - name:')[0];
+      assert.match(definition, /CI_STEP_NAME: \S/);
+      assert.match(definition, /CI_STEP_TIMEOUT_SECONDS: /);
+    }
+  }
+  const captureSeconds = Number(/id: build\n[\s\S]+?CI_STEP_TIMEOUT_SECONDS: '(\d+)'/.exec(workflowText)?.[1]);
+  assert.ok(captureSeconds > 22 * 60 + 16, 'Allow a capture as slow as run #66');
+  assert.ok(jobMinutes * 60 - captureSeconds >= 10 * 60, 'Reserve time for the other steps and cleanup');
   assert.match(workflowText, /run-ci-relay\.mjs\s+--replay\s+"\$RUNNER_TEMP\/msil-fixtures"/);
 
   const pushFixturesScript = readFileSync(new URL('../.github/scripts/push-ci-fixtures.sh', import.meta.url), 'utf8');
   assert.equal(pushFixturesScript.includes('\r'), false, 'push-ci-fixtures.sh must use LF line endings');
   assert.match(pushFixturesScript, /HEAD:refs\/heads\/ci-msil-fixtures/);
 
-  for (const stage of ['simulator boot', 'fixtures', 'relay start', 'build', 'test', 'export', 'publish']) {
+  for (const stage of ['simulator boot', 'fixtures', 'relay start', 'simulator readiness', 'build', 'test', 'export', 'publish']) {
     assert.match(workflowText, new RegExp(`START ${stage}`), `Missing START timestamp for ${stage}`);
     assert.match(workflowText, new RegExp(`END ${stage}`), `Missing END timestamp for ${stage}`);
   }
@@ -428,7 +448,7 @@ test('screenshots.yml sets timeout-minutes 25, uses replay mode by default, and 
 
 test('failure index builder lists missing secret and relay start failures under エラー行', () => {
   const python = findPython3();
-  const sandbox = mkdtempSync(join(tmpdir(), 'ci-shots-early-exit-test-'));
+  const sandbox = makeScratch('ci-shots-early-exit-test-');
 
   try {
     const logsDir = join(sandbox, 'ci-logs');
@@ -566,12 +586,42 @@ test('xcodebuild build-for-testing receives MSIL_RELAY_BASE_URL because Info.pli
 
 test('failure index builder lists fixture recorder FAIL and timeout lines under エラー行', () => {
   const python = findPython3();
-  const sandbox = mkdtempSync(join(tmpdir(), 'ci-shots-recorder-fail-test-'));
+  const sandbox = makeScratch('ci-shots-recorder-fail-test-');
 
   try {
-    const logsDir = join(sandbox, 'ci-logs');
+    const logsDir = join(sandbox, 'tmp', 'ci-logs');
     const shotsDir = join(sandbox, 'ci-shots');
     mkdirSync(logsDir, { recursive: true });
+    const stepScript = fileURLToPath(new URL('../.github/scripts/run-ci-step.py', import.meta.url));
+    const hungStep = join(sandbox, 'hung-step.sh');
+    writeFileSync(hungStep, 'sleep 30 | cat\n', 'utf8');
+    const timeoutEnv = {
+      ...process.env,
+      CI_STEP_NAME: 'Fixture preparation',
+      CI_STEP_TIMEOUT_SECONDS: '1',
+      PYTHONIOENCODING: 'utf-8',
+    };
+    // Windows lacks POSIX process groups. Exercise the same deadline and logging branch
+    // with an isolated process stub there. Unix runs the actual hung pipeline.
+    const windowsProbe = [
+      'import runpy, subprocess, sys',
+      'from unittest.mock import Mock, patch',
+      'process = Mock(returncode=None, pid=1)',
+      'process.wait.side_effect = [subprocess.TimeoutExpired("bash", 1), 0]',
+      'with patch("subprocess.Popen", return_value=process), patch("os.killpg", create=True) as signal_group, patch("signal.SIGKILL", 9, create=True), patch("time.sleep"):',
+      '    sys.argv = sys.argv[1:]',
+      '    try:',
+      '        runpy.run_path(sys.argv[0], run_name="__main__")',
+      '    finally:',
+      '        assert signal_group.call_count == 2',
+    ].join('\n');
+    const args = process.platform === 'win32'
+      ? ['-c', windowsProbe, stepScript, hungStep]
+      : [stepScript, hungStep];
+    const timedOut = spawnSync(python, args, { cwd: sandbox, env: timeoutEnv, encoding: 'utf8', timeout: 10_000 });
+    const timeoutReason = 'FAIL Fixture preparation — 1秒でタイムアウト';
+    assert.equal(timedOut.status, 124, timedOut.stderr);
+    assert.ok(timedOut.stderr.includes(timeoutReason));
 
     writeFileSync(
       join(logsDir, '03b-prepare-fixtures.log'),
@@ -607,6 +657,7 @@ test('failure index builder lists fixture recorder FAIL and timeout lines under 
     const errorSectionMatch = /## エラー行\r?\n([\s\S]*?)\r?\n## ステップログ/.exec(failureIndex);
     assert.ok(errorSectionMatch, 'index.md must contain エラー行 section');
     assert.doesNotMatch(errorSectionMatch[1], /\(該当行なし\)/);
+    assert.ok(errorSectionMatch[1].includes(`[00-timeouts.log] ${timeoutReason}`));
     assert.match(errorSectionMatch[1], /\[03b-prepare-fixtures\.log\] GET \/tide-prediction\/v3\/station attempt=1\/3 error=TimeoutError/);
     assert.match(errorSectionMatch[1], /\[03b-prepare-fixtures\.log\] The operation was aborted due to timeout/);
     assert.match(errorSectionMatch[1], /\[03b-prepare-fixtures\.log\] FAIL \/tide-prediction\/v3\/station /);

@@ -143,6 +143,7 @@ function main() {
         database.close();
         process.exit(0);
       });
+      server.closeAllConnections();
     });
   }
 }
