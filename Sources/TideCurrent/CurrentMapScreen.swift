@@ -105,7 +105,7 @@ struct CurrentMapScreen: View {
                                 }
                         }
                         if hasMap {
-                            MSILPredictionCredit()
+                            MSILPredictionCredit(spacing: 0)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                                     mapCreditHeight = height

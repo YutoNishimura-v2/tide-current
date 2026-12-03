@@ -2010,8 +2010,10 @@ struct UnsupportedCurrentNotice: View {
 }
 
 struct MSILPredictionCredit: View {
+    var spacing: CGFloat = 4
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: spacing) {
             Text("出典：海上保安庁 海洋状況表示システム（海しる）API")
             Text("サービスの内容は、海上保安庁が保証したものではありません。")
             Text("航海には使用しないでください。")

@@ -318,9 +318,11 @@ test('map time controls and the selected reference reading sit together beside e
 
 test('the bay map height leaves room for the measured header, complete slider and attribution', () => {
   const map = swiftSource('TideCurrent', 'CurrentMapScreen');
+  const app = swiftSource('TideCurrent', 'TideCurrentApp');
   assert.match(map, /\.onGeometryChange\(for: CGFloat\.self\) \{ \$0\.size\.height \} action: \{ height in\s*mapHeaderHeight = height/);
   assert.match(map, /CurrentHourSlider\([^\n]+\) \{ isPlaying = false \}\s*\.onGeometryChange\(for: CGFloat\.self\) \{ \$0\.size\.height \} action: \{ height in\s*sliderHeight = height/);
-  assert.match(map, /MSILPredictionCredit\(\)\s*\.fixedSize\(horizontal: false, vertical: true\)\s*\.onGeometryChange\(for: CGFloat\.self\) \{ \$0\.size\.height \} action: \{ height in\s*mapCreditHeight = height/);
+  assert.match(map, /MSILPredictionCredit\(spacing: 0\)\s*\.fixedSize\(horizontal: false, vertical: true\)\s*\.onGeometryChange\(for: CGFloat\.self\) \{ \$0\.size\.height \} action: \{ height in\s*mapCreditHeight = height/);
+  assert.match(app, /struct MSILPredictionCredit: View \{\s*var spacing: CGFloat = 4\s*var body: some View \{\s*VStack\(alignment: \.leading, spacing: spacing\)/);
   const mapSizing = map.slice(map.indexOf('        liveMap(points:'), map.indexOf('            .overlay(alignment: .topLeading)'));
   assert.match(mapSizing, /liveMap\([^\n]+\)\s*\.containerRelativeFrame\(\.vertical\) \{ viewportHeight, _ in\s*let available = viewportHeight - Self\.topPadding - mapHeaderHeight - Self\.sectionSpacing\s*- Self\.mapSectionSpacing \* 2 - sliderHeight - mapCreditHeight - Self\.creditBottomPadding/);
   assert.match(mapSizing, /return min\(560, max\(170, available\.rounded\(\.down\)\)\)/);
