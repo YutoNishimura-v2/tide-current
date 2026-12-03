@@ -209,7 +209,7 @@ final class ScreenshotTests: XCTestCase {
         expectExists(mapWind, in: app, "Pro map wind line missing", timeout: 5)
         XCTAssertEqual(mapWind.label, "風：北北西 1.8m/s")
         let mapViewport = mapScroll.frame.intersection(app.windows.firstMatch.frame)
-        XCTAssertGreaterThan(map.frame.height, 540, "The bay map must be taller than before")
+        XCTAssertGreaterThan(map.frame.height, mapViewport.height / 2, "The bay map should occupy most of the viewport")
         XCTAssertTrue(mapViewport.contains(map.frame), "Initial map bottom is clipped: \(map.frame)")
         let slider = element("map-time-slider", in: app)
         expectExists(slider, in: app, "Map time slider missing", timeout: 5)
@@ -270,12 +270,15 @@ final class ScreenshotTests: XCTestCase {
         }
         let tide = app.staticTexts.matching(NSPredicate(
             format: "identifier == %@ AND label MATCHES %@",
-            "map-spot-tide", #"釣り場の潮位 -?[0-9]+ cm (上げ|下げ)・次の(満潮|干潮) [0-9]{2}:[0-9]{2}"#
+            "map-spot-tide", #"若洲海浜公園 -?[0-9]+ cm (上げ|下げ)・次の(満潮|干潮) [0-9]{2}:[0-9]{2}"#
         )).firstMatch
         expectExists(tide, in: app, "Selected-hour spot tide missing", timeout: 25)
         XCTAssertTrue(mapViewport.contains(tide.frame))
+        XCTAssertLessThanOrEqual(map.frame.maxY, hour.frame.minY)
+        XCTAssertLessThanOrEqual(hour.frame.maxY, tide.frame.minY)
         XCTAssertLessThanOrEqual(tide.frame.maxY, slider.frame.minY)
-        XCTAssertLessThan(slider.frame.minY - tide.frame.maxY, 55)
+        XCTAssertLessThan(slider.frame.minY - tide.frame.maxY, 12)
+        XCTAssertGreaterThanOrEqual(element("wind-source-time", in: app).frame.minY, slider.frame.maxY)
         assertMapLegend(in: app, viewport: mapViewport)
         XCTAssertTrue(mapViewport.contains(map.frame), "Selected-hour map bottom is clipped: \(map.frame)")
         assertMapSlider(slider, below: map, viewport: mapViewport)

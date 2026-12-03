@@ -243,7 +243,7 @@ test('the bundled current-map preview is rendered before both the upgrade button
 });
 
 test('live and preview map arrows expose an individual Japanese direction and speed, including slack', () => {
-  assert.match(map, /Annotation\([\s\S]+?mapArrow\(point\)/);
+  assert.match(map, /proxy\.convert\(mapCoordinate\(point\.location\), to: \.local\)[\s\S]+?mapArrow\(point\)\.position\(center\)/);
   assert.match(map, /TokyoBayCurrentMap\([\s\S]+?points: points,/);
   assert.match(map, /private func mapArrow[\s\S]+?\.accessibilityElement\(children: \.ignore\)\s*\.accessibilityLabel\(currentArrowLabel\(point\)\)/);
   assert.doesNotMatch(map, /func currentArrow\(/);
@@ -427,7 +427,7 @@ test('round 5: the map opens at the Japanese hour and shows tide and pins for th
   assert.match(map, /tideResult\.day == PaidPredictions\.day\(date\),\s*tideResult\.spotID == fishingSpot\?\.id/);
   assert.match(map, /let point = currentReference\.flatMap \{ MSILCurrent\.nearestPoint\(to: \$0, in: prediction\.points\) \}\s*\?\? prediction\.points\.first[\s\S]+?liveMap\(points: prediction\.points, reference: point\)/);
   const bayMap = map.match(/private struct TokyoBayCurrentMap: View \{[\s\S]+?\n\}/)[0];
-  assert.match(bayMap, /if let currentReference \{\s*Annotation\("", coordinate: mapCoordinate\(currentReference\)[\s\S]+?landmarkLabel\(referenceReading/);
+  assert.match(bayMap, /let reference = currentReference\.flatMap \{ proxy\.convert\(mapCoordinate\(\$0\), to: \.local\) \}[\s\S]+?let title = referenceReading[\s\S]+?if let reference, let labelBounds \{\s*CurrentMapPin\(title: title, landmark: \.reference\)/);
   assert.match(bayMap, /if let fishingSpot \{\s*Annotation\("", coordinate: mapCoordinate\(fishingSpot\.location\)[\s\S]+?landmarkLabel\(fishingSpot\.name/);
   assert.match(bayMap, /\.mapStyle\(\.standard\(emphasis: \.muted, pointsOfInterest: \.excludingAll\)\)/);
   assert.doesNotMatch(bayMap, /MKDirections|MKLocalSearch|UserAnnotation|MapUserLocationButton|showsUserLocation/);

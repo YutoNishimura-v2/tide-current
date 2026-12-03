@@ -324,7 +324,7 @@ test('map time controls and the selected reference reading sit together beside e
   const map = swiftSource('TideCurrent', 'CurrentMapScreen');
   assert.match(map, /let showsHourControlsOnMap = hasMap && !dynamicTypeSize\.isAccessibilitySize/);
   assert.match(map, /if let hourMarks, !showsHourControlsOnMap \{ hourControls\(marks: hourMarks\) \}\s*if hasMap && dynamicTypeSize\.isAccessibilitySize \{ speedLegend \}/);
-  assert.match(map, /if hasMap, let prediction \{\s*mapReading\(prediction, overlayMarks: showsHourControlsOnMap \? hourMarks : nil\)\s*\}\s*if let hourMarks \{\s*CurrentHourSlider\(hour: \$hour, marks: hourMarks, captionColor: captionColor\)/);
+  assert.match(map, /if hasMap, let prediction \{\s*mapReading\(prediction, overlayMarks: showsHourControlsOnMap \? hourMarks : nil\)\s*\}\s*VStack\(alignment: \.leading, spacing: Self\.mapSectionSpacing\) \{\s*if plan == \.pro, let fishingSpot \{ spotTideReading\(for: fishingSpot\) \}\s*if let hourMarks \{\s*CurrentHourSlider\(hour: \$hour, marks: hourMarks, captionColor: captionColor\)/);
   assert.match(map, /\.overlay\(alignment: \.topLeading\) \{\s*VStack\(alignment: \.leading, spacing: 2\) \{\s*if let overlayMarks \{\s*hourControls\(marks: overlayMarks\)/);
   assert.match(map, /DatePicker\("予測日", selection: \$date, displayedComponents: \.date\)[\s\S]+?\.accessibilityIdentifier\("map-date"\)/);
   assert.match(map, /Text\("\\\(time\) 日本時間"\)\s*\.font\(\.headline\.monospacedDigit\(\)\)\s*\.accessibilityIdentifier\("map-hour"\)/);
@@ -333,26 +333,71 @@ test('map time controls and the selected reference reading sit together beside e
   const outline = swiftSource('TideCurrent', 'DemoBayMap');
   assert.match(outline, /case \.fishingSpot: "mappin\.circle\.fill"\s*case \.reference: "scope"/);
   assert.match(map, /let label = Text\(name\)[\s\S]*?CurrentMapPin\(title: name, landmark: landmark\)/);
+  assert.match(map, /if let reference, let labelBounds \{\s*CurrentMapPin\(title: title, landmark: \.reference\)/);
+  assert.match(outline, /if let currentReference \{[\s\S]+?landmark: \.reference/);
   for (const source of [map, outline]) {
-    assert.match(source, /if let currentReference \{[\s\S]+?landmark: \.reference/);
     assert.match(source, /if let fishingSpot \{[\s\S]+?landmark: \.fishingSpot/);
     assert.doesNotMatch(source, /currentReference != fishingSpot\?\.location/);
   }
-  assert.match(map, /anchor: CurrentMapLandmark\.reference\.anchor\(fishingSpot: fishingSpot, reference: currentReference\)/);
+  assert.match(map, /let above = CurrentMapLandmark\.reference\.anchor\(fishingSpot: fishingSpot, reference: currentReference\) == \.bottom/);
   assert.match(map, /anchor: CurrentMapLandmark\.fishingSpot\.anchor\(fishingSpot: fishingSpot, reference: currentReference\)/);
   assert.match(outline, /landmark\.anchor\(fishingSpot: fishingSpot, reference: currentReference\)/);
   assert.match(outline, /fishingSpot\.location\.latitude < reference\.latitude[\s\S]+?self == northMarker \? \.bottom : \.top/);
 });
 
-test('map camera uses measured panel insets and the slider area shows the shared hourly tide', () => {
+test('current map skips projected arrow frames that would touch the full reference label', () => {
+  const map = swiftSource('TideCurrent', 'CurrentMapScreen');
+  const pins = swiftSource('TideCurrent', 'DemoBayMap');
+  // Tie the Windows geometry fixture to the CGRect construction and render path in Swift.
+  assert.match(map, /^import CoreGraphics$/m);
+  assert.match(map, /static func referenceLabel\(at pin: CGPoint, above: Bool, width: CGFloat\) -> CGRect \{\s*let labelWidth = min\(220, max\(0, width - 12\)\)\s*let x = min\(max\(6, pin\.x - labelWidth \/ 2\), width - labelWidth - 6\)\s*let offset = CurrentMapPin\.size \+ 2\s*let y = above \? pin\.y - offset - labelHeight : pin\.y \+ offset\s*return CGRect\(x: x, y: y, width: labelWidth, height: labelHeight\)/);
+  assert.match(map, /static func showsArrow\(at center: CGPoint, in viewport: CGRect, avoiding label: CGRect\?\) -> Bool \{\s*let glyph = CGRect\(x: center\.x - arrowSize \/ 2, y: center\.y - arrowSize \/ 2,\s*width: arrowSize, height: arrowSize\)\s*return viewport\.intersects\(glyph\) && !\(label\?\.intersects\(glyph\) \?\? false\)/);
+  assert.match(map, /let reference = currentReference\.flatMap \{ proxy\.convert\(mapCoordinate\(\$0\), to: \.local\) \}/);
+  assert.match(map, /let labelBounds = reference\.map \{ CurrentMapSymbolLayout\.referenceLabel\(at: \$0, above: above, width: size\.width\) \}/);
+  assert.match(map, /let center = proxy\.convert\(mapCoordinate\(point\.location\), to: \.local\),\s*CurrentMapSymbolLayout\.showsArrow\(at: center, in: viewport, avoiding: labelBounds\) \{\s*mapArrow\(point\)\.position\(center\)/);
+  assert.match(map, /\.frame\(width: labelBounds\.width, height: labelBounds\.height\)[\s\S]+?\.position\(x: labelBounds\.midX, y: labelBounds\.midY\)\s*\.zIndex\(1\)/);
+  assert.match(map, /\.rotationEffect\([^\n]+\)\s*\.frame\(width: CurrentMapSymbolLayout\.arrowSize, height: CurrentMapSymbolLayout\.arrowSize\)\s*\.clipped\(\)/);
+  assert.match(map, /private func mapSymbols\(using proxy: MapProxy, size: CGSize\) -> some View \{[\s\S]+?return ZStack/);
+  assert.match(map, /MapReader \{ proxy in[\s\S]+?mapSymbols\(using: proxy, size: geometry\.size\)[\s\S]+?\.onMapCameraChange\(frequency: \.continuous\) \{ _ in cameraRevision &\+= 1 \}/);
+
+  const arrowSize = Number(/static let arrowSize: CGFloat = (\d+)/.exec(map)[1]);
+  const labelHeight = Number(/static let labelHeight: CGFloat = (\d+)/.exec(map)[1]);
+  const pinSize = Number(/static let size: CGFloat = (\d+)/.exec(pins)[1]);
+  const width = 376;
+  const pin = { x: 190, y: 183 };
+  const intersects = (a, b) => a.x <= b.x + b.width && a.x + a.width >= b.x
+    && a.y <= b.y + b.height && a.y + a.height >= b.y;
+  const viewport = { x: 0, y: 0, width, height: 440 };
+  for (const above of [false, true]) {
+    const labelWidth = Math.min(220, Math.max(0, width - 12));
+    const label = {
+      x: Math.min(Math.max(6, pin.x - labelWidth / 2), width - labelWidth - 6),
+      y: above ? pin.y - pinSize - 2 - labelHeight : pin.y + pinSize + 2,
+      width: labelWidth, height: labelHeight,
+    };
+    const centers = [
+      [pin.x, label.y + 10], [label.x - 4, label.y + 10], [pin.x, label.y - 4],
+      [label.x - arrowSize, label.y + 10], [pin.x, label.y - arrowSize], [-40, label.y],
+    ];
+    const glyphs = centers.map(([x, y]) => ({
+      x: x - arrowSize / 2, y: y - arrowSize / 2, width: arrowSize, height: arrowSize,
+    }));
+    const rendered = glyphs.filter(glyph => intersects(viewport, glyph) && !intersects(label, glyph));
+    assert.deepEqual(rendered, glyphs.slice(3, 5));
+    assert.ok(rendered.every(glyph => !intersects(label, glyph)));
+    assert.equal(glyphs.filter(glyph => intersects(viewport, glyph)).length, 5);
+  }
+});
+
+test('map camera clears the information panel and the slider area shows the shared hourly tide', () => {
   const map = swiftSource('TideCurrent', 'CurrentMapScreen');
   const day = swiftSource('TideDomain', 'CurrentMapDay');
   const app = swiftSource('TideCurrent', 'TideCurrentApp');
   assert.match(map, /action: \{ infoPanelHeight = \$0 \}/);
-  assert.match(map, /topInset: infoPanelHeight,\s*bottomInset: bottomPanelHeight/);
+  assert.match(map, /topInset: infoPanelHeight\s*\)/);
   assert.match(map, /let top = topInset \+ CurrentMapScreen\.landmarkClearance[\s\S]*?visible = CGRect\(x: side, y: top,[\s\S]*?CurrentMapDay\.fittedMapRect\(base: base, landmarks: landmarks, viewport: size, visible: visible\)/);
   assert.match(map, /let rect = fittedRect\(in: geometry\.size\)[\s\S]*?position = \.rect\(MKMapRect/);
-  assert.match(map, /\.overlay\(alignment: \.bottomTrailing\)[\s\S]+?spotTideReading/);
+  assert.match(map, /private func spotTideReading\(for spot: MSILTide\.Spot\)[\s\S]+?Text\("\\\(spot\.name\) \\\(text\)"\)/);
   assert.match(map, /Int\(reading\.heightCm\.rounded\(\)\)\) cm/);
   assert.match(map, /" 上げ" : " 下げ"/);
   assert.match(map, /"満潮" : "干潮"[\s\S]+?turn\.minute \/ 60, turn\.minute % 60/);
@@ -365,11 +410,12 @@ test('the bay map height leaves room for the measured header, complete slider an
   const map = swiftSource('TideCurrent', 'CurrentMapScreen');
   const app = swiftSource('TideCurrent', 'TideCurrentApp');
   assert.match(map, /\.onGeometryChange\(for: CGFloat\.self\) \{ \$0\.size\.height \} action: \{ height in\s*mapHeaderHeight = height/);
-  assert.match(map, /CurrentHourSlider\([^\n]+\) \{ isPlaying = false \}\s*\.onGeometryChange\(for: CGFloat\.self\) \{ \$0\.size\.height \} action: \{ height in\s*sliderHeight = height/);
+  assert.match(map, /CurrentHourSlider\([^\n]+\) \{ isPlaying = false \}\s*\}\s*\}\s*\.onGeometryChange\(for: CGFloat\.self\) \{ \$0\.size\.height \} action: \{ height in\s*sliderHeight = height/);
+  assert.match(map, /sliderHeight = height\s*\}\s*VStack\(alignment: \.leading, spacing: 0\) \{\s*mapWindCredit\s*\}\s*\.onGeometryChange\(for: CGFloat\.self\) \{ \$0\.size\.height \} action: \{ height in\s*windCreditHeight = height/);
   assert.match(map, /MSILPredictionCredit\(spacing: 0\)\s*\.fixedSize\(horizontal: false, vertical: true\)\s*\.onGeometryChange\(for: CGFloat\.self\) \{ \$0\.size\.height \} action: \{ height in\s*mapCreditHeight = height/);
   assert.match(app, /struct MSILPredictionCredit: View \{\s*var spacing: CGFloat = 4\s*var body: some View \{\s*VStack\(alignment: \.leading, spacing: spacing\)/);
   const mapSizing = map.slice(map.indexOf('        liveMap(points:'), map.indexOf('            .overlay(alignment: .topLeading)'));
-  assert.match(mapSizing, /liveMap\([^\n]+\)\s*\.containerRelativeFrame\(\.vertical\) \{ viewportHeight, _ in\s*let available = viewportHeight - Self\.topPadding - mapHeaderHeight - Self\.sectionSpacing\s*- Self\.mapSectionSpacing \* 2 - sliderHeight - mapCreditHeight - Self\.creditBottomPadding/);
+  assert.match(mapSizing, /liveMap\([^\n]+\)\s*\.containerRelativeFrame\(\.vertical\) \{ viewportHeight, _ in\s*let available = viewportHeight - Self\.topPadding - mapHeaderHeight - Self\.sectionSpacing\s*- Self\.mapSectionSpacing \* 3 - sliderHeight - windCreditHeight - mapCreditHeight - Self\.creditBottomPadding/);
   assert.match(mapSizing, /return max\(170, minimum, min\(560, available\.rounded\(\.down\)\)\)/);
   assert.doesNotMatch(mapSizing, /\.frame\(\s*(?:width:[^,]+,\s*)?height:/);
 });
@@ -393,7 +439,7 @@ test('shared light and dark capture verifies the selected map time and reference
     uiTest.indexOf('capture("map-plus-3h", appearance: appearance)'));
   assert.match(mapFlow, /XCTAssertEqual\(hour\.label, "09:00 日本時間"\)/);
   assert.match(mapFlow, /let mapViewport = mapScroll\.frame\.intersection\(app\.windows\.firstMatch\.frame\)/);
-  assert.match(mapFlow, /XCTAssertGreaterThan\(map\.frame\.height, 540,/);
+  assert.match(mapFlow, /XCTAssertGreaterThan\(map\.frame\.height, mapViewport\.height \/ 2,/);
   assert.match(mapFlow, /XCTAssertTrue\(mapViewport\.contains\(map\.frame\)/);
   assert.equal(mapFlow.match(/assertMapSlider\(slider, below: map, viewport: mapViewport\)/g)?.length, 2);
   assert.match(mapFlow, /assertMapLegend\(in: app, viewport: mapViewport\)/);

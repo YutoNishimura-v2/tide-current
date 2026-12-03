@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 import MapKit
 import SwiftUI
 import TideDomain
@@ -25,7 +26,7 @@ struct CurrentMapScreen: View {
     @State private var sliderHeight: CGFloat = 0
     @State private var mapCreditHeight: CGFloat = 0
     @State private var infoPanelHeight: CGFloat = 0
-    @State private var bottomPanelHeight: CGFloat = 0
+    @State private var windCreditHeight: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var area: MSILCurrentArea? {
@@ -118,14 +119,20 @@ struct CurrentMapScreen: View {
                         if hasMap, let prediction {
                             mapReading(prediction, overlayMarks: showsHourControlsOnMap ? hourMarks : nil)
                         }
-                        if let hourMarks {
-                            CurrentHourSlider(hour: $hour, marks: hourMarks, captionColor: captionColor) { isPlaying = false }
-                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                                    sliderHeight = height
-                                }
+                        VStack(alignment: .leading, spacing: Self.mapSectionSpacing) {
+                            if plan == .pro, let fishingSpot { spotTideReading(for: fishingSpot) }
+                            if let hourMarks {
+                                CurrentHourSlider(hour: $hour, marks: hourMarks, captionColor: captionColor) { isPlaying = false }
+                            }
                         }
-                        if (!hasMap || dynamicTypeSize.isAccessibilitySize), plan == .pro, fishingSpot != nil {
-                            spotTideReading
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                            sliderHeight = height
+                        }
+                        VStack(alignment: .leading, spacing: 0) {
+                            mapWindCredit
+                        }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                            windCreditHeight = height
                         }
                         if hasMap {
                             MSILPredictionCredit(spacing: 0)
@@ -147,10 +154,9 @@ struct CurrentMapScreen: View {
                     if issue == nil, let savedAt = current?.batch?.savedAt {
                         SavedPredictionAge(savedAt: savedAt)
                     }
-                    if !hasMap { mapWindCredit }
                 }
-                if plan == .pro, fishingSpot != nil {
-                    if area == nil { spotTideReading }
+                if plan == .pro, let fishingSpot {
+                    if area == nil { spotTideReading(for: fishingSpot) }
                     tideStatus
                     if !hasMap, selectedTide?.table != nil { MSILPredictionCredit() }
                 }
@@ -266,14 +272,14 @@ struct CurrentMapScreen: View {
         }
     }
 
-    private var spotTideReading: some View {
+    private func spotTideReading(for spot: MSILTide.Spot) -> some View {
         let reading = selectedTide?.table.flatMap {
             CurrentMapDay.spotTide(hour: hour, table: $0, followingDay: selectedTide?.followingDay)
         }
         let text: String
         if let reading {
             let trend = reading.trend.map { $0 == .rising ? " 上げ" : " 下げ" } ?? ""
-            let level = "釣り場の潮位 \(Int(reading.heightCm.rounded())) cm\(trend)"
+            let level = "\(Int(reading.heightCm.rounded())) cm\(trend)"
             if let turn = reading.nextTurn {
                 let kind = turn.kind == .high ? "満潮" : "干潮"
                 let prefix = reading.nextTurnIsFollowingDay ? "翌日の" : "次の"
@@ -285,12 +291,16 @@ struct CurrentMapScreen: View {
         } else {
             text = selectedTide == nil ? "釣り場の潮位を読み込み中" : "選択時刻の潮位データなし"
         }
-        return Text(text)
-            .font(.caption.weight(.semibold).monospacedDigit())
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(captionBackground, in: RoundedRectangle(cornerRadius: 8))
-            .accessibilityIdentifier("map-spot-tide")
+        let time = String(format: "%02d:00", hour)
+        return VStack(alignment: .leading, spacing: 2) {
+            Text("\(time) 日本時間")
+                .font(.headline.monospacedDigit())
+                .accessibilityIdentifier("map-hour")
+            Text("\(spot.name) \(text)")
+                .font(.caption.weight(.semibold).monospacedDigit())
+                .accessibilityIdentifier("map-spot-tide")
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder
@@ -300,9 +310,9 @@ struct CurrentMapScreen: View {
         liveMap(points: prediction.points, reference: point)
             .containerRelativeFrame(.vertical) { viewportHeight, _ in
                 let available = viewportHeight - Self.topPadding - mapHeaderHeight - Self.sectionSpacing
-                    - Self.mapSectionSpacing * 2 - sliderHeight - mapCreditHeight - Self.creditBottomPadding
+                    - Self.mapSectionSpacing * 3 - sliderHeight - windCreditHeight - mapCreditHeight - Self.creditBottomPadding
                 // Short screens can scroll to reveal the credits without squeezing the landmarks.
-                let minimum = infoPanelHeight + bottomPanelHeight + 2 * Self.landmarkClearance + 24
+                let minimum = infoPanelHeight + 2 * Self.landmarkClearance + 24
                 return max(170, minimum, min(560, available.rounded(.down)))
             }
             .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -319,15 +329,6 @@ struct CurrentMapScreen: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { infoPanelHeight = $0 }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("map-info-panel")
-            }
-            .overlay(alignment: .bottomTrailing) {
-                VStack(alignment: .trailing, spacing: 4) {
-                    mapWindCredit
-                    if fishingSpot != nil && !dynamicTypeSize.isAccessibilitySize { spotTideReading }
-                }
-                .padding(.horizontal, 8)
-                .padding(.bottom, 30)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomPanelHeight = $0 }
             }
     }
 
@@ -354,8 +355,7 @@ struct CurrentMapScreen: View {
             fishingSpot: fishingSpot,
             currentReference: reference?.location,
             referenceReading: reference.map { "\(area?.name ?? "潮流")基準点 \(currentArrowLabel($0))" },
-            topInset: infoPanelHeight,
-            bottomInset: bottomPanelHeight
+            topInset: infoPanelHeight
         )
     }
 
@@ -449,11 +449,11 @@ struct CurrentMapScreen: View {
         let windLoaded = windResult?.key == loadKey
         let windBatch = windLoaded ? windResult?.batch : nil
         let wind = windBatch?.wind(for: dayString, hour: hour)
-        let time = String(format: "%02d:00", hour)
         return VStack(alignment: .leading, spacing: 4) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { selectedTime(time, wind: wind) }
-                VStack(alignment: .leading, spacing: 2) { selectedTime(time, wind: wind) }
+            if let wind {
+                Text("風：\(HourlyWind.directionLabel(degrees: wind.directionDegrees)) \(String(format: "%.1f", wind.speedMs))m/s")
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("map-wind-reading")
             }
             if wind != nil, let fishingSpot, let windBatch {
                 Text("\(fishingSpot.name) \(hour)時の予報・\(windBatch.sourceName)")
@@ -488,19 +488,6 @@ struct CurrentMapScreen: View {
                 .accessibilityHidden(true)
         }
         .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder
-    private func selectedTime(_ time: String, wind: HourlyWind?) -> some View {
-        Text("\(time) 日本時間")
-            .font(.headline.monospacedDigit())
-            .accessibilityIdentifier("map-hour")
-        if let wind {
-            Text("風：\(HourlyWind.directionLabel(degrees: wind.directionDegrees)) \(String(format: "%.1f", wind.speedMs))m/s")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("map-wind-reading")
-        }
     }
 
     private var speedLegend: some View {
@@ -690,36 +677,32 @@ private struct TokyoBayCurrentMap: View {
     var currentReference: MSILCurrent.Location? = nil
     var referenceReading: String? = nil
     var topInset: CGFloat = 0
-    var bottomInset: CGFloat = 0
     @State private var position: MapCameraPosition = .region(CurrentMapScreen.region)
+    @State private var cameraRevision = 0
 
     var body: some View {
         GeometryReader { geometry in
             let rect = fittedRect(in: geometry.size)
-            map
-                .onChange(of: rect, initial: true) { _, rect in
-                    guard let rect else { return }
-                    position = .rect(MKMapRect(x: Double(rect.minX), y: Double(rect.minY),
-                                               width: Double(rect.width), height: Double(rect.height)))
-                }
+            MapReader { proxy in
+                map
+                    .overlay {
+                        // Reproject all symbols together as MapKit pans or zooms.
+                        let _ = cameraRevision
+                        mapSymbols(using: proxy, size: geometry.size)
+                            .allowsHitTesting(false)
+                    }
+                    .onMapCameraChange(frequency: .continuous) { _ in cameraRevision &+= 1 }
+                    .onChange(of: rect, initial: true) { _, rect in
+                        guard let rect else { return }
+                        position = .rect(MKMapRect(x: Double(rect.minX), y: Double(rect.minY),
+                                                   width: Double(rect.width), height: Double(rect.height)))
+                    }
+            }
         }
     }
 
     private var map: some View {
         Map(position: $position, interactionModes: [.pan, .zoom]) {
-            ForEach(points.indices, id: \.self) { index in
-                let point = points[index]
-                Annotation("", coordinate: mapCoordinate(point.location), anchor: .center) {
-                    mapArrow(point)
-                }
-            }
-            if let currentReference {
-                Annotation("", coordinate: mapCoordinate(currentReference),
-                           anchor: CurrentMapLandmark.reference.anchor(fishingSpot: fishingSpot, reference: currentReference)) {
-                    landmarkLabel(referenceReading ?? "潮流の基準点", landmark: .reference,
-                                  pinID: "map-reference-pin", labelID: "map-reference-reading")
-                }
-            }
             if let fishingSpot {
                 Annotation("", coordinate: mapCoordinate(fishingSpot.location),
                            anchor: CurrentMapLandmark.fishingSpot.anchor(fishingSpot: fishingSpot, reference: currentReference)) {
@@ -730,6 +713,42 @@ private struct TokyoBayCurrentMap: View {
         }
         .mapStyle(.standard(emphasis: .muted, pointsOfInterest: .excludingAll))
         .accessibilityIdentifier("current-map-view")
+    }
+
+    private func mapSymbols(using proxy: MapProxy, size: CGSize) -> some View {
+        let reference = currentReference.flatMap { proxy.convert(mapCoordinate($0), to: .local) }
+        let above = CurrentMapLandmark.reference.anchor(fishingSpot: fishingSpot, reference: currentReference) == .bottom
+        let labelBounds = reference.map { CurrentMapSymbolLayout.referenceLabel(at: $0, above: above, width: size.width) }
+        let viewport = CGRect(origin: .zero, size: size)
+        let title = referenceReading ?? "潮流の基準点"
+
+        return ZStack(alignment: .topLeading) {
+            ForEach(points.indices, id: \.self) { index in
+                let point = points[index]
+                if let center = proxy.convert(mapCoordinate(point.location), to: .local),
+                   CurrentMapSymbolLayout.showsArrow(at: center, in: viewport, avoiding: labelBounds) {
+                    mapArrow(point).position(center)
+                }
+            }
+            if let reference, let labelBounds {
+                CurrentMapPin(title: title, landmark: .reference)
+                    .accessibilityIdentifier("map-reference-pin")
+                    .position(x: reference.x, y: reference.y + (above ? -1 : 1) * CurrentMapPin.size / 2)
+                    .zIndex(1)
+                Text(title)
+                    .font(.caption2.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .padding(.horizontal, 6)
+                    .frame(width: labelBounds.width, height: labelBounds.height)
+                    .background(.background, in: Capsule())
+                    .dynamicTypeSize(...DynamicTypeSize.large)
+                    .accessibilityIdentifier("map-reference-reading")
+                    .position(x: labelBounds.midX, y: labelBounds.midY)
+                    .zIndex(1)
+            }
+        }
+        .frame(width: size.width, height: size.height)
     }
 
     private func landmarkLabel(_ name: String, landmark: CurrentMapLandmark, pinID: String,
@@ -770,9 +789,29 @@ private struct TokyoBayCurrentMap: View {
                           width: southEast.x - northWest.x, height: southEast.y - northWest.y)
         let side = min(106, size.width * 0.45)
         let top = topInset + CurrentMapScreen.landmarkClearance
-        let bottom = bottomInset + CurrentMapScreen.landmarkClearance
+        let bottom = CurrentMapScreen.landmarkClearance
         let visible = CGRect(x: side, y: top, width: size.width - 2 * side, height: size.height - top - bottom)
         return CurrentMapDay.fittedMapRect(base: base, landmarks: landmarks, viewport: size, visible: visible)
+    }
+}
+
+private enum CurrentMapSymbolLayout {
+    // The arrow is clipped to this frame after rotation, including its background.
+    static let arrowSize: CGFloat = 30
+    static let labelHeight: CGFloat = 20
+
+    static func referenceLabel(at pin: CGPoint, above: Bool, width: CGFloat) -> CGRect {
+        let labelWidth = min(220, max(0, width - 12))
+        let x = min(max(6, pin.x - labelWidth / 2), width - labelWidth - 6)
+        let offset = CurrentMapPin.size + 2
+        let y = above ? pin.y - offset - labelHeight : pin.y + offset
+        return CGRect(x: x, y: y, width: labelWidth, height: labelHeight)
+    }
+
+    static func showsArrow(at center: CGPoint, in viewport: CGRect, avoiding label: CGRect?) -> Bool {
+        let glyph = CGRect(x: center.x - arrowSize / 2, y: center.y - arrowSize / 2,
+                           width: arrowSize, height: arrowSize)
+        return viewport.intersects(glyph) && !(label?.intersects(glyph) ?? false)
     }
 }
 
@@ -788,6 +827,8 @@ private func mapArrow(_ point: MSILCurrent.Point) -> some View {
         .padding(2)
         .background(.background, in: Circle())
         .rotationEffect(.degrees(point.speedKt == 0 ? 0 : point.direction))
+        .frame(width: CurrentMapSymbolLayout.arrowSize, height: CurrentMapSymbolLayout.arrowSize)
+        .clipped()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(currentArrowLabel(point))
         .accessibilityIdentifier("map-current-arrow")
