@@ -247,6 +247,7 @@ final class ScreenshotTests: XCTestCase {
         let reference = element("map-reference-reading", in: app)
         expectExists(reference, in: app, "Expected element missing", timeout: 2)
         XCTAssertTrue(reference.label.contains("基準点"), "Expected reference reading: \(reference.label)")
+        XCTAssertTrue(reference.label.contains("東京湾"), reference.label)
         XCTAssertTrue(reference.label.contains("ノット"), "Expected knot speed in reference reading: \(reference.label)")
         XCTAssertTrue(reference.label.contains("流れなし、0 ノット"), reference.label)
         XCTAssertTrue(app.staticTexts["仮のデータ"].waitForNonExistence(timeout: 20),
@@ -258,6 +259,23 @@ final class ScreenshotTests: XCTestCase {
         expectExists(element("current-map-view", in: app), in: app, "MapKit base map missing", timeout: 8)
         expectExists(element("map-spot-pin", in: app), in: app, "Spot pin missing on map", timeout: 8)
         expectExists(element("map-current-arrow", in: app), in: app, "Current arrow missing on map", timeout: 8)
+        let infoPanel = element("map-info-panel", in: app)
+        expectExists(infoPanel, in: app, "Map information panel missing", timeout: 5)
+        for id in ["map-spot-pin", "map-fishing-spot", "map-reference-pin", "map-reference-reading"] {
+            let landmark = element(id, in: app)
+            expectExists(landmark, in: app, "Map landmark missing", timeout: 5)
+            XCTAssertTrue(map.frame.contains(landmark.frame), "\(id) is outside the map")
+            XCTAssertGreaterThanOrEqual(landmark.frame.minY, infoPanel.frame.maxY,
+                                        "\(id) is under the information panel")
+        }
+        let tide = app.staticTexts.matching(NSPredicate(
+            format: "identifier == %@ AND label MATCHES %@",
+            "map-spot-tide", #"釣り場の潮位 -?[0-9]+ cm (上げ|下げ)・次の(満潮|干潮) [0-9]{2}:[0-9]{2}"#
+        )).firstMatch
+        expectExists(tide, in: app, "Selected-hour spot tide missing", timeout: 25)
+        XCTAssertTrue(mapViewport.contains(tide.frame))
+        XCTAssertLessThanOrEqual(tide.frame.maxY, slider.frame.minY)
+        XCTAssertLessThan(slider.frame.minY - tide.frame.maxY, 55)
         assertMapLegend(in: app, viewport: mapViewport)
         XCTAssertTrue(mapViewport.contains(map.frame), "Selected-hour map bottom is clipped: \(map.frame)")
         assertMapSlider(slider, below: map, viewport: mapViewport)

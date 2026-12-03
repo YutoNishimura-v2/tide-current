@@ -328,9 +328,11 @@ test('map time controls and the selected reference reading sit together beside e
   assert.match(map, /\.overlay\(alignment: \.topLeading\) \{\s*VStack\(alignment: \.leading, spacing: 2\) \{\s*if let overlayMarks \{\s*hourControls\(marks: overlayMarks\)/);
   assert.match(map, /DatePicker\("予測日", selection: \$date, displayedComponents: \.date\)[\s\S]+?\.accessibilityIdentifier\("map-date"\)/);
   assert.match(map, /Text\("\\\(time\) 日本時間"\)\s*\.font\(\.headline\.monospacedDigit\(\)\)\s*\.accessibilityIdentifier\("map-hour"\)/);
-  assert.match(map, /let reading = "基準点 \\\(currentArrowLabel\(point\)\)"\s*Label\(reading, systemImage: CurrentMapLandmark\.reference\.symbol\)/);
-  assert.match(map, /Label\("釣り場 \\\(fishingSpot\.name\)\", systemImage: CurrentMapLandmark\.fishingSpot\.symbol\)/);
+  assert.match(map, /referenceReading: reference\.map \{ "\\\(area\?\.name \?\? "潮流"\)基準点 \\\(currentArrowLabel\(\$0\)\)" \}/);
+  assert.match(map, /landmarkLabel\(fishingSpot\.name, landmark: \.fishingSpot,/);
   const outline = swiftSource('TideCurrent', 'DemoBayMap');
+  assert.match(outline, /case \.fishingSpot: "mappin\.circle\.fill"\s*case \.reference: "scope"/);
+  assert.match(map, /let label = Text\(name\)[\s\S]*?CurrentMapPin\(title: name, landmark: landmark\)/);
   for (const source of [map, outline]) {
     assert.match(source, /if let currentReference \{[\s\S]+?landmark: \.reference/);
     assert.match(source, /if let fishingSpot \{[\s\S]+?landmark: \.fishingSpot/);
@@ -342,6 +344,23 @@ test('map time controls and the selected reference reading sit together beside e
   assert.match(outline, /fishingSpot\.location\.latitude < reference\.latitude[\s\S]+?self == northMarker \? \.bottom : \.top/);
 });
 
+test('map camera uses measured panel insets and the slider area shows the shared hourly tide', () => {
+  const map = swiftSource('TideCurrent', 'CurrentMapScreen');
+  const day = swiftSource('TideDomain', 'CurrentMapDay');
+  const app = swiftSource('TideCurrent', 'TideCurrentApp');
+  assert.match(map, /action: \{ infoPanelHeight = \$0 \}/);
+  assert.match(map, /topInset: infoPanelHeight,\s*bottomInset: bottomPanelHeight/);
+  assert.match(map, /let top = topInset \+ CurrentMapScreen\.landmarkClearance[\s\S]*?visible = CGRect\(x: side, y: top,[\s\S]*?CurrentMapDay\.fittedMapRect\(base: base, landmarks: landmarks, viewport: size, visible: visible\)/);
+  assert.match(map, /let rect = fittedRect\(in: geometry\.size\)[\s\S]*?position = \.rect\(MKMapRect/);
+  assert.match(map, /\.overlay\(alignment: \.bottomTrailing\)[\s\S]+?spotTideReading/);
+  assert.match(map, /Int\(reading\.heightCm\.rounded\(\)\)\) cm/);
+  assert.match(map, /" 上げ" : " 下げ"/);
+  assert.match(map, /"満潮" : "干潮"[\s\S]+?turn\.minute \/ 60, turn\.minute % 60/);
+  assert.doesNotMatch(map, /DisclosureGroup\(/);
+  assert.match(day, /table\.hourlyReading\(at: hour\)[\s\S]+?CatchConditions\.tideState\(in: table, day: table\.day, minute: height\.minute\)/);
+  assert.match(app, /tideTable\?\.hourlyReading\(at: hour\)\?\.heightCm/);
+});
+
 test('the bay map height leaves room for the measured header, complete slider and attribution', () => {
   const map = swiftSource('TideCurrent', 'CurrentMapScreen');
   const app = swiftSource('TideCurrent', 'TideCurrentApp');
@@ -351,7 +370,7 @@ test('the bay map height leaves room for the measured header, complete slider an
   assert.match(app, /struct MSILPredictionCredit: View \{\s*var spacing: CGFloat = 4\s*var body: some View \{\s*VStack\(alignment: \.leading, spacing: spacing\)/);
   const mapSizing = map.slice(map.indexOf('        liveMap(points:'), map.indexOf('            .overlay(alignment: .topLeading)'));
   assert.match(mapSizing, /liveMap\([^\n]+\)\s*\.containerRelativeFrame\(\.vertical\) \{ viewportHeight, _ in\s*let available = viewportHeight - Self\.topPadding - mapHeaderHeight - Self\.sectionSpacing\s*- Self\.mapSectionSpacing \* 2 - sliderHeight - mapCreditHeight - Self\.creditBottomPadding/);
-  assert.match(mapSizing, /return min\(560, max\(170, available\.rounded\(\.down\)\)\)/);
+  assert.match(mapSizing, /return max\(170, minimum, min\(560, available\.rounded\(\.down\)\)\)/);
   assert.doesNotMatch(mapSizing, /\.frame\(\s*(?:width:[^,]+,\s*)?height:/);
 });
 

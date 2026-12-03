@@ -899,7 +899,7 @@ private struct UnifiedTideCurrentSection: View {
     }
 
     private func tideHeight(for hour: Int) -> Double? {
-        tideTable?.hourly.first { $0.minute == hour * 60 }?.heightCm
+        tideTable?.hourlyReading(at: hour)?.heightCm
     }
 
     var body: some View {

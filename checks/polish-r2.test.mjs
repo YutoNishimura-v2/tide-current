@@ -99,7 +99,7 @@ test('an offline current map keeps the selected arrows on the local outline and 
   assert.match(map, /PredictionNotice\(issue: issue, topic: "潮流マップ", savedAt: current\?\.batch\?\.savedAt\) \{ retry \+= 1 \}/);
   assert.match(map, /let hasMap = [^\n]+prediction\?\.points\.isEmpty == false/);
   assert.match(map, /if hasMap, let prediction \{\s*mapReading\(prediction, overlayMarks: showsHourControlsOnMap \? hourMarks : nil\)[\s\S]+?else if issue != nil \{[\s\S]+?CurrentMapPreview\(\)/);
-  assert.match(map, /liveMap\(points: prediction\.points, currentReference: point\?\.location\)/);
+  assert.match(map, /liveMap\(points: prediction\.points, reference: point\)/);
   assert.doesNotMatch(map, /CurrentMapOutline|DemoBayMap/);
   assert.match(map, /try await Self\.client\.hourly[\s\S]+?catch \{[\s\S]+?Self\.client\.cachedMap\(in: area, day: day\)[\s\S]+?savedAt: cached\.savedAt/);
   assert.match(map, /private var loadKey: String \{ "[^\n]*\\\(retry\)" \}/);
@@ -218,8 +218,8 @@ test('an empty tide table shows retry in both screens and has no saved timestamp
   assert.deepEqual([fixture.events.length, fixture.hourly.length], [0, 0]);
   assert.match(tideTable, /var isEmpty: Bool \{ events\.isEmpty && hourly\.isEmpty \}/);
   assert.match(app, /let empty = forecast\.tables\.first\?\.isEmpty \?\? true\s+tideStatus = \(predictionID, empty \? \.empty : nil, empty \? nil : forecast\.savedAt\)/);
-  assert.match(map, /let table = forecast\.tables\.first\.flatMap \{ \$0\.isEmpty \? nil : \$0 \}\s+tideResult = \(day, fishingSpot\.id, table, table == nil \? \.empty : nil,\s*table == nil \? nil : forecast\.savedAt\)/);
-  assert.match(map, /if let issue = isOffline \? PredictionIssue\.offline : tideResult\.issue \{\s*PredictionNotice\(issue: issue, topic: "潮見表", savedAt: tideResult\.savedAt\) \{ retry \+= 1 \}/);
+  assert.match(map, /let hasTable = forecast\.tables\.contains \{ \$0\.day == day && !\$0\.isEmpty \}\s+tideResult = TideResult\(day: day, spotID: fishingSpot\.id, tables: forecast\.tables,\s*issue: hasTable \? nil : \.empty, savedAt: hasTable \? forecast\.savedAt : nil\)/);
+  assert.match(map, /if let tideResult = selectedTide, let issue = isOffline \? PredictionIssue\.offline : tideResult\.issue \{\s*PredictionNotice\(issue: issue, topic: "潮見表", savedAt: tideResult\.savedAt\) \{ retry \+= 1 \}/);
   assert.match(tideClient, /let table = try MSILTide\.prediction\(from: data, station: station, day: day\)\s+guard !table\.isEmpty/);
   assert.match(tideClient, /MSILTide\.prediction\(from: data, station: station, day: day\),\s*!table\.isEmpty/);
 });
@@ -423,11 +423,12 @@ test('round 5: the map opens at the Japanese hour and shows tide and pins for th
   assert.match(map, /@State private var hour = PaidPredictions\.calendar\.component\(\.hour, from: ScreenshotDemo\.referenceTime\)/);
   assert.match(map, /\.onChange\(of: day\)[\s\S]+?hour = day == PaidPredictions\.day\(now\) \? Self\.calendar\.component\(\.hour, from: now\) : 0/);
   assert.doesNotMatch(map, /referenceMinute:\s*-1/);
-  assert.match(map, /let minute = day == PaidPredictions\.day\(now\) \? \(parts\.hour \?\? 0\) \* 60 \+ \(parts\.minute \?\? 0\) : 0\s*TideSections\(table: table, referenceMinute: minute/);
-  assert.match(map, /let point = currentReference\.flatMap \{ MSILCurrent\.nearestPoint\(to: \$0, in: prediction\.points\) \}\s*\?\? prediction\.points\.first[\s\S]+?liveMap\(points: prediction\.points, currentReference: point\?\.location\)/);
+  assert.match(map, /CurrentMapDay\.spotTide\(hour: hour, table: \$0, followingDay: selectedTide\?\.followingDay\)/);
+  assert.match(map, /tideResult\.day == PaidPredictions\.day\(date\),\s*tideResult\.spotID == fishingSpot\?\.id/);
+  assert.match(map, /let point = currentReference\.flatMap \{ MSILCurrent\.nearestPoint\(to: \$0, in: prediction\.points\) \}\s*\?\? prediction\.points\.first[\s\S]+?liveMap\(points: prediction\.points, reference: point\)/);
   const bayMap = map.match(/private struct TokyoBayCurrentMap: View \{[\s\S]+?\n\}/)[0];
-  assert.match(bayMap, /if let currentReference \{\s*Annotation\("潮流の基準点", coordinate: mapCoordinate\(currentReference\)/);
-  assert.match(bayMap, /if let fishingSpot \{\s*Annotation\(fishingSpot\.name, coordinate: mapCoordinate\(fishingSpot\.location\)/);
+  assert.match(bayMap, /if let currentReference \{\s*Annotation\("", coordinate: mapCoordinate\(currentReference\)[\s\S]+?landmarkLabel\(referenceReading/);
+  assert.match(bayMap, /if let fishingSpot \{\s*Annotation\("", coordinate: mapCoordinate\(fishingSpot\.location\)[\s\S]+?landmarkLabel\(fishingSpot\.name/);
   assert.match(bayMap, /\.mapStyle\(\.standard\(emphasis: \.muted, pointsOfInterest: \.excludingAll\)\)/);
   assert.doesNotMatch(bayMap, /MKDirections|MKLocalSearch|UserAnnotation|MapUserLocationButton|showsUserLocation/);
   const demo = swiftSource('TideCurrent', 'DemoBayMap');

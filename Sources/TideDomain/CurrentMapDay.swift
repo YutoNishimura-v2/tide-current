@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 public enum CurrentMapDay {
@@ -26,6 +27,41 @@ public enum CurrentMapDay {
         let x = (location.longitude - center.longitude) / longitudeDelta + 0.5
         let y = (center.latitude - location.latitude) / latitudeDelta + 0.5
         return NormalizedPoint(x: x, y: y)
+    }
+
+    /// Fit the bay at the viewport's aspect ratio, shifting only as much as needed
+    /// to keep the landmarks inside the unobstructed part of the map.
+    public static func fittedMapRect(base: CGRect, landmarks: [CGPoint], viewport: CGSize,
+                                     visible: CGRect) -> CGRect {
+        guard !landmarks.isEmpty, viewport.width > 0, viewport.height > 0,
+              visible.width > 0, visible.height > 0 else { return base }
+        let xs = landmarks.map(\.x)
+        let ys = landmarks.map(\.y)
+        guard let west = xs.min(), let east = xs.max(), let north = ys.min(), let south = ys.max()
+        else { return base }
+        let scale = max(base.width / viewport.width, base.height / viewport.height,
+                        (east - west) / visible.width, (south - north) / visible.height)
+        let width = viewport.width * scale
+        let height = viewport.height * scale
+        let x = min(west - visible.minX * scale, max(east - visible.maxX * scale, base.midX - width / 2))
+        let y = min(north - visible.minY * scale, max(south - visible.maxY * scale, base.midY - height / 2))
+        return CGRect(x: x, y: y, width: width, height: height)
+    }
+
+    public struct SpotTide {
+        public let heightCm: Double
+        public let trend: CatchConditions.Trend?
+        public let nextTurn: TideTable.Event?
+        public let nextTurnIsFollowingDay: Bool
+    }
+
+    public static func spotTide(hour: Int, table: TideTable, followingDay: TideTable?) -> SpotTide? {
+        guard let height = table.hourlyReading(at: hour) else { return nil }
+        let state = CatchConditions.tideState(in: table, day: table.day, minute: height.minute)
+        let nextToday = state?.nextTurn
+        let next = nextToday ?? followingDay?.events.first
+        return SpotTide(heightCm: height.heightCm, trend: state?.trend,
+                        nextTurn: next, nextTurnIsFollowingDay: nextToday == nil && next != nil)
     }
 
     public enum SpeedStep: Int, CaseIterable {

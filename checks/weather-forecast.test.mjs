@@ -259,7 +259,7 @@ test('Free hourly strip offers Pro wind paywall, home weather card summarizes we
   assert.match(mapSwift, /\.accessibilityIdentifier\("map-wind-reading"\)/);
   assert.match(mapSwift, /let wind = windBatch\?\.wind\(for: dayString, hour: hour\)/);
   assert.match(mapSwift, /selectedTime\(time, wind: wind\)[\s\S]*?if wind != nil, let fishingSpot, let windBatch \{\s*Text\("\\\(fishingSpot\.name\) \\\(hour\)時の予報・\\\(windBatch\.sourceName\)"\)/);
-  assert.match(mapSwift, /\.overlay\(alignment: \.bottomTrailing\) \{\s*mapWindCredit/);
+  assert.match(mapSwift, /\.overlay\(alignment: \.bottomTrailing\) \{\s*VStack\(alignment: \.trailing, spacing: 4\) \{\s*mapWindCredit/);
   assert.match(mapSwift, /private var mapWindCredit: some View \{\s*let day = PaidPredictions\.day\(date\)\s*if windResult\?\.key == loadKey, let batch = windResult\?\.batch,\s*batch\.wind\(for: day, hour: hour\) != nil \{\s*windCredit\(for: batch, day: day, foreground: captionColor\)/);
 
   const screenshotTests = readRepoFile('Tests/TideCurrentScreenshots/ScreenshotTests.swift');
@@ -284,7 +284,7 @@ test('Hourly and map layouts avoid clipping at 390pt', () => {
 
   const mapSwift = readRepoFile('Sources/TideCurrent/CurrentMapScreen.swift');
   assert.match(mapSwift, /if hasMap && dynamicTypeSize\.isAccessibilitySize \{ speedLegend \}[\s\S]+?if hasMap, let prediction \{\s*mapReading\(prediction, overlayMarks: showsHourControlsOnMap \? hourMarks : nil\)/);
-  assert.match(mapSwift, /private var speedLegend: some View \{\s*ViewThatFits\(in: \.horizontal\) \{\s*HStack\(spacing: 8\) \{\s*speedLegendTitle\s*speedLegendItems\s*\}\s*VStack\(alignment: \.leading, spacing: 4\) \{\s*speedLegendTitle\s*WrappingRow\(spacing: 8\) \{ speedLegendItems \}/);
+  assert.match(mapSwift, /private var speedLegend: some View \{\s*ViewThatFits\(in: \.horizontal\) \{\s*HStack\(spacing: 6\) \{\s*speedLegendTitle\s*speedLegendItems\s*\}\s*VStack\(alignment: \.leading, spacing: 4\) \{\s*speedLegendTitle\s*WrappingRow\(spacing: 8\) \{ speedLegendItems \}/);
   assert.match(mapSwift, /Text\("流速（ノット）"\)/);
   assert.match(mapSwift, /ForEach\(CurrentMapDay\.SpeedStep\.allCases/);
   assert.match(mapSwift, /case \.underHalf: "0\.5未満"/);
@@ -295,10 +295,10 @@ test('Hourly and map layouts avoid clipping at 390pt', () => {
   // Estimate the width of the title and all four classes at default text size.
   const maxAvailableWidth = 390 - 16 - 16;
   const titleWidth = 7 * 12; // Seven full-width characters at caption (12pt).
-  const arrowWidths = [10, 14, 18, 22].map(size => size + 4);
+  const arrowWidths = [8, 10, 12, 14].map(size => size + 4);
   const labelWidths = [44, 32, 22, 34]; // 0.5未満, 0.5-1, 1-2, 2以上 at caption (12pt)
   const itemWidths = arrowWidths.map((w, i) => w + 3 + labelWidths[i]);
-  const totalLegendRowWidth = titleWidth + itemWidths.reduce((a, b) => a + b, 0) + 8 * 4;
+  const totalLegendRowWidth = titleWidth + itemWidths.reduce((a, b) => a + b, 0) + 6 * 4;
   assert.ok(
     totalLegendRowWidth <= maxAvailableWidth,
     `Estimated speed legend width (${totalLegendRowWidth}pt) must fit within ${maxAvailableWidth}pt`,

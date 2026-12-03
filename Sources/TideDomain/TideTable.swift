@@ -86,6 +86,11 @@ public struct TideTable: Sendable {
         day == self.day ? events : []
     }
 
+    public func hourlyReading(at hour: Int) -> Height? {
+        guard (0..<24).contains(hour) else { return nil }
+        return hourly.first { $0.minute == hour * 60 }
+    }
+
     public func heightCm(at minute: Int) -> Double? {
         guard (0..<1440).contains(minute), !hourly.isEmpty else { return nil }
         if let exactHour = hourly.first(where: { $0.minute == minute }) {

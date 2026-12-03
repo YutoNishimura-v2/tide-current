@@ -19,11 +19,13 @@ struct CurrentMapScreen: View {
     @State private var showsUpgrade = false
     @State private var result: DayResult?
     @State private var retry = 0
-    @State private var tideResult: (day: String, spotID: String, table: TideTable?, issue: PredictionIssue?, savedAt: Date?)?
+    @State private var tideResult: TideResult?
     @State private var windResult: (key: String, batch: HourlyWindBatch?)?
     @State private var mapHeaderHeight: CGFloat = 0
     @State private var sliderHeight: CGFloat = 0
     @State private var mapCreditHeight: CGFloat = 0
+    @State private var infoPanelHeight: CGFloat = 0
+    @State private var bottomPanelHeight: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var area: MSILCurrentArea? {
@@ -39,6 +41,23 @@ struct CurrentMapScreen: View {
         var issue: PredictionIssue? = nil
     }
 
+    private struct TideResult {
+        let day: String
+        let spotID: String
+        let tables: [TideTable]
+        var issue: PredictionIssue?
+        let savedAt: Date?
+
+        var table: TideTable? { tables.first { $0.day == day && !$0.isEmpty } }
+        var followingDay: TideTable? { tables.first { $0.day > day && !$0.isEmpty } }
+    }
+
+    private var selectedTide: TideResult? {
+        guard let tideResult, tideResult.day == PaidPredictions.day(date),
+              tideResult.spotID == fishingSpot?.id else { return nil }
+        return tideResult
+    }
+
     private static let client = MSILCurrentClient()
 
     static let region = MKCoordinateRegion(
@@ -52,6 +71,7 @@ struct CurrentMapScreen: View {
     private static let mapSectionSpacing: CGFloat = 4
     private static let topPadding: CGFloat = 4
     private static let creditBottomPadding: CGFloat = 14
+    fileprivate static let landmarkClearance = CurrentMapPin.size + 30
     private var captionColor: Color { colorScheme == .dark ? Color("DarkMapCaption") : .secondary }
     private let captionBackground = Color(uiColor: .systemBackground)
 
@@ -104,6 +124,9 @@ struct CurrentMapScreen: View {
                                     sliderHeight = height
                                 }
                         }
+                        if (!hasMap || dynamicTypeSize.isAccessibilitySize), plan == .pro, fishingSpot != nil {
+                            spotTideReading
+                        }
                         if hasMap {
                             MSILPredictionCredit(spacing: 0)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -126,8 +149,10 @@ struct CurrentMapScreen: View {
                     }
                     if !hasMap { mapWindCredit }
                 }
-                if plan == .pro, let fishingSpot {
-                    tidePanel(for: fishingSpot, day: day)
+                if plan == .pro, fishingSpot != nil {
+                    if area == nil { spotTideReading }
+                    tideStatus
+                    if !hasMap, selectedTide?.table != nil { MSILPredictionCredit() }
                 }
             }
             .padding(.horizontal, 12)
@@ -156,22 +181,24 @@ struct CurrentMapScreen: View {
             guard plan == .pro, let fishingSpot else { return }
             let client = MSILTideClient()
             do {
-                let forecast = try await client.forecast(for: fishingSpot, day: day, includeFollowingDay: false,
+                let forecast = try await client.forecast(for: fishingSpot, day: day, includeFollowingDay: true,
                                                          allowCached: false)
                 try Task.checkCancellation()
-                let table = forecast.tables.first.flatMap { $0.isEmpty ? nil : $0 }
-                tideResult = (day, fishingSpot.id, table, table == nil ? .empty : nil,
-                              table == nil ? nil : forecast.savedAt)
+                let hasTable = forecast.tables.contains { $0.day == day && !$0.isEmpty }
+                tideResult = TideResult(day: day, spotID: fishingSpot.id, tables: forecast.tables,
+                                        issue: hasTable ? nil : .empty, savedAt: hasTable ? forecast.savedAt : nil)
             } catch {
                 guard !Task.isCancelled else { return }
+                let issue = PredictionIssue(error)
                 if ScreenshotDemo.enabled {
-                    tideResult = (day, fishingSpot.id, nil, PredictionIssue(error), nil)
-                } else if let retained = tideResult, retained.day == day, retained.spotID == fishingSpot.id,
-                   let table = retained.table {
-                    tideResult = (day, fishingSpot.id, table, PredictionIssue(error), retained.savedAt)
+                    tideResult = TideResult(day: day, spotID: fishingSpot.id, tables: [], issue: issue, savedAt: nil)
+                } else if var retained = selectedTide, retained.table != nil {
+                    retained.issue = issue
+                    tideResult = retained
                 } else {
-                    let cached = client.cachedForecast(for: fishingSpot, day: day, includeFollowingDay: false)
-                    tideResult = (day, fishingSpot.id, cached.tables.first, PredictionIssue(error), cached.savedAt)
+                    let cached = client.cachedForecast(for: fishingSpot, day: day)
+                    tideResult = TideResult(day: day, spotID: fishingSpot.id, tables: cached.tables,
+                                            issue: issue, savedAt: cached.savedAt)
                 }
             }
         }
@@ -233,36 +260,50 @@ struct CurrentMapScreen: View {
     }
 
     @ViewBuilder
-    private func tidePanel(for spot: MSILTide.Spot, day: String) -> some View {
-        if let tideResult, tideResult.day == day, tideResult.spotID == spot.id {
-            if let table = tideResult.table {
-                DisclosureGroup("\(spot.name)の潮汐") {
-                    let now = ScreenshotDemo.referenceTime
-                    let parts = Self.calendar.dateComponents([.hour, .minute], from: now)
-                    let minute = day == PaidPredictions.day(now) ? (parts.hour ?? 0) * 60 + (parts.minute ?? 0) : 0
-                    TideSections(table: table, referenceMinute: minute, isSample: false,
-                                 followingDay: nil)
-                }
-                .frame(minHeight: 44)
-            }
-            if let issue = isOffline ? PredictionIssue.offline : tideResult.issue {
-                PredictionNotice(issue: issue, topic: "潮見表", savedAt: tideResult.savedAt) { retry += 1 }
+    private var tideStatus: some View {
+        if let tideResult = selectedTide, let issue = isOffline ? PredictionIssue.offline : tideResult.issue {
+            PredictionNotice(issue: issue, topic: "潮見表", savedAt: tideResult.savedAt) { retry += 1 }
+        }
+    }
+
+    private var spotTideReading: some View {
+        let reading = selectedTide?.table.flatMap {
+            CurrentMapDay.spotTide(hour: hour, table: $0, followingDay: selectedTide?.followingDay)
+        }
+        let text: String
+        if let reading {
+            let trend = reading.trend.map { $0 == .rising ? " 上げ" : " 下げ" } ?? ""
+            let level = "釣り場の潮位 \(Int(reading.heightCm.rounded())) cm\(trend)"
+            if let turn = reading.nextTurn {
+                let kind = turn.kind == .high ? "満潮" : "干潮"
+                let prefix = reading.nextTurnIsFollowingDay ? "翌日の" : "次の"
+                let time = String(format: "%02d:%02d", turn.minute / 60, turn.minute % 60)
+                text = "\(level)・\(prefix)\(kind) \(time)"
+            } else {
+                text = "\(level)・次の満干データなし"
             }
         } else {
-            ProgressView("\(spot.name)の潮汐を読み込み中")
+            text = selectedTide == nil ? "釣り場の潮位を読み込み中" : "選択時刻の潮位データなし"
         }
+        return Text(text)
+            .font(.caption.weight(.semibold).monospacedDigit())
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(captionBackground, in: RoundedRectangle(cornerRadius: 8))
+            .accessibilityIdentifier("map-spot-tide")
     }
 
     @ViewBuilder
     private func mapReading(_ prediction: MSILCurrent.Prediction, overlayMarks: [CurrentMapDay.Mark]?) -> some View {
         let point = currentReference.flatMap { MSILCurrent.nearestPoint(to: $0, in: prediction.points) }
             ?? prediction.points.first
-        liveMap(points: prediction.points, currentReference: point?.location)
+        liveMap(points: prediction.points, reference: point)
             .containerRelativeFrame(.vertical) { viewportHeight, _ in
                 let available = viewportHeight - Self.topPadding - mapHeaderHeight - Self.sectionSpacing
                     - Self.mapSectionSpacing * 2 - sliderHeight - mapCreditHeight - Self.creditBottomPadding
-                // Keep a usable map on short screens. The scroll view can reveal any overflow.
-                return min(560, max(170, available.rounded(.down)))
+                // Short screens can scroll to reveal the credits without squeezing the landmarks.
+                let minimum = infoPanelHeight + bottomPanelHeight + 2 * Self.landmarkClearance + 24
+                return max(170, minimum, min(560, available.rounded(.down)))
             }
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay(alignment: .topLeading) {
@@ -270,29 +311,23 @@ struct CurrentMapScreen: View {
                     if let overlayMarks {
                         hourControls(marks: overlayMarks)
                     }
-                    if let point {
-                        let reading = "基準点 \(currentArrowLabel(point))"
-                        Label(reading, systemImage: CurrentMapLandmark.reference.symbol)
-                            .font(.footnote.weight(.semibold))
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(reading)
-                            .accessibilityIdentifier("map-reference-reading")
-                    }
-                    if let fishingSpot {
-                        Label("釣り場 \(fishingSpot.name)", systemImage: CurrentMapLandmark.fishingSpot.symbol)
-                            .font(.caption)
-                            .accessibilityIdentifier("map-fishing-spot")
-                    }
                     if !dynamicTypeSize.isAccessibilitySize { speedLegend }
                 }
                 .padding(8)
                 .background(.background.opacity(0.88), in: RoundedRectangle(cornerRadius: 8))
                 .padding(8)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { infoPanelHeight = $0 }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("map-info-panel")
             }
             .overlay(alignment: .bottomTrailing) {
-                mapWindCredit
-                    .padding(.trailing, 8)
-                    .padding(.bottom, 30)
+                VStack(alignment: .trailing, spacing: 4) {
+                    mapWindCredit
+                    if fishingSpot != nil && !dynamicTypeSize.isAccessibilitySize { spotTideReading }
+                }
+                .padding(.horizontal, 8)
+                .padding(.bottom, 30)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomPanelHeight = $0 }
             }
     }
 
@@ -313,11 +348,14 @@ struct CurrentMapScreen: View {
         return (try? CurrentMapDay.marks(for: reference, predictions: batch.predictions)) ?? []
     }
 
-    private func liveMap(points: [MSILCurrent.Point], currentReference: MSILCurrent.Location?) -> some View {
+    private func liveMap(points: [MSILCurrent.Point], reference: MSILCurrent.Point?) -> some View {
         TokyoBayCurrentMap(
             points: points,
             fishingSpot: fishingSpot,
-            currentReference: currentReference
+            currentReference: reference?.location,
+            referenceReading: reference.map { "\(area?.name ?? "潮流")基準点 \(currentArrowLabel($0))" },
+            topInset: infoPanelHeight,
+            bottomInset: bottomPanelHeight
         )
     }
 
@@ -467,7 +505,7 @@ struct CurrentMapScreen: View {
 
     private var speedLegend: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 speedLegendTitle
                 speedLegendItems
             }
@@ -476,7 +514,7 @@ struct CurrentMapScreen: View {
                 WrappingRow(spacing: 8) { speedLegendItems }
             }
         }
-        .font(.caption)
+        .font(.caption2)
     }
 
     private var speedLegendTitle: some View {
@@ -498,7 +536,7 @@ struct CurrentMapScreen: View {
 
     private func arrow(_ step: CurrentMapDay.SpeedStep) -> some View {
         Image(systemName: "arrow.up")
-            .font(.system(size: step.length, weight: .bold))
+            .font(.system(size: 8 + CGFloat(step.rawValue) * 2, weight: .bold))
             .foregroundStyle(step.color)
             .padding(2)
             .background(.background, in: Circle())
@@ -650,9 +688,25 @@ private struct TokyoBayCurrentMap: View {
     let points: [MSILCurrent.Point]
     var fishingSpot: MSILTide.Spot? = nil
     var currentReference: MSILCurrent.Location? = nil
+    var referenceReading: String? = nil
+    var topInset: CGFloat = 0
+    var bottomInset: CGFloat = 0
+    @State private var position: MapCameraPosition = .region(CurrentMapScreen.region)
 
     var body: some View {
-        Map(initialPosition: .region(CurrentMapScreen.region), interactionModes: [.pan, .zoom]) {
+        GeometryReader { geometry in
+            let rect = fittedRect(in: geometry.size)
+            map
+                .onChange(of: rect, initial: true) { _, rect in
+                    guard let rect else { return }
+                    position = .rect(MKMapRect(x: Double(rect.minX), y: Double(rect.minY),
+                                               width: Double(rect.width), height: Double(rect.height)))
+                }
+        }
+    }
+
+    private var map: some View {
+        Map(position: $position, interactionModes: [.pan, .zoom]) {
             ForEach(points.indices, id: \.self) { index in
                 let point = points[index]
                 Annotation("", coordinate: mapCoordinate(point.location), anchor: .center) {
@@ -660,24 +714,65 @@ private struct TokyoBayCurrentMap: View {
                 }
             }
             if let currentReference {
-                Annotation("潮流の基準点", coordinate: mapCoordinate(currentReference),
+                Annotation("", coordinate: mapCoordinate(currentReference),
                            anchor: CurrentMapLandmark.reference.anchor(fishingSpot: fishingSpot, reference: currentReference)) {
-                    CurrentMapPin(title: "潮流の基準点", landmark: .reference)
-                        .offset(x: -30)
-                        .accessibilityIdentifier("map-reference-pin")
+                    landmarkLabel(referenceReading ?? "潮流の基準点", landmark: .reference,
+                                  pinID: "map-reference-pin", labelID: "map-reference-reading")
                 }
             }
             if let fishingSpot {
-                Annotation(fishingSpot.name, coordinate: mapCoordinate(fishingSpot.location),
+                Annotation("", coordinate: mapCoordinate(fishingSpot.location),
                            anchor: CurrentMapLandmark.fishingSpot.anchor(fishingSpot: fishingSpot, reference: currentReference)) {
-                    CurrentMapPin(title: fishingSpot.name, landmark: .fishingSpot)
-                        .offset(x: 30)
-                        .accessibilityIdentifier("map-spot-pin")
+                    landmarkLabel(fishingSpot.name, landmark: .fishingSpot,
+                                  pinID: "map-spot-pin", labelID: "map-fishing-spot")
                 }
             }
         }
         .mapStyle(.standard(emphasis: .muted, pointsOfInterest: .excludingAll))
         .accessibilityIdentifier("current-map-view")
+    }
+
+    private func landmarkLabel(_ name: String, landmark: CurrentMapLandmark, pinID: String,
+                               labelID: String) -> some View {
+        let above = landmark.anchor(fishingSpot: fishingSpot, reference: currentReference) == .bottom
+        let label = Text(name)
+            .font(.caption2.weight(.semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .padding(.horizontal, 6)
+            .frame(height: 20)
+            .background(.background, in: Capsule())
+            .frame(maxWidth: 200)
+            .dynamicTypeSize(...DynamicTypeSize.large)
+            .accessibilityIdentifier(labelID)
+        return VStack(spacing: 2) {
+            if above { label }
+            CurrentMapPin(title: name, landmark: landmark)
+                .accessibilityIdentifier(pinID)
+            if !above { label }
+        }
+    }
+
+    private func fittedRect(in size: CGSize) -> CGRect? {
+        let landmarks = [fishingSpot?.location, currentReference].compactMap { $0 }.map {
+            let point = MKMapPoint(mapCoordinate($0))
+            return CGPoint(x: point.x, y: point.y)
+        }
+        guard !landmarks.isEmpty else { return nil }
+        let region = CurrentMapScreen.region
+        let northWest = MKMapPoint(CLLocationCoordinate2D(
+            latitude: region.center.latitude + region.span.latitudeDelta / 2,
+            longitude: region.center.longitude - region.span.longitudeDelta / 2))
+        let southEast = MKMapPoint(CLLocationCoordinate2D(
+            latitude: region.center.latitude - region.span.latitudeDelta / 2,
+            longitude: region.center.longitude + region.span.longitudeDelta / 2))
+        let base = CGRect(x: northWest.x, y: northWest.y,
+                          width: southEast.x - northWest.x, height: southEast.y - northWest.y)
+        let side = min(106, size.width * 0.45)
+        let top = topInset + CurrentMapScreen.landmarkClearance
+        let bottom = bottomInset + CurrentMapScreen.landmarkClearance
+        let visible = CGRect(x: side, y: top, width: size.width - 2 * side, height: size.height - top - bottom)
+        return CurrentMapDay.fittedMapRect(base: base, landmarks: landmarks, viewport: size, visible: visible)
     }
 }
 
