@@ -216,23 +216,41 @@ jobs:
 
       - name: Export and validate screenshots
         id: export
+        if: success() || (failure() && steps.build.outcome == 'failure')
         env:
           CI_STEP_NAME: スクリーンショットの書き出しと検証
           CI_STEP_TIMEOUT_SECONDS: '120'
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
         run: |
           set -eo pipefail
           mkdir -p tmp/ci-logs
           {
             printf '[%s] START export\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            xcrun xcresulttool export attachments \
-              --path "$RUNNER_TEMP/tide-shots.xcresult" \
-              --output-path "$RUNNER_TEMP/tide-attachments"
-            python3 scripts/export-ci-shots.py \
-              "$RUNNER_TEMP/tide-attachments" "$RUNNER_TEMP/tide-publish"
-            python3 .github/scripts/prepend-ci-status.py \
-              "$RUNNER_TEMP/tide-publish/index.md" "成功 $GITHUB_SHA"
+            result="$RUNNER_TEMP/tide-shots.xcresult"
+            if [ "$BUILD_OUTCOME" = success ] || [ -d "$result" ]; then
+              xcrun xcresulttool export attachments \
+                --path "$result" --output-path "$RUNNER_TEMP/tide-attachments"
+            fi
+            if [ "$BUILD_OUTCOME" = success ]; then
+              python3 scripts/export-ci-shots.py \
+                "$RUNNER_TEMP/tide-attachments" "$RUNNER_TEMP/tide-publish"
+              python3 .github/scripts/prepend-ci-status.py \
+                "$RUNNER_TEMP/tide-publish/index.md" "成功 $GITHUB_SHA"
+            fi
             printf '[%s] END export\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           } 2>&1 | tee tmp/ci-logs/05-export-and-validate.log
+
+      - name: Upload screenshot artifact
+        id: upload_screenshots
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tide-screenshots
+          path: ${{ runner.temp }}/${{ steps.build.outcome == 'success' && steps.export.outcome == 'success' && 'tide-publish' || 'tide-attachments/**/*.png' }}
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: Publish fresh orphan branch
         id: publish

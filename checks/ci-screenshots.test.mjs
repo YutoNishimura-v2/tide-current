@@ -148,6 +148,30 @@ test('screenshots.yml saves every step log under tmp/ci-logs/ and publishes fail
   }
 });
 
+test('screenshots.yml uploads Tide-screenshots after export, including PNGs from failed captures', () => {
+  const workflowText = readFileSync(workflowPath, 'utf8');
+  const steps = parseWorkflowSteps(workflowText);
+  const exportIndex = steps.findIndex(step => step.id === 'export');
+  const uploadIndex = steps.findIndex(step => step.uses?.startsWith('actions/upload-artifact@'));
+  const publishIndex = steps.findIndex(step => step.id === 'publish');
+  assert.ok(exportIndex >= 0 && exportIndex < uploadIndex && uploadIndex < publishIndex);
+
+  const exportStep = steps[exportIndex];
+  assert.equal(exportStep.if, "success() || (failure() && steps.build.outcome == 'failure')");
+  assert.match(exportStep.run, /xcresulttool export attachments[\s\S]*--output-path "\$RUNNER_TEMP\/tide-attachments"/);
+  assert.match(exportStep.run, /"\$RUNNER_TEMP\/tide-publish\/index\.md"/);
+
+  const uploadStep = steps[uploadIndex];
+  assert.equal(uploadStep.if, '${{ !cancelled() }}');
+  assert.equal(uploadStep['continue-on-error'], 'true');
+  const uploadDefinition = workflowText.split(/\r?\n {6}- /)
+    .find(step => /\r?\n {8}id: upload_screenshots\r?\n/.test(step));
+  assert.match(uploadDefinition, /^ {10}name: Tide-screenshots$/m);
+  assert.match(uploadDefinition, /^ {10}path: \$\{\{ runner\.temp \}\}\/\$\{\{ steps\.build\.outcome == 'success' && steps\.export\.outcome == 'success' && 'tide-publish' \|\| 'tide-attachments\/\*\*\/\*\.png' \}\}$/m);
+  assert.match(uploadDefinition, /^ {10}retention-days: 14$/m);
+  assert.match(uploadDefinition, /^ {10}if-no-files-found: ignore$/m);
+});
+
 test('screenshot simulator receives the supported status bar time and battery state', () => {
   const steps = parseWorkflowSteps(readFileSync(workflowPath, 'utf8'));
   const buildStep = steps.find(step => step.id === 'build');

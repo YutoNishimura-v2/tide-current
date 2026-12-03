@@ -16,6 +16,7 @@ STEP_ORDER = [
     ("fixtures", "Prepare MSIL replay fixtures"),
     ("build", "Build and capture screens"),
     ("export", "Export and validate ten PNGs"),
+    ("upload_screenshots", "Upload screenshot artifact"),
     ("publish", "Publish fresh orphan branch"),
 ]
 
