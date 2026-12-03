@@ -142,7 +142,7 @@ test('spot screen puts the tide countdown first and fits the whole tide curve ab
   assert.match(chart, /AxisMarks\(values: \[0\.0, 6, 12, 18, 24\]\)[\s\S]+?Text\("\\\(Int\(hour\)\)時"\)/);
   assert.match(chart, /ForEach\(events, id: \\\.minute\)[\s\S]+?PointMark\([\s\S]+?Text\("\\\(clock\(event\.minute\)\) \\\(Int\(event\.heightCm\.rounded\(\)\)\)cm"\)/);
   assert.match(chart, /RuleMark\(x: \.value\("現在", nowHour\)\)/);
-  assert.match(unified, /ForEach\(0\.\.<24, id: \\\.self\) \{ hour in[\s\S]+?currentDirectionIcon\(row\.point\)[\s\S]+?Text\(row\.map \{ "\\\(currentSpeedText\(\$0\.point\.speedKt\)\)kt" \} \?\? "—"\)[\s\S]+?Text\(height\.map \{ "\\\(Int\(\$0\.rounded\(\)\)\)cm" \} \?\? "—"\)/);
+  assert.match(unified, /ForEach\(0\.\.<24, id: \\\.self\) \{ hour in[\s\S]+?currentDirectionIcon\(row\.point\)[\s\S]+?Text\(row\.map \{ "\\\(currentSpeedText\(\$0\.point\.speedKt\)\)kt" \} \?\? "—"\)[\s\S]+?Text\(height\.map \{ "\\\(Int\(\$0\.rounded\(\)\)\) \\\(tideTrend \?\? ""\)" \} \?\? "—"\)/);
 
   // The chart uses published wind readings for the selected day.
   assert.match(chart, /guard isPro, let windBatch, !windBatch\.isSample else \{ return \[\] \}[\s\S]+?windBatch\.wind\(for: table\.day, hour: hour\)/);
@@ -287,11 +287,37 @@ test('screenshot capture finds the current disclosure after taking the unscrolle
 
 test('tide chart and hourly strip identify turn markers and both wind rows', () => {
   const app = swiftSource('TideCurrent', 'TideCurrentApp');
-  assert.match(app, /if !turns\.isEmpty \{\s*HStack\(spacing: 4\) \{\s*Image\(systemName: "diamond.fill"\)\s*\.foregroundStyle\(Color\.orange\)\s*\.accessibilityHidden\(true\)\s*Text\("転流"\)/);
+  assert.match(app, /if !turns\.isEmpty \{\s*HStack\(spacing: 4\) \{\s*Image\(systemName: "diamond.fill"\)\s*\.foregroundStyle\(Color\.orange\)\s*\.accessibilityHidden\(true\)/);
   assert.match(app, /"chart-slack-legend"\)[\s\S]+?if !winds\.isEmpty \{[\s\S]+?"chart-wind-change"\)[\s\S]+?\.padding\(\.top, turns\.isEmpty \? 0 : 4\)/);
   assert.match(app, /HStack\(alignment: \.top, spacing: 6\) \{\s*hourlyRowLabels\s*ScrollViewReader \{ proxy in\s*ScrollView\(\.horizontal\) \{\s*hourlyStrip/);
   assert.match(app, /Text\("風向"\)\s*\.frame\(height: windDirectionHeight\)\s*\.accessibilityIdentifier\("hourly-wind-direction-label"\)/);
   assert.match(app, /Text\("風速（m\/s）"\)\s*\.frame\(height: textRowHeight\)\s*\.accessibilityIdentifier\("hourly-wind-speed-label"\)/);
+});
+
+test('home shows the current card’s prediction and the next turn in the initial viewport', () => {
+  const app = swiftSource('TideCurrent', 'TideCurrentApp');
+  const predictions = swiftSource('TideDomain', 'PaidPredictions');
+  const uiTest = readFileSync(
+    new URL('../Tests/TideCurrentScreenshots/ScreenshotTests.swift', import.meta.url), 'utf8',
+  );
+  const beforeHome = uiTest.slice(0, uiTest.indexOf('capture("home", appearance: appearance)'));
+  assert.match(app, /func homeCurrentLine[\s\S]+?guard isToday, let area = supportedCurrentArea[\s\S]+?currentRows\(for: spot, batch: visibleNowCurrent\)[\s\S]+?rows\.first\(where: \{ \$0\.time == slot \}\)[\s\S]+?HomeCurrentLine\(point: current\.point, areaName: area\.name\)/);
+  assert.match(app, /private struct HomeCurrentLine[\s\S]+?潮流 \\\(currentArrowLabel\(point\)\)（\\\(areaName\) \\\(coordinates\)）[\s\S]+?currentDirectionIcon\(point\)[\s\S]+?Text\(reading\)/);
+  assert.match(app, /func currentArrowLabel[\s\S]+?return "\\\(directions\[index\]\)へ \\\(speed\) ノット"/);
+  assert.match(app, /"current-tide-level"\)\s*\}\s*if let currentLine \{\s*currentLine\s*\}\s*chart\(/);
+  assert.match(app, /if isToday, let next = PaidPredictions\.nextTurnToday\(in: currentRows, day: table\.day,\s*after: referenceMinute\) \{\s*Text\("次の転流 \\\(displayHourMinute\(next\.time\)\)"\)/);
+  assert.match(predictions, /func nextTurnToday[\s\S]+?\.filter \{ \$0\.isTurn && \$0\.time\.hasPrefix\(prefix\) && \$0\.time > cutoff \}\s*\.min \{ \$0\.time < \$1\.time \}/);
+  assert.match(beforeHome, /element\("home-current-line", in: app\)[\s\S]+?viewport\.contains\(homeCurrent\.frame\)/);
+  assert.match(beforeHome, /turnLegend\.label\.range[\s\S]+?次の転流/);
+});
+
+test('hourly flow arrows describe the outgoing direction and tide trends use words', () => {
+  const app = swiftSource('TideCurrent', 'TideCurrentApp');
+  const hourly = app.match(/private struct UnifiedTideCurrentSection: View \{[\s\S]+?\n\}/)[0];
+  assert.match(hourly, /Text\("矢印＝流れていく向き"\)/);
+  assert.doesNotMatch(hourly, /[↗↘]/);
+  assert.match(hourly, /CatchConditions\.tideState\(in: \$0, day: day, minute: hour \* 60\)\s*\}\.map \{ \$0\.trend == \.rising \? "上げ" : "下げ" \}/);
+  assert.match(hourly, /Text\(height\.map \{ "[^"]*\\\(tideTrend \?\? ""\)/);
 });
 
 test('map time controls and the selected reference reading sit together beside either map', () => {

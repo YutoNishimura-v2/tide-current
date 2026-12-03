@@ -47,6 +47,24 @@ final class CurrentCountdownTests: XCTestCase {
         return components.date!
     }
 
+    func testNextTurnTodayOmitsSlackWithoutAChangeAndDoesNotRollIntoTomorrow() throws {
+        let spot = try makeSpot()
+        let predictions = hourlySeries(location: spot.location) + [
+            MSILCurrent.Prediction(time: "202611262300", points: [
+                .init(location: spot.location, direction: 180, speedMs: 0.5, speedKt: 1)
+            ]),
+            MSILCurrent.Prediction(time: "202611270000", points: [
+                .init(location: spot.location, direction: 0, speedMs: 0.5, speedKt: 1)
+            ]),
+        ]
+        let rows = try MSILCurrent.timeStrip(for: spot.location, predictions: predictions)
+        XCTAssertTrue(rows.last?.isTurn == true)
+        XCTAssertEqual(PaidPredictions.nextTurnToday(in: Array(rows.reversed()), day: "2026-11-26", after: 9 * 60)?.time,
+                       "202611261200")
+        XCTAssertNil(PaidPredictions.nextTurnToday(in: rows, day: "2026-11-26", after: 12 * 60))
+        XCTAssertNil(PaidPredictions.nextTurnToday(in: [], day: "2026-11-26", after: 9 * 60))
+    }
+
     func testCountdownCoversBeforeBetweenAtEventAndOutOfRange() throws {
         let spot = try makeSpot()
         let predictions = hourlySeries(location: spot.location)

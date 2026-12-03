@@ -28,6 +28,17 @@ public enum PaidPredictions {
         return sorted.first { $0.time >= slot } ?? sorted.last
     }
 
+    public static func nextTurnToday(
+        in rows: [MSILCurrent.Reading], day: String, after minute: Int
+    ) -> MSILCurrent.Reading? {
+        guard (0..<1440).contains(minute) else { return nil }
+        let prefix = day.replacingOccurrences(of: "-", with: "")
+        let cutoff = prefix + String(format: "%02d%02d", minute / 60, minute % 60)
+        return rows.lazy
+            .filter { $0.isTurn && $0.time.hasPrefix(prefix) && $0.time > cutoff }
+            .min { $0.time < $1.time }
+    }
+
     public enum CurrentEventKind: String, Codable, Sendable, Equatable {
         case turn
         case slack

@@ -189,20 +189,22 @@ private struct TideScreen: View {
     }
 
     private func currentReferenceLocation(for spot: MSILTide.Spot, batch: MSILCurrentClient.Batch?) -> MSILCurrent.Location {
-        let liveSpots = batch?.predictions.first?.points.map(\.location) ?? []
-        if let chosenSpot, liveSpots.contains(chosenSpot) { return chosenSpot }
-        if let nearest = batch?.predictions.first.flatMap({
-            MSILCurrent.nearestPoint(to: spot.location, in: $0.points)?.location
-        }) {
-            return nearest
-        }
-        return spot.location
+        currentReferencePoint(chosenSpot, near: spot.location, points: batch?.predictions.first?.points ?? [])
+            ?? spot.location
     }
 
     private func currentRows(for spot: MSILTide.Spot, batch: MSILCurrentClient.Batch?) -> [MSILCurrent.Reading] {
         guard let batch else { return [] }
         let reference = currentReferenceLocation(for: spot, batch: batch)
         return (try? MSILCurrent.timeStrip(for: reference, predictions: batch.predictions)) ?? []
+    }
+
+    private func homeCurrentLine(for spot: MSILTide.Spot) -> HomeCurrentLine? {
+        guard isToday, let area = supportedCurrentArea else { return nil }
+        let rows = currentRows(for: spot, batch: visibleNowCurrent)
+        let slot = PaidPredictions.currentHourSlot(at: now)
+        guard let current = rows.first(where: { $0.time == slot }) else { return nil }
+        return HomeCurrentLine(point: current.point, areaName: area.name)
     }
 
     private func nextCountdown(for spot: MSILTide.Spot) -> PaidPredictions.CurrentCountdown? {
@@ -221,6 +223,7 @@ private struct TideScreen: View {
                 if allSpots.isEmpty {
                     Text("釣り場一覧がありません。アプリを開き直してください")
                 } else if let spot {
+                    let currentLine = homeCurrentLine(for: spot)
                     Section {
                         countdownCard()
                         if let bestWindow = bestWindow(for: spot) {
@@ -234,9 +237,12 @@ private struct TideScreen: View {
                                 isToday: isToday,
                                 referenceMinute: activeTideMinute,
                                 currentRows: currentRows(for: spot, batch: forecastCurrent),
+                                currentLine: currentLine,
                                 windBatch: activeWindBatch,
                                 isPro: subscriptions.plan == .pro
                             )
+                        } else if let currentLine {
+                            currentLine
                         }
                         forecastUpgradeButton
                     }
@@ -936,9 +942,11 @@ private struct UnifiedTideCurrentSection: View {
                             .accessibilityElement(children: .combine)
                             .accessibilityIdentifier("hourly-scroll-cue")
                     }
-                    Text("↗ 上げ潮　↘ 下げ潮")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                    if currentSupported, !currentRows.isEmpty {
+                        Text("矢印＝流れていく向き")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                     if isPro, windFailed {
                         Text(HourlyWindBatch.failureMessage)
                             .font(.caption2)
@@ -1007,8 +1015,11 @@ private struct UnifiedTideCurrentSection: View {
                 let row = currentSupported ? reading(for: hour) : nil
                 let windRow = isPro ? wind(for: hour) : nil
                 let height = tideHeight(for: hour)
+                let tideTrend = tideTable.flatMap {
+                    CatchConditions.tideState(in: $0, day: day, minute: hour * 60)
+                }.map { $0.trend == .rising ? "上げ" : "下げ" }
                 let speed = row.map { currentArrowLabel($0.point) } ?? "潮流データなし"
-                let tide = height.map { "潮位 \(Int($0.rounded()))センチ" } ?? "潮位データなし"
+                let tide = height.map { "潮位 \(Int($0.rounded()))センチ \(tideTrend ?? "")" } ?? "潮位データなし"
                 let windDirection = windRow.map { HourlyWind.directionLabel(degrees: $0.directionDegrees) }
                 let windVoice = windRow.flatMap { wind in
                     windDirection.map { "、風 \($0) \(String(format: "%.1f", wind.speedMs))メートル毎秒" }
@@ -1044,7 +1055,7 @@ private struct UnifiedTideCurrentSection: View {
                                     .foregroundStyle(row.isTurn ? Color.orange : Color.blue)
                             }
                         }
-                    Text(height.map { "\(Int($0.rounded()))cm" } ?? "—")
+                    Text(height.map { "\(Int($0.rounded())) \(tideTrend ?? "")" } ?? "—")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(height == nil ? .secondary : .primary)
                         .frame(height: textRowHeight)
@@ -1333,6 +1344,7 @@ private struct TideDayChart: View {
     let isToday: Bool
     let referenceMinute: Int
     var currentRows: [MSILCurrent.Reading] = []
+    var currentLine: HomeCurrentLine? = nil
     var windBatch: HourlyWindBatch? = nil
     var isPro: Bool = false
 
@@ -1381,13 +1393,22 @@ private struct TideDayChart: View {
                     .accessibilityLabel(displayText)
                     .accessibilityIdentifier("current-tide-level")
             }
+            if let currentLine {
+                currentLine
+            }
             chart(events: events, slackTurns: turns, winds: winds)
             if !turns.isEmpty {
                 HStack(spacing: 4) {
                     Image(systemName: "diamond.fill")
                         .foregroundStyle(Color.orange)
                         .accessibilityHidden(true)
-                    Text("転流").foregroundStyle(.secondary)
+                    if isToday, let next = PaidPredictions.nextTurnToday(in: currentRows, day: table.day,
+                                                                       after: referenceMinute) {
+                        Text("次の転流 \(displayHourMinute(next.time))")
+                            .foregroundStyle(.primary)
+                    } else {
+                        Text("転流").foregroundStyle(.secondary)
+                    }
                 }
                 .font(.caption2)
                 .accessibilityElement(children: .combine)
@@ -1609,10 +1630,8 @@ private struct CurrentSection: View {
     var body: some View {
         let liveSpots = batch?.predictions.first?.points.map(\.location) ?? []
         let spots = liveSpots
-        let spot = chosenSpot.flatMap { spots.contains($0) ? $0 : nil } ??
-            fishingSpot.flatMap { fishing in
-                batch?.predictions.first.flatMap { MSILCurrent.nearestPoint(to: fishing.location, in: $0.points)?.location }
-            } ?? spots.first
+        let spot = currentReferencePoint(chosenSpot, near: fishingSpot?.location,
+                                         points: batch?.predictions.first?.points ?? [])
         let rows = spot.flatMap { location in
             batch.flatMap { try? MSILCurrent.timeStrip(for: location, predictions: $0.predictions) }
         } ?? []
@@ -1624,7 +1643,7 @@ private struct CurrentSection: View {
                     }
                     ForEach(Array(rows.filter { $0.time >= current.time }.prefix(4)), id: \.time) { row in
                         HStack(spacing: 8) {
-                            Text(displayHourMinute(row.time)).font(.subheadline.monospacedDigit())
+                        Text(displayHourMinute(row.time)).font(.subheadline.monospacedDigit())
                             Spacer()
                             currentReading(row.point)
                             if row.isSlack {
@@ -1713,9 +1732,36 @@ private struct CurrentSection: View {
     private func displayDate(_ time: String) -> String {
         "\(time.prefix(4))/\(time.dropFirst(4).prefix(2))/\(time.dropFirst(6).prefix(2))"
     }
+}
 
-    private func displayHourMinute(_ time: String) -> String {
-        "\(time.dropFirst(8).prefix(2)):\(time.suffix(2))"
+private func displayHourMinute(_ time: String) -> String {
+    "\(time.dropFirst(8).prefix(2)):\(time.suffix(2))"
+}
+
+private func currentReferencePoint(_ chosen: MSILCurrent.Location?, near location: MSILCurrent.Location?,
+                                   points: [MSILCurrent.Point]) -> MSILCurrent.Location? {
+    if let chosen, points.contains(where: { $0.location == chosen }) { return chosen }
+    return location.flatMap { MSILCurrent.nearestPoint(to: $0, in: points)?.location }
+        ?? points.first?.location
+}
+
+private struct HomeCurrentLine: View {
+    let point: MSILCurrent.Point
+    let areaName: String
+
+    var body: some View {
+        let coordinates = String(format: "%.4f°, %.4f°", point.location.latitude, point.location.longitude)
+        let reading = "潮流 \(currentArrowLabel(point))（\(areaName) \(coordinates)）"
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            if point.speedKt > 0 {
+                currentDirectionIcon(point)
+            }
+            Text(reading)
+        }
+        .font(.footnote.monospacedDigit())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(reading)
+        .accessibilityIdentifier("home-current-line")
     }
 }
 

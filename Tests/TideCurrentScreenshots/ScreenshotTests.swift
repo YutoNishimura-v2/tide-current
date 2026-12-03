@@ -110,6 +110,16 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(tideLabel.contains("cm"), "Expected current tide cm value in label: \(tideLabel)")
         XCTAssertTrue(viewport.contains(tideFrame),
                       "Current tide level \(tideFrame) is not inside the first viewport \(viewport)")
+        let homeCurrent = element("home-current-line", in: app)
+        expectExists(homeCurrent, in: app, "Current summary missing on home", timeout: 20)
+        XCTAssertNotNil(homeCurrent.label.range(
+            of: #"^潮流 [北東南西]{1,3}へ [0-9.]+ ノット（東京湾 [0-9.]+°, [0-9.]+°）$"#,
+            options: .regularExpression
+        ), homeCurrent.label)
+        XCTAssertFalse(homeCurrent.frame.isEmpty)
+        XCTAssertTrue(viewport.contains(homeCurrent.frame), "Current summary must fit in the home viewport")
+        XCTAssertGreaterThanOrEqual(homeCurrent.frame.minY, tideFrame.maxY)
+        XCTAssertLessThanOrEqual(homeCurrent.frame.maxY, chart.frame.minY)
         let bestWindow = element("best-fishing-window", in: app)
         expectExists(bestWindow, in: app, "Best-time window missing", timeout: 5)
         XCTAssertTrue(bestWindow.label.contains("潮位変化"))
@@ -126,7 +136,8 @@ final class ScreenshotTests: XCTestCase {
         let chartWind = element("chart-wind-change", in: app)
         expectExists(turnLegend, in: app, "Chart turn legend missing", timeout: 5)
         expectExists(chartWind, in: app, "Chart wind row missing", timeout: 5)
-        XCTAssertEqual(turnLegend.label, "転流")
+        XCTAssertNotNil(turnLegend.label.range(of: #"^次の転流 [0-9]{2}:[0-9]{2}$"#, options: .regularExpression),
+                        turnLegend.label)
         XCTAssertEqual(chartWind.label, "風速（m/s）")
         XCTAssertTrue(viewport.contains(turnLegend.frame) && viewport.contains(chartWind.frame))
         XCTAssertGreaterThanOrEqual(turnLegend.frame.minY, chart.frame.maxY)

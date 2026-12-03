@@ -200,7 +200,8 @@ test('the grid point picked on the home screen drives both map readings and turn
   assert.equal(nearestCurrentPoint(selected, predictions[0].points).direction, 90);
   assert.equal(currentMapMarks(fishing, predictions).find(mark => mark.isTurn).hour, 10);
   assert.equal(currentMapMarks(selected, predictions).find(mark => mark.isTurn).hour, 11);
-  assert.match(app, /let spot = chosenSpot\.flatMap[\s\S]+?Picker\("予測地点", selection: Binding\(get: \{ spot \}, set: \{ chosenSpot = \$0 \}\)\)[\s\S]+?CurrentMapScreen\(subscriptions: subscriptions, referenceSpot: spot, fishingSpot: fishingSpot/);
+  assert.match(app, /let spot = currentReferencePoint\(chosenSpot, near: fishingSpot\?\.location,[\s\S]+?Picker\("予測地点", selection: Binding\(get: \{ spot \}, set: \{ chosenSpot = \$0 \}\)\)[\s\S]+?CurrentMapScreen\(subscriptions: subscriptions, referenceSpot: spot, fishingSpot: fishingSpot/);
+  assert.match(app, /func currentReferencePoint[\s\S]+?if let chosen, points\.contains\(where: \{ \$0\.location == chosen \}\) \{ return chosen \}[\s\S]+?MSILCurrent\.nearestPoint/);
   assert.match(map, /currentReference: MSILCurrent\.Location\? \{ referenceSpot \?\? fishingSpot\?\.location \}/);
   assert.match(map, /mapReading\([^\n]+\n\s*let point = currentReference\.flatMap \{ MSILCurrent\.nearestPoint\(to: \$0, in: prediction\.points\)/);
   assert.match(map, /let hourMarks = current\?\.batch\.map \{ marks\(for: \$0\) \}[\s\S]+?hourControls\(marks: hourMarks\)/);
