@@ -260,7 +260,7 @@ test('Free hourly strip offers Pro wind paywall, home weather card summarizes we
   assert.match(mapSwift, /\.accessibilityIdentifier\("map-wind-reading"\)/);
   assert.match(mapSwift, /let wind = windBatch\?\.wind\(for: dayString, hour: hour\)/);
   assert.match(mapSwift, /if let wind \{\s*Text\("風：[\s\S]*?if wind != nil, let fishingSpot, let windBatch \{\s*Text\("\\\(fishingSpot\.name\) \\\(hour\)時の予報・\\\(windBatch\.sourceName\)"\)/);
-  assert.match(mapSwift, /sliderHeight = height\s*\}\s*VStack\(alignment: \.leading, spacing: 0\) \{\s*mapWindCredit\s*\}/);
+  assert.match(mapSwift, /mapReading\(prediction,[^\n]+\)\s*timeControls\(hourMarks: hourMarks\)\s*VStack\(alignment: \.leading, spacing: 0\) \{\s*mapWindCredit\s*\}/);
   assert.doesNotMatch(mapSwift, /\.overlay\(alignment: \.bottomTrailing\)/);
   assert.match(mapSwift, /private var mapWindCredit: some View \{\s*let day = PaidPredictions\.day\(date\)\s*if windResult\?\.key == loadKey, let batch = windResult\?\.batch,\s*batch\.wind\(for: day, hour: hour\) != nil \{\s*windCredit\(for: batch, day: day, foreground: captionColor\)/);
 
@@ -285,7 +285,7 @@ test('Hourly and map layouts avoid clipping at 390pt', () => {
   assert.match(appSwift, /\.minimumScaleFactor\(0\.7\)\s*\.padding\(\.horizontal, 2\)\s*\.containerRelativeFrame\(\.horizontal\)[\s\S]*?let minimumWidth = showsWindRows \? windSlotWidth : slotWidth\s*let visibleCount = max\(1, floor\(width \/ minimumWidth\)\)\s*return width \/ visibleCount/);
 
   const mapSwift = readRepoFile('Sources/TideCurrent/CurrentMapScreen.swift');
-  assert.match(mapSwift, /if hasMap && dynamicTypeSize\.isAccessibilitySize \{ speedLegend \}[\s\S]+?if hasMap, let prediction \{\s*mapReading\(prediction, overlayMarks: showsHourControlsOnMap \? hourMarks : nil\)/);
+  assert.match(mapSwift, /if hasMap && dynamicTypeSize\.isAccessibilitySize \{ speedLegend \}[\s\S]+?if hasMap, let prediction \{[\s\S]+?mapReading\(prediction, overlayMarks: showsHourControlsOnMap \? hourMarks : nil\)/);
   assert.match(mapSwift, /private var speedLegend: some View \{\s*ViewThatFits\(in: \.horizontal\) \{\s*HStack\(spacing: 6\) \{\s*speedLegendTitle\s*speedLegendItems\s*\}\s*VStack\(alignment: \.leading, spacing: 4\) \{\s*speedLegendTitle\s*WrappingRow\(spacing: 8\) \{ speedLegendItems \}/);
   assert.match(mapSwift, /Text\("流速（ノット）"\)/);
   assert.match(mapSwift, /ForEach\(CurrentMapDay\.SpeedStep\.allCases/);

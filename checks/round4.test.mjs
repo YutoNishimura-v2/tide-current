@@ -338,7 +338,7 @@ test('map time controls and the selected reference reading sit together beside e
   const map = swiftSource('TideCurrent', 'CurrentMapScreen');
   assert.match(map, /let showsHourControlsOnMap = hasMap && !dynamicTypeSize\.isAccessibilitySize/);
   assert.match(map, /if let hourMarks, !showsHourControlsOnMap \{ hourControls\(marks: hourMarks\) \}\s*if hasMap && dynamicTypeSize\.isAccessibilitySize \{ speedLegend \}/);
-  assert.match(map, /mapReading\(prediction, overlayMarks: showsHourControlsOnMap \? hourMarks : nil\)\s*\}\s*let controlsLayout = dynamicTypeSize\.isAccessibilitySize/);
+  assert.match(map, /mapReading\(prediction, overlayMarks: showsHourControlsOnMap \? hourMarks : nil\)\s*timeControls\(hourMarks: hourMarks\)/);
   assert.match(map, /AnyLayout\(VStackLayout\(alignment: \.leading, spacing: Self\.mapSectionSpacing\)\)\s*: AnyLayout\(HStackLayout\(alignment: \.center, spacing: Self\.mapSectionSpacing\)\)/);
   assert.match(map, /controlsLayout \{\s*if plan == \.pro, let fishingSpot \{\s*spotTideReading\(for: fishingSpot\)[\s\S]+?\}\s*if let hourMarks \{\s*CurrentHourSlider\(hour: \$hour, marks: hourMarks, captionColor: captionColor\)/);
   assert.match(map, /\.overlay\(alignment: \.topLeading\) \{\s*VStack\(alignment: \.leading, spacing: 2\) \{\s*if let overlayMarks \{\s*hourControls\(marks: overlayMarks\)/);
@@ -422,17 +422,12 @@ test('map camera clears the information panel and the slider area shows the shar
   assert.match(app, /tideTable\?\.hourlyReading\(at: hour\)\?\.heightCm/);
 });
 
-test('the bay map height leaves room for the measured header, complete slider and attribution', () => {
+test('the bay map keeps wind and MSIL attribution after the complete controls row', () => {
   const map = swiftSource('TideCurrent', 'CurrentMapScreen');
   const app = swiftSource('TideCurrent', 'TideCurrentApp');
-  assert.match(map, /\.onGeometryChange\(for: CGFloat\.self\) \{ \$0\.size\.height \} action: \{ height in\s*mapHeaderHeight = height/);
-  assert.match(map, /CurrentHourSlider\([^\n]+\) \{ isPlaying = false \}\s*\}\s*\}\s*\.fixedSize\(horizontal: false, vertical: true\)\s*\.onGeometryChange\(for: CGFloat\.self\) \{ \$0\.size\.height \} action: \{ height in\s*sliderHeight = height/);
-  assert.match(map, /sliderHeight = height\s*\}\s*VStack\(alignment: \.leading, spacing: 0\) \{\s*mapWindCredit\s*\}\s*\.onGeometryChange\(for: CGFloat\.self\) \{ \$0\.size\.height \} action: \{ height in\s*windCreditHeight = height/);
-  assert.match(map, /MSILPredictionCredit\(spacing: 0\)\s*\.fixedSize\(horizontal: false, vertical: true\)\s*\.onGeometryChange\(for: CGFloat\.self\) \{ \$0\.size\.height \} action: \{ height in\s*mapCreditHeight = height/);
+  assert.match(map, /CurrentHourSlider\([^\n]+\) \{ isPlaying = false \}\s*\}\s*\}\s*\.fixedSize\(horizontal: false, vertical: true\)/);
+  assert.match(map, /mapReading\(prediction,[^\n]+\)\s*timeControls\(hourMarks: hourMarks\)\s*VStack\(alignment: \.leading, spacing: 0\) \{ mapWindCredit \}\s*MSILPredictionCredit\(spacing: 0\)\s*\.fixedSize\(horizontal: false, vertical: true\)/);
   assert.match(app, /struct MSILPredictionCredit: View \{\s*var spacing: CGFloat = 4\s*var body: some View \{\s*VStack\(alignment: \.leading, spacing: spacing\)/);
-  assert.match(map, /\.padding\(\.bottom, Self\.creditBottomPadding\)\s*\}\s*\.onGeometryChange\(for: CGFloat\.self\) \{ \$0\.size\.height \} action: \{ height in\s*mapViewportHeight = height/);
-  assert.match(map, /let available = mapViewportHeight - Self\.topPadding - mapHeaderHeight - Self\.sectionSpacing\s*- Self\.mapSectionSpacing \* 3 - sliderHeight - windCreditHeight - mapCreditHeight - Self\.creditBottomPadding/);
-  assert.match(map, /let mapHeight = max\(minimum, landmarkMinimum, min\(Self\.mapMaximumHeight, available\.rounded\(\.down\)\)\)\s*liveMap\([^\n]+\)\s*\.frame\(height: mapHeight\)/);
 });
 
 test('map slider has intermediate ticks and keeps hour changes available at accessibility sizes', () => {
@@ -454,7 +449,7 @@ test('shared light and dark capture verifies the selected map time and reference
     uiTest.indexOf('capture("map-plus-3h", appearance: appearance)'));
   assert.match(mapFlow, /XCTAssertEqual\(hour\.label, "09:00 日本時間"\)/);
   assert.match(mapFlow, /let mapViewport = mapScroll\.frame\.intersection\(app\.windows\.firstMatch\.frame\)/);
-  assert.match(mapFlow, /XCTAssertGreaterThan\(map\.frame\.height, 540,/);
+  assert.match(mapFlow, /XCTAssertGreaterThanOrEqual\(map\.frame\.height, 540,/);
   assert.match(mapFlow, /XCTAssertTrue\(mapViewport\.contains\(map\.frame\)/);
   assert.equal(mapFlow.match(/assertMapSlider\(slider, below: map, viewport: mapViewport\)/g)?.length, 2);
   assert.match(mapFlow, /assertMapLegend\(in: app, viewport: mapViewport\)/);

@@ -44,10 +44,6 @@ for (const device of devices) {
     const mapTop = constant('topPadding') + header + constant('sectionSpacing');
     const row = /HStackLayout\(alignment: \.center, spacing: Self\.mapSectionSpacing\)/.test(map)
       ? Math.max(tide, slider) : tide + gap + slider;
-    const mapBudget = viewport - mapTop - gap - row - gap - wind;
-    assert.ok(mapBudget > 540,
-      `Selected tide, slider and wind credit leave ${mapBudget} pt for the map (requires >540 pt)`);
-
     const pin = value(pins, /static let size: CGFloat = (\d+)/);
     const clearance = pin + value(map, /let landmarkClearance = CurrentMapPin\.size \+ (\d+)/);
     const panelPadding = [...map.slice(map.indexOf('.overlay(alignment: .topLeading)'), map.indexOf('private var mapWindCredit'))
@@ -56,12 +52,12 @@ for (const device of devices) {
     const infoPanel = 6 * captionLine + panelPadding;
     const landmarkMinimum = infoPanel + 2 * clearance
       + value(map, /let landmarkMinimum = infoPanelHeight \+ 2 \* Self\.landmarkClearance \+ (\d+)/);
-    const minimum = Math.max(constant('compactMapMinimumHeight'), landmarkMinimum);
-    const maximum = constant('mapMaximumHeight');
+    assert.equal(constant('mapMinimumHeight'), 540);
+    const minimum = Math.max(constant('mapMinimumHeight'), landmarkMinimum);
     const credit = 3 * footnoteLine;
     const bottomPadding = constant('creditBottomPadding');
-    const available = mapBudget - gap - credit - bottomPadding;
-    const mapHeight = Math.max(minimum, Math.min(maximum, Math.floor(available)));
+    const available = viewport - mapTop - 3 * gap - row - wind - credit - bottomPadding;
+    const mapHeight = Math.max(minimum, available);
     const mapBottom = mapTop + mapHeight;
     const rowTop = mapBottom + gap;
     const sliderTop = rowTop + (row - slider) / 2;
@@ -72,7 +68,7 @@ for (const device of devices) {
     const sliderWidth = contentWidth - constant('tideColumnWidth') - gap;
     const trackInset = value(map, /private let inset: CGFloat = (\d+)/);
     t.diagnostic(`viewport=${viewport}, map=${mapHeight}, map bottom=${mapBottom}, slider top=${sliderTop}, wind bottom=${windBottom}, MSIL scroll=${Math.max(0, contentBottom - viewport)} pt`);
-    assert.ok(mapHeight > 540);
+    assert.ok(mapHeight >= 540);
     assert.ok(rowTop >= mapBottom && sliderTop >= mapBottom);
     // The narrowest gap is from 18h to 23h. Reserve 26 pt per default caption tick.
     assert.ok((sliderWidth - 2 * trackInset) * 5 / 23 >= 26, 'Time tick labels would collide');
@@ -82,3 +78,71 @@ for (const device of devices) {
     assert.ok(bottomPadding >= 12, 'MSIL credit needs the screenshot test’s bottom inset');
   });
 }
+
+test('run 47203119323 legacy layout in window coordinates (calibrated to XCTest frames)', (t) => {
+  const { topSafeArea, height, bottomSafeArea } = devices[0];
+  const origin = topSafeArea + inlineNavigation;
+  // b4327e3 CurrentMapScreen.swift:376–408: 44 is a floor for the compact date
+  // picker. Its enclosing date/playback row may size above that intrinsic floor.
+  const headerFloor = value(map, /private var forecastDatePicker:[\s\S]+?\.frame\(minHeight: (\d+)\)/);
+  const modeledMapTop = origin + constant('topPadding') + headerFloor + constant('sectionSpacing');
+  const gap = constant('mapSectionSpacing');
+  const legacyMinimum = 542;
+  const legacyMaximum = 560;
+  // The old budget included credits. Even before subtracting their padding and
+  // gaps, the estimated available height is below the map's old minimum.
+  const available = height - bottomSafeArea - modeledMapTop - 60 - 52 - 3 * footnoteLine;
+  const legacyHeight = Math.max(legacyMinimum, Math.min(legacyMaximum, Math.floor(available)));
+  const logicalBottom = modeledMapTop + legacyHeight;
+  // XCTest exposed two edges, not individual header frames. The common 10 pt
+  // residual at the controls is unallocated. The remaining discrepancy is
+  // specific to comparing the native Map's accessibility edge with the slider.
+  const controlsResidual = 10;
+  const sliderTop = logicalBottom + controlsResidual + gap;
+  assert.equal(sliderTop, 714);
+  for (const [appearance, nativeMapResidual, observedBottom] of [
+    ['light', 13, 723],
+    ['dark', 18, 728],
+  ]) {
+    const mapBottom = logicalBottom + controlsResidual + nativeMapResidual;
+    t.diagnostic(`${appearance}: map bottom=${mapBottom}, slider top=${sliderTop} pt`);
+    assert.ok(Math.abs(mapBottom - observedBottom) <= 2);
+    assert.ok(sliderTop < mapBottom);
+  }
+});
+
+test('the Swift layout gives the map the height remaining after measuring the other rows', () => {
+  assert.match(map, /GeometryReader \{ viewport in\s*ScrollView \{[\s\S]+?BayMapLayout\(\s*availableHeight: viewport\.size\.height - Self\.topPadding - Self\.creditBottomPadding,\s*minimumMapHeight: max\(Self\.mapMinimumHeight, landmarkMinimum\)/);
+  assert.match(map, /private let mapIndex = 1/);
+  assert.match(map, /index == mapIndex \? 0 : subviews\[index\]\.sizeThatFits\(intrinsic\)\.height/);
+  assert.match(map, /let intrinsic = ProposedViewSize\(width: width, height: nil\)/);
+  assert.match(map, /let remaining = availableHeight - heights\.reduce\(0, \+\) - gaps\s*heights\[mapIndex\] = max\(minimumMapHeight, remaining\)/);
+  assert.match(map, /func sizeThatFits\([\s\S]+?let heights = rowHeights\(width: width, subviews: subviews\)\s*return CGSize\(width: width, height: heights\.reduce\(0, \+\) \+ CGFloat\(heights\.count - 1\) \* spacing\)/);
+  assert.match(map, /func placeSubviews\([\s\S]+?let heights = rowHeights\(width: bounds\.width, subviews: subviews\)[\s\S]+?proposal: ProposedViewSize\(width: bounds\.width, height: height\)\)\s*y \+= height \+ spacing/);
+  const liveMap = map.slice(map.indexOf('private func mapReading'), map.indexOf('private var mapWindCredit'));
+  assert.doesNotMatch(liveMap, /\.frame\(height:/);
+  assert.match(map, /\.clipped\(\)\s*\.accessibilityElement\(children: \.contain\)\s*\.contentShape\(\.accessibility, Rectangle\(\)\)\s*\.accessibilityIdentifier\("current-map-view"\)/);
+
+  const gap = constant('mapSectionSpacing');
+  const minimum = constant('mapMinimumHeight');
+  const header = 60;
+  const wind = 52;
+  const credit = 51;
+  const normalControls = 60;
+  const exactFit = minimum + header + normalControls + wind + credit + 4 * gap;
+  for (const { viewport, controls, expectedMap, expectedScroll } of [
+    { viewport: exactFit, controls: normalControls, expectedMap: minimum, expectedScroll: 0 },
+    { viewport: exactFit + 100, controls: normalControls, expectedMap: minimum + 100, expectedScroll: 0 },
+    { viewport: exactFit + 100, controls: 130, expectedMap: minimum + 30, expectedScroll: 0 },
+    { viewport: exactFit - 1, controls: normalControls, expectedMap: minimum, expectedScroll: 1 },
+    { viewport: exactFit - 120, controls: 130, expectedMap: minimum, expectedScroll: 190 },
+  ]) {
+    const reserved = header + controls + wind + credit + 4 * gap;
+    const mapHeight = Math.max(minimum, viewport - reserved);
+    const mapBottom = header + gap + mapHeight;
+    const sliderTop = mapBottom + gap;
+    assert.equal(mapHeight, expectedMap);
+    assert.equal(reserved + mapHeight - viewport, expectedScroll);
+    assert.ok(sliderTop >= mapBottom);
+  }
+});

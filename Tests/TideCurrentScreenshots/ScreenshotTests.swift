@@ -214,10 +214,13 @@ final class ScreenshotTests: XCTestCase {
         expectExists(mapWind, in: app, "Pro map wind line missing", timeout: 5)
         XCTAssertEqual(mapWind.label, "風：北北西 1.8m/s")
         let mapViewport = mapScroll.frame.intersection(app.windows.firstMatch.frame)
-        XCTAssertGreaterThan(map.frame.height, 540, "The bay map should exceed 540 pt")
+        XCTAssertGreaterThanOrEqual(map.frame.height, 540, "The bay map should be at least 540 pt")
         XCTAssertTrue(mapViewport.contains(map.frame), "Initial map bottom is clipped: \(map.frame)")
         let slider = element("map-time-slider", in: app)
         expectExists(slider, in: app, "Map time slider missing", timeout: 5)
+        let navigationBar = app.navigationBars.firstMatch
+        print("Bay map layout: navigation \(navigationBar.frame), viewport \(mapViewport), "
+              + "date \(date.frame), map \(map.frame), time \(hour.frame), slider \(slider.frame)")
         assertMapSlider(slider, below: map, viewport: mapViewport)
         XCTAssertTrue(mapViewport.contains(date.frame) && mapViewport.contains(hour.frame))
         XCTAssertLessThanOrEqual(date.frame.maxY, hour.frame.minY)
@@ -294,7 +297,7 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertLessThan(tide.frame.minY, slider.frame.maxY)
         XCTAssertGreaterThanOrEqual(element("wind-source-time", in: app).frame.minY, slider.frame.maxY)
         assertMapLegend(in: app, viewport: mapViewport)
-        XCTAssertGreaterThan(map.frame.height, 540)
+        XCTAssertGreaterThanOrEqual(map.frame.height, 540)
         XCTAssertTrue(mapViewport.contains(map.frame), "Selected-hour map bottom is clipped: \(map.frame)")
         assertMapSlider(slider, below: map, viewport: mapViewport)
         capture("map-plus-3h", appearance: appearance)

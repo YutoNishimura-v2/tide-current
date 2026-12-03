@@ -22,12 +22,7 @@ struct CurrentMapScreen: View {
     @State private var retry = 0
     @State private var tideResult: TideResult?
     @State private var windResult: (key: String, batch: HourlyWindBatch?)?
-    @State private var mapViewportHeight: CGFloat = 0
-    @State private var mapHeaderHeight: CGFloat = 0
-    @State private var sliderHeight: CGFloat = 0
-    @State private var mapCreditHeight: CGFloat = 0
     @State private var infoPanelHeight: CGFloat = 0
-    @State private var windCreditHeight: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var area: MSILCurrentArea? {
@@ -73,8 +68,7 @@ struct CurrentMapScreen: View {
     private static let mapSectionSpacing: CGFloat = 4
     private static let topPadding: CGFloat = 4
     private static let creditBottomPadding: CGFloat = 16
-    private static let compactMapMinimumHeight: CGFloat = 542
-    private static let mapMaximumHeight: CGFloat = 560
+    private static let mapMinimumHeight: CGFloat = 540
     private static let tideColumnWidth: CGFloat = 150
     fileprivate static let landmarkClearance = CurrentMapPin.size + 30
     private var captionColor: Color { colorScheme == .dark ? Color("DarkMapCaption") : .secondary }
@@ -90,98 +84,81 @@ struct CurrentMapScreen: View {
         let hasMap = area != nil && plan != .free && prediction?.points.isEmpty == false
         let showsHourControlsOnMap = hasMap && !dynamicTypeSize.isAccessibilitySize
 
-        ScrollView {
-            VStack(alignment: .leading, spacing: Self.sectionSpacing) {
+        GeometryReader { viewport in
+            ScrollView {
                 VStack(alignment: .leading, spacing: Self.sectionSpacing) {
-                    if plan == .pro {
-                        forecastControls(showsPlayback: hourMarks != nil, isSample: current?.batch?.isSample == true)
-                    }
-                    if area != nil && plan != .free {
-                        if let issue {
-                            PredictionNotice(issue: issue, topic: "潮流マップ", savedAt: current?.batch?.savedAt) { retry += 1 }
+                    let header = VStack(alignment: .leading, spacing: Self.sectionSpacing) {
+                        if plan == .pro {
+                            forecastControls(showsPlayback: hourMarks != nil, isSample: current?.batch?.isSample == true)
                         }
-                        if let hourMarks, !showsHourControlsOnMap { hourControls(marks: hourMarks) }
-                        if hasMap && dynamicTypeSize.isAccessibilitySize { speedLegend }
+                        if area != nil && plan != .free {
+                            if let issue {
+                                PredictionNotice(issue: issue, topic: "潮流マップ", savedAt: current?.batch?.savedAt) { retry += 1 }
+                            }
+                            if let hourMarks, !showsHourControlsOnMap { hourControls(marks: hourMarks) }
+                            if hasMap && dynamicTypeSize.isAccessibilitySize { speedLegend }
+                        }
                     }
-                }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                    mapHeaderHeight = height
-                }
 
-                if area == nil {
-                    UnsupportedCurrentNotice()
-                } else if plan == .free {
-                    CurrentMapPreview()
-                    Button("有料プランで見る") {
-                        showsUpgrade = plan.opensPaywall(from: .lockedMap)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .accessibilityIdentifier("map-upgrade")
-                } else {
-                    VStack(alignment: .leading, spacing: Self.mapSectionSpacing) {
-                        if hasMap, let prediction {
+                    if hasMap, let prediction {
+                        let landmarkMinimum = infoPanelHeight + 2 * Self.landmarkClearance + 24
+                        BayMapLayout(
+                            availableHeight: viewport.size.height - Self.topPadding - Self.creditBottomPadding,
+                            minimumMapHeight: max(Self.mapMinimumHeight, landmarkMinimum),
+                            spacing: Self.mapSectionSpacing
+                        ) {
+                            header
                             mapReading(prediction, overlayMarks: showsHourControlsOnMap ? hourMarks : nil)
-                        }
-                        let controlsLayout = dynamicTypeSize.isAccessibilitySize
-                            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Self.mapSectionSpacing))
-                            : AnyLayout(HStackLayout(alignment: .center, spacing: Self.mapSectionSpacing))
-                        controlsLayout {
-                            if plan == .pro, let fishingSpot {
-                                spotTideReading(for: fishingSpot)
-                                    .frame(width: dynamicTypeSize.isAccessibilitySize || hourMarks == nil
-                                           ? nil : Self.tideColumnWidth, alignment: .leading)
-                            }
-                            if let hourMarks {
-                                CurrentHourSlider(hour: $hour, marks: hourMarks, captionColor: captionColor) { isPlaying = false }
-                            }
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                            sliderHeight = height
-                        }
-                        VStack(alignment: .leading, spacing: 0) {
-                            mapWindCredit
-                        }
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                            windCreditHeight = height
-                        }
-                        if hasMap {
+                            timeControls(hourMarks: hourMarks)
+                            VStack(alignment: .leading, spacing: 0) { mapWindCredit }
                             MSILPredictionCredit(spacing: 0)
                                 .fixedSize(horizontal: false, vertical: true)
-                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                                    mapCreditHeight = height
-                                }
-                        } else if issue != nil {
-                            if current?.batch != nil {
-                                Text("選択時刻の保存データなし").font(.footnote)
-                            }
+                        }
+                    } else {
+                        header
+                        if area == nil {
+                            UnsupportedCurrentNotice()
+                        } else if plan == .free {
                             CurrentMapPreview()
-                        } else if current != nil {
-                            Text("この時刻の潮流がありません。別の時刻を選んでください")
+                            Button("有料プランで見る") {
+                                showsUpgrade = plan.opensPaywall(from: .lockedMap)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.large)
+                            .accessibilityIdentifier("map-upgrade")
                         } else {
-                            ProgressView("潮流を読み込み中")
+                            VStack(alignment: .leading, spacing: Self.mapSectionSpacing) {
+                                timeControls(hourMarks: hourMarks)
+                                VStack(alignment: .leading, spacing: 0) { mapWindCredit }
+                                if issue != nil {
+                                    if current?.batch != nil {
+                                        Text("選択時刻の保存データなし").font(.footnote)
+                                    }
+                                    CurrentMapPreview()
+                                } else if current != nil {
+                                    Text("この時刻の潮流がありません。別の時刻を選んでください")
+                                } else {
+                                    ProgressView("潮流を読み込み中")
+                                }
+                            }
                         }
                     }
-                    if issue == nil, let savedAt = current?.batch?.savedAt {
+                    if area != nil, plan != .free, issue == nil, let savedAt = current?.batch?.savedAt {
                         SavedPredictionAge(savedAt: savedAt)
                     }
+                    if plan == .pro, let fishingSpot {
+                        if area == nil { spotTideReading(for: fishingSpot) }
+                        tideStatus
+                        if !hasMap, selectedTide?.table != nil { MSILPredictionCredit() }
+                    }
                 }
-                if plan == .pro, let fishingSpot {
-                    if area == nil { spotTideReading(for: fishingSpot) }
-                    tideStatus
-                    if !hasMap, selectedTide?.table != nil { MSILPredictionCredit() }
-                }
+                .padding(.horizontal, 12)
+                .padding(.top, Self.topPadding)
+                .padding(.bottom, Self.creditBottomPadding)
             }
-            .padding(.horizontal, 12)
-            .padding(.top, Self.topPadding)
-            .padding(.bottom, Self.creditBottomPadding)
+            .background(captionBackground)
+            .accessibilityIdentifier("current-map-scroll")
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-            mapViewportHeight = height
-        }
-        .background(captionBackground)
-        .accessibilityIdentifier("current-map-scroll")
         .navigationTitle(plan == .pro ? "潮汐・潮流" : "東京湾の潮流マップ")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: plan == .pro ? loadKey : nil) {
@@ -318,18 +295,28 @@ struct CurrentMapScreen: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
+    private func timeControls(hourMarks: [CurrentMapDay.Mark]?) -> some View {
+        let controlsLayout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Self.mapSectionSpacing))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: Self.mapSectionSpacing))
+        return controlsLayout {
+            if plan == .pro, let fishingSpot {
+                spotTideReading(for: fishingSpot)
+                    .frame(width: dynamicTypeSize.isAccessibilitySize || hourMarks == nil
+                           ? nil : Self.tideColumnWidth, alignment: .leading)
+            }
+            if let hourMarks {
+                CurrentHourSlider(hour: $hour, marks: hourMarks, captionColor: captionColor) { isPlaying = false }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
     @ViewBuilder
     private func mapReading(_ prediction: MSILCurrent.Prediction, overlayMarks: [CurrentMapDay.Mark]?) -> some View {
         let point = currentReference.flatMap { MSILCurrent.nearestPoint(to: $0, in: prediction.points) }
             ?? prediction.points.first
-        let available = mapViewportHeight - Self.topPadding - mapHeaderHeight - Self.sectionSpacing
-            - Self.mapSectionSpacing * 3 - sliderHeight - windCreditHeight - mapCreditHeight - Self.creditBottomPadding
-        // Let the credits scroll when the viewport cannot fit them at the map's minimum height.
-        let landmarkMinimum = infoPanelHeight + 2 * Self.landmarkClearance + 24
-        let minimum = dynamicTypeSize.isAccessibilitySize ? 170 : Self.compactMapMinimumHeight
-        let mapHeight = max(minimum, landmarkMinimum, min(Self.mapMaximumHeight, available.rounded(.down)))
         liveMap(points: prediction.points, reference: point)
-            .frame(height: mapHeight)
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -545,6 +532,42 @@ struct CurrentMapScreen: View {
     }
 }
 
+/// Measures the header, controls and credits at the final width. The map and
+/// slider are placed in consecutive rows even when the content must scroll.
+private struct BayMapLayout: Layout {
+    let availableHeight: CGFloat
+    let minimumMapHeight: CGFloat
+    let spacing: CGFloat
+    private let mapIndex = 1
+
+    private func rowHeights(width: CGFloat?, subviews: Subviews) -> [CGFloat] {
+        let intrinsic = ProposedViewSize(width: width, height: nil)
+        var heights = subviews.indices.map { index in
+            index == mapIndex ? 0 : subviews[index].sizeThatFits(intrinsic).height
+        }
+        let gaps = CGFloat(heights.count - 1) * spacing
+        let remaining = availableHeight - heights.reduce(0, +) - gaps
+        heights[mapIndex] = max(minimumMapHeight, remaining)
+        return heights
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions().width
+        let heights = rowHeights(width: width, subviews: subviews)
+        return CGSize(width: width, height: heights.reduce(0, +) + CGFloat(heights.count - 1) * spacing)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let heights = rowHeights(width: bounds.width, subviews: subviews)
+        var y = bounds.minY
+        for (view, height) in zip(subviews, heights) {
+            view.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading,
+                       proposal: ProposedViewSize(width: bounds.width, height: height))
+            y += height + spacing
+        }
+    }
+}
+
 extension CurrentMapDay.SpeedStep {
     fileprivate var length: CGFloat { 10 + CGFloat(rawValue) * 4 }
 
@@ -714,6 +737,10 @@ private struct TokyoBayCurrentMap: View {
                 }
             }
         }
+        .clipped()
+        .accessibilityElement(children: .contain)
+        .contentShape(.accessibility, Rectangle())
+        .accessibilityIdentifier("current-map-view")
     }
 
     private var map: some View {
@@ -727,7 +754,6 @@ private struct TokyoBayCurrentMap: View {
             }
         }
         .mapStyle(.standard(emphasis: .muted, pointsOfInterest: .excludingAll))
-        .accessibilityIdentifier("current-map-view")
     }
 
     private func mapSymbols(using proxy: MapProxy, size: CGSize) -> some View {
