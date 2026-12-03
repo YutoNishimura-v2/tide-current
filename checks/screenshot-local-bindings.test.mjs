@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 test('captureScreens does not redeclare top-level local bindings', () => {
@@ -22,4 +22,49 @@ test('captureScreens does not redeclare top-level local bindings', () => {
     }
   }
   assert.deepEqual(duplicates, [], 'Repeated local bindings in ScreenshotTests.swift');
+});
+
+function swiftSources(directory) {
+  return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
+    const path = new URL(entry.name + (entry.isDirectory() ? '/' : ''), directory);
+    if (entry.isDirectory()) return swiftSources(path);
+    if (!entry.name.endsWith('.swift')) return [];
+    return [readFileSync(path, 'utf8').replace(/^\s*\/\/[^\n]*/gm, '')];
+  });
+}
+
+test('screenshot queries reference identifiers declared in the app', () => {
+  const app = swiftSources(new URL('../Sources/TideCurrent/', import.meta.url)).join('\n');
+  const screenshots = swiftSources(new URL('../Tests/TideCurrentScreenshots/', import.meta.url)).join('\n');
+  const interpolation = /\\\([^)]+\)/g;
+  const normalize = id => id.replace(interpolation, '*');
+  const declared = new Set([
+    ...app.matchAll(/\.accessibilityIdentifier\(\s*"([^"]+)"/g),
+    // The map annotation passes its pin and label identifiers into the view builder.
+    ...app.matchAll(/landmarkLabel\([^)]*?\bpinID:\s*"([^"]+)"/g),
+    ...app.matchAll(/landmarkLabel\([^)]*?\blabelID:\s*"([^"]+)"/g),
+  ].map(match => normalize(match[1])));
+  const queried = new Set([
+    ...screenshots.matchAll(/\b(?:element|labelledElement)\(\s*"([^"]+)"/g),
+    ...screenshots.matchAll(/\.matching\(\s*identifier:\s*"([^"]+)"/g),
+    ...screenshots.matchAll(/NSPredicate\(\s*format:\s*"identifier == %@[^"]*"\s*,\s*"([^"]+)"/g),
+    // XCUI subscripts also accept visible Japanese titles.
+    ...[...screenshots.matchAll(/\bapp\.\w+\[\s*"([^"]+)"\s*\]/g)]
+      .filter(match => /^[a-z][a-z0-9-]*$/.test(match[1].replace(interpolation, '0'))),
+  ].map(match => normalize(match[1])));
+  assert.ok(queried.size > 0, 'Expected screenshot identifier queries');
+
+  const families = [...declared].filter(id => id.endsWith('*')).map(id => id.slice(0, -1));
+  const missing = [...queried].filter(id => !declared.has(id) &&
+    (id.includes('*') || !families.some(prefix => id.startsWith(prefix) && id.length > prefix.length)));
+  assert.deepEqual(missing.sort(), [], 'Undeclared screenshot identifiers');
+});
+
+test('map symbols remain accessible outside the MapKit view', () => {
+  const source = readFileSync(new URL('../Sources/TideCurrent/CurrentMapScreen.swift', import.meta.url), 'utf8');
+  const mapLayout = source.split('private struct TokyoBayCurrentMap: View {')[1]?.split('private func landmarkLabel(')[0];
+  assert.ok(mapLayout, 'Expected the live map and its projected symbols');
+  assert.doesNotMatch(mapLayout, /\.allowsHitTesting\(\s*false\s*\)|\.accessibilityHidden\(\s*true\s*\)/);
+  assert.match(mapLayout, /MapReader \{ proxy in\s*ZStack\s*\{\s*map\b/);
+  assert.match(mapLayout, /\n {20}mapSymbols\(using: proxy, size: geometry\.size\)/);
 });

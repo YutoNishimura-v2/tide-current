@@ -372,7 +372,7 @@ test('current map skips projected arrow frames that would touch the full referen
   assert.match(map, /\.frame\(width: labelBounds\.width, height: labelBounds\.height\)[\s\S]+?\.position\(x: labelBounds\.midX, y: labelBounds\.midY\)\s*\.zIndex\(1\)/);
   assert.match(map, /\.rotationEffect\([^\n]+\)\s*\.frame\(width: CurrentMapSymbolLayout\.arrowSize, height: CurrentMapSymbolLayout\.arrowSize\)\s*\.clipped\(\)/);
   assert.match(map, /private func mapSymbols\(using proxy: MapProxy, size: CGSize\) -> some View \{[\s\S]+?return ZStack/);
-  assert.match(map, /MapReader \{ proxy in[\s\S]+?mapSymbols\(using: proxy, size: geometry\.size\)[\s\S]+?\.onMapCameraChange\(frequency: \.continuous\) \{ _ in cameraRevision &\+= 1 \}/);
+  assert.match(map, /MapReader \{ proxy in[\s\S]+?\.onMapCameraChange\(frequency: \.continuous\) \{ _ in cameraRevision &\+= 1 \}[\s\S]+?let _ = cameraRevision\s*mapSymbols\(using: proxy, size: geometry\.size\)/);
 
   const arrowSize = Number(/static let arrowSize: CGFloat = (\d+)/.exec(map)[1]);
   const labelHeight = Number(/static let labelHeight: CGFloat = (\d+)/.exec(map)[1]);

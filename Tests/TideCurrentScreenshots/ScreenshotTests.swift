@@ -224,10 +224,12 @@ final class ScreenshotTests: XCTestCase {
         assertMapLegend(in: app, viewport: mapViewport)
         assertReplayWindCredit(element("wind-source-time", in: app), in: app)
         let next = app.buttons["map-next-hour"]
+        let reference = element("map-reference-reading", in: app)
         for selectedHour in 10...12 {
             if selectedHour == 12 {
                 XCTAssertEqual(element("map-slack-marker", in: app).label, "潮止まり")
-                XCTAssertTrue(element("map-reference-reading", in: app).label.contains("0.04 ノット"))
+                expectExists(reference, in: app, "11:00 map reference reading missing", timeout: 5)
+                XCTAssertTrue(reference.label.contains("0.04 ノット"), reference.label)
             }
             let previousLabel = hour.label
             tap(next, in: app)
@@ -243,14 +245,16 @@ final class ScreenshotTests: XCTestCase {
         }
         XCTAssertEqual(hour.label, "12:00 日本時間")
         XCTAssertEqual(mapWind.label, "風：北北西 0.8m/s")
-        for (id, name) in [("map-slack-marker", "潮止まり"), ("map-turn-marker", "転流")] {
-            let marker = element(id, in: app)
+        let markers = [
+            (element("map-slack-marker", in: app), "潮止まり"),
+            (element("map-turn-marker", in: app), "転流")
+        ]
+        for (marker, name) in markers {
             expectExists(marker, in: app, "Slider marker name missing", timeout: 5)
             XCTAssertTrue(marker.isHittable && marker.label.hasPrefix(name))
         }
         XCTAssertEqual(element("map-slack-marker", in: app).label, "潮止まり 12:00")
-        let reference = element("map-reference-reading", in: app)
-        expectExists(reference, in: app, "Expected element missing", timeout: 2)
+        expectExists(reference, in: app, "12:00 map reference reading missing", timeout: 5)
         XCTAssertTrue(reference.label.contains("基準点"), "Expected reference reading: \(reference.label)")
         XCTAssertTrue(reference.label.contains("東京湾"), reference.label)
         XCTAssertTrue(reference.label.contains("ノット"), "Expected knot speed in reference reading: \(reference.label)")
@@ -266,12 +270,15 @@ final class ScreenshotTests: XCTestCase {
         expectExists(element("map-current-arrow", in: app), in: app, "Current arrow missing on map", timeout: 8)
         let infoPanel = element("map-info-panel", in: app)
         expectExists(infoPanel, in: app, "Map information panel missing", timeout: 5)
-        for id in ["map-spot-pin", "map-fishing-spot", "map-reference-pin", "map-reference-reading"] {
-            let landmark = element(id, in: app)
+        let landmarks = [
+            element("map-spot-pin", in: app), element("map-fishing-spot", in: app),
+            element("map-reference-pin", in: app), reference
+        ]
+        for landmark in landmarks {
             expectExists(landmark, in: app, "Map landmark missing", timeout: 5)
-            XCTAssertTrue(map.frame.contains(landmark.frame), "\(id) is outside the map")
+            XCTAssertTrue(map.frame.contains(landmark.frame), "\(landmark.identifier) is outside the map")
             XCTAssertGreaterThanOrEqual(landmark.frame.minY, infoPanel.frame.maxY,
-                                        "\(id) is under the information panel")
+                                        "\(landmark.identifier) is under the information panel")
         }
         let tide = app.staticTexts.matching(NSPredicate(
             format: "identifier == %@ AND label MATCHES %@",
@@ -557,12 +564,12 @@ final class ScreenshotTests: XCTestCase {
 
     @MainActor
     private func assertMapLegend(in app: XCUIApplication, viewport: CGRect) {
-        let ids = ["map-speed-legend-title"] + (0..<4).map { "map-speed-class-\($0)" }
-        for id in ids {
-            let legend = element(id, in: app)
+        let legends = [element("map-speed-legend-title", in: app)]
+            + (0..<4).map { element("map-speed-class-\($0)", in: app) }
+        for legend in legends {
             expectExists(legend, in: app, "Map speed legend item missing", timeout: 2)
             XCTAssertTrue(legend.isHittable && viewport.contains(legend.frame),
-                          "Map speed legend item \(id) is clipped: \(legend.frame)")
+                          "Map speed legend item \(legend.identifier) is clipped: \(legend.frame)")
         }
     }
 

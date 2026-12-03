@@ -684,19 +684,19 @@ private struct TokyoBayCurrentMap: View {
         GeometryReader { geometry in
             let rect = fittedRect(in: geometry.size)
             MapReader { proxy in
-                map
-                    .overlay {
-                        // Reproject all symbols together as MapKit pans or zooms.
-                        let _ = cameraRevision
-                        mapSymbols(using: proxy, size: geometry.size)
-                            .allowsHitTesting(false)
-                    }
-                    .onMapCameraChange(frequency: .continuous) { _ in cameraRevision &+= 1 }
-                    .onChange(of: rect, initial: true) { _, rect in
-                        guard let rect else { return }
-                        position = .rect(MKMapRect(x: Double(rect.minX), y: Double(rect.minY),
-                                                   width: Double(rect.width), height: Double(rect.height)))
-                    }
+                ZStack {
+                    map
+                        .onMapCameraChange(frequency: .continuous) { _ in cameraRevision &+= 1 }
+                        .onChange(of: rect, initial: true) { _, rect in
+                            guard let rect else { return }
+                            position = .rect(MKMapRect(x: Double(rect.minX), y: Double(rect.minY),
+                                                       width: Double(rect.width), height: Double(rect.height)))
+                        }
+
+                    // Keep projected symbols in the SwiftUI accessibility tree beside the map.
+                    let _ = cameraRevision
+                    mapSymbols(using: proxy, size: geometry.size)
+                }
             }
         }
     }
@@ -732,6 +732,7 @@ private struct TokyoBayCurrentMap: View {
             }
             if let reference, let labelBounds {
                 CurrentMapPin(title: title, landmark: .reference)
+                    .noninteractiveMapSymbol()
                     .accessibilityIdentifier("map-reference-pin")
                     .position(x: reference.x, y: reference.y + (above ? -1 : 1) * CurrentMapPin.size / 2)
                     .zIndex(1)
@@ -743,6 +744,7 @@ private struct TokyoBayCurrentMap: View {
                     .frame(width: labelBounds.width, height: labelBounds.height)
                     .background(.background, in: Capsule())
                     .dynamicTypeSize(...DynamicTypeSize.large)
+                    .noninteractiveMapSymbol()
                     .accessibilityIdentifier("map-reference-reading")
                     .position(x: labelBounds.midX, y: labelBounds.midY)
                     .zIndex(1)
@@ -795,6 +797,14 @@ private struct TokyoBayCurrentMap: View {
     }
 }
 
+private extension View {
+    func noninteractiveMapSymbol() -> some View {
+        // Let pan and zoom reach the map while keeping the symbol's accessibility frame.
+        contentShape(.interaction, Path())
+            .contentShape(.accessibility, Rectangle())
+    }
+}
+
 private enum CurrentMapSymbolLayout {
     // The arrow is clipped to this frame after rotation, including its background.
     static let arrowSize: CGFloat = 30
@@ -832,4 +842,5 @@ private func mapArrow(_ point: MSILCurrent.Point) -> some View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(currentArrowLabel(point))
         .accessibilityIdentifier("map-current-arrow")
+        .noninteractiveMapSymbol()
 }
