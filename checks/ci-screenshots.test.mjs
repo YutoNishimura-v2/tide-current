@@ -92,6 +92,27 @@ function findPython3() {
   throw new Error('Python 3 executable is required to run CI script checks');
 }
 
+test('screenshots.yml gates ci-shots publishing and cancels older runs only on the same ref', () => {
+  const workflowText = readFileSync(workflowPath, 'utf8');
+  const dispatchInputs = workflowText.match(
+    /^ {2}workflow_dispatch:\r?\n {4}inputs:\r?\n((?: {6,}[^\r\n]*\r?\n)+)/m,
+  )?.[1];
+  const publishInput = dispatchInputs?.match(/^ {6}publish:\r?\n((?: {8,}[^\r\n]*\r?\n)+)/m)?.[1];
+  assert.ok(publishInput, 'workflow_dispatch must declare a publish input');
+  assert.match(publishInput, /^ {8}type: boolean\r?$/m);
+  assert.match(publishInput, /^ {8}default: true\r?$/m);
+
+  const steps = parseWorkflowSteps(workflowText);
+  const publishCondition = "github.event_name == 'push' || inputs.publish";
+  assert.equal(steps.find(step => step.id === 'publish')?.if, publishCondition);
+  assert.equal(steps.find(step => step.id === 'publish_failure')?.if, `failure() && (${publishCondition})`);
+
+  const concurrency = workflowText.match(/^concurrency:\r?\n((?: {2}[^\r\n]*\r?\n)+)/m)?.[1];
+  assert.ok(concurrency, 'screenshots.yml must declare workflow concurrency');
+  assert.match(concurrency, /^ {2}group: [^\r\n]*\$\{\{\s*github\.ref\s*\}\}[^\r\n]*$/m);
+  assert.match(concurrency, /^ {2}cancel-in-progress: true\r?$/m);
+});
+
 test('screenshots.yml saves every step log under tmp/ci-logs/ and publishes failure logs to ci-shots', () => {
   const workflowText = readFileSync(workflowPath, 'utf8');
   const pushScript = readFileSync(pushScriptPath, 'utf8');
@@ -103,7 +124,7 @@ test('screenshots.yml saves every step log under tmp/ci-logs/ and publishes fail
   assert.ok(steps.length >= 7, 'Expected checkout, simulator, install, xcodegen, build, export, publish, failure steps');
 
   const failureStep = steps.at(-1);
-  assert.equal(failureStep.if, 'failure()', 'Final step must run with if: failure()');
+  assert.equal(failureStep.id, 'publish_failure');
   const failureRun = failureStep.run.replace(/\\\r?\n\s*/g, ' ');
   assert.match(failureRun, /python3\s+\.github\/scripts\/build-ci-failure-index\.py/);
   assert.match(failureRun, /bash\s+\.github\/scripts\/push-ci-shots\.sh\s+tmp\/ci-shots\b/);

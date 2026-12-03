@@ -22,6 +22,7 @@ struct CurrentMapScreen: View {
     @State private var retry = 0
     @State private var tideResult: TideResult?
     @State private var windResult: (key: String, batch: HourlyWindBatch?)?
+    @State private var mapViewportHeight: CGFloat = 0
     @State private var mapHeaderHeight: CGFloat = 0
     @State private var sliderHeight: CGFloat = 0
     @State private var mapCreditHeight: CGFloat = 0
@@ -71,7 +72,10 @@ struct CurrentMapScreen: View {
     private static let sectionSpacing: CGFloat = 4
     private static let mapSectionSpacing: CGFloat = 4
     private static let topPadding: CGFloat = 4
-    private static let creditBottomPadding: CGFloat = 14
+    private static let creditBottomPadding: CGFloat = 16
+    private static let compactMapMinimumHeight: CGFloat = 542
+    private static let mapMaximumHeight: CGFloat = 560
+    private static let tideColumnWidth: CGFloat = 150
     fileprivate static let landmarkClearance = CurrentMapPin.size + 30
     private var captionColor: Color { colorScheme == .dark ? Color("DarkMapCaption") : .secondary }
     private let captionBackground = Color(uiColor: .systemBackground)
@@ -119,12 +123,20 @@ struct CurrentMapScreen: View {
                         if hasMap, let prediction {
                             mapReading(prediction, overlayMarks: showsHourControlsOnMap ? hourMarks : nil)
                         }
-                        VStack(alignment: .leading, spacing: Self.mapSectionSpacing) {
-                            if plan == .pro, let fishingSpot { spotTideReading(for: fishingSpot) }
+                        let controlsLayout = dynamicTypeSize.isAccessibilitySize
+                            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Self.mapSectionSpacing))
+                            : AnyLayout(HStackLayout(alignment: .center, spacing: Self.mapSectionSpacing))
+                        controlsLayout {
+                            if plan == .pro, let fishingSpot {
+                                spotTideReading(for: fishingSpot)
+                                    .frame(width: dynamicTypeSize.isAccessibilitySize || hourMarks == nil
+                                           ? nil : Self.tideColumnWidth, alignment: .leading)
+                            }
                             if let hourMarks {
                                 CurrentHourSlider(hour: $hour, marks: hourMarks, captionColor: captionColor) { isPlaying = false }
                             }
                         }
+                        .fixedSize(horizontal: false, vertical: true)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                             sliderHeight = height
                         }
@@ -163,7 +175,10 @@ struct CurrentMapScreen: View {
             }
             .padding(.horizontal, 12)
             .padding(.top, Self.topPadding)
-            .padding(.bottom, 16)
+            .padding(.bottom, Self.creditBottomPadding)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+            mapViewportHeight = height
         }
         .background(captionBackground)
         .accessibilityIdentifier("current-map-scroll")
@@ -307,14 +322,14 @@ struct CurrentMapScreen: View {
     private func mapReading(_ prediction: MSILCurrent.Prediction, overlayMarks: [CurrentMapDay.Mark]?) -> some View {
         let point = currentReference.flatMap { MSILCurrent.nearestPoint(to: $0, in: prediction.points) }
             ?? prediction.points.first
+        let available = mapViewportHeight - Self.topPadding - mapHeaderHeight - Self.sectionSpacing
+            - Self.mapSectionSpacing * 3 - sliderHeight - windCreditHeight - mapCreditHeight - Self.creditBottomPadding
+        // Let the credits scroll when the viewport cannot fit them at the map's minimum height.
+        let landmarkMinimum = infoPanelHeight + 2 * Self.landmarkClearance + 24
+        let minimum = dynamicTypeSize.isAccessibilitySize ? 170 : Self.compactMapMinimumHeight
+        let mapHeight = max(minimum, landmarkMinimum, min(Self.mapMaximumHeight, available.rounded(.down)))
         liveMap(points: prediction.points, reference: point)
-            .containerRelativeFrame(.vertical) { viewportHeight, _ in
-                let available = viewportHeight - Self.topPadding - mapHeaderHeight - Self.sectionSpacing
-                    - Self.mapSectionSpacing * 3 - sliderHeight - windCreditHeight - mapCreditHeight - Self.creditBottomPadding
-                // Short screens can scroll to reveal the credits without squeezing the landmarks.
-                let minimum = infoPanelHeight + 2 * Self.landmarkClearance + 24
-                return max(170, minimum, min(560, available.rounded(.down)))
-            }
+            .frame(height: mapHeight)
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: 2) {

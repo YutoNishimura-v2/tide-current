@@ -4,6 +4,7 @@ import test from 'node:test';
 import './app-store-metadata.test.mjs';
 import './best-fishing-window.test.mjs';
 import './icon-candidates.test.mjs';
+import './map-layout-budget.test.mjs';
 import './personal-features.test.mjs';
 import './polish-r2.test.mjs';
 import './preview.test.mjs';

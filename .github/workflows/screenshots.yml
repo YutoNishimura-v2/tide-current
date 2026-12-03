@@ -6,6 +6,10 @@ on:
     branches-ignore: [ci-shots, ci-msil-fixtures]
   workflow_dispatch:
     inputs:
+      publish:
+        description: 'Publish screenshots or failure logs to ci-shots'
+        type: boolean
+        default: true
       record_fixtures:
         description: 'Re-record MSIL fixtures from live API'
         type: boolean
@@ -15,7 +19,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: tide-screenshots-publish
+  group: tide-screenshots-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -254,6 +258,7 @@ jobs:
 
       - name: Publish fresh orphan branch
         id: publish
+        if: github.event_name == 'push' || inputs.publish
         env:
           CI_STEP_NAME: スクリーンショットの公開
           CI_STEP_TIMEOUT_SECONDS: '120'
@@ -270,7 +275,7 @@ jobs:
 
       - name: Publish failure log to ci-shots
         id: publish_failure
-        if: failure()
+        if: failure() && (github.event_name == 'push' || inputs.publish)
         env:
           CI_STEP_NAME: 失敗ログの公開
           CI_STEP_TIMEOUT_SECONDS: '120'
