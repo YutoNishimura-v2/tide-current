@@ -281,7 +281,7 @@ test('Hourly and map layouts avoid clipping at 390pt', () => {
   assert.match(appSwift, /\.minimumScaleFactor\(0\.7\)\s*\.padding\(\.horizontal, 2\)\s*\.containerRelativeFrame\(\.horizontal\)[\s\S]*?let minimumWidth = showsWindRows \? windSlotWidth : slotWidth\s*let visibleCount = max\(1, floor\(width \/ minimumWidth\)\)\s*return width \/ visibleCount/);
 
   const mapSwift = readRepoFile('Sources/TideCurrent/CurrentMapScreen.swift');
-  assert.match(mapSwift, /if hasMap \{ speedLegend \}[\s\S]+?if hasMap, let prediction \{\s*mapReading\(prediction\)/);
+  assert.match(mapSwift, /if hasMap && dynamicTypeSize\.isAccessibilitySize \{ speedLegend \}[\s\S]+?if hasMap, let prediction \{\s*mapReading\(prediction\)/);
   assert.match(mapSwift, /private var speedLegend: some View \{\s*ViewThatFits\(in: \.horizontal\) \{\s*HStack\(spacing: 8\) \{\s*speedLegendTitle\s*speedLegendItems\s*\}\s*VStack\(alignment: \.leading, spacing: 4\) \{\s*speedLegendTitle\s*WrappingRow\(spacing: 8\) \{ speedLegendItems \}/);
   assert.match(mapSwift, /Text\("流速（ノット）"\)/);
   assert.match(mapSwift, /ForEach\(CurrentMapDay\.SpeedStep\.allCases/);

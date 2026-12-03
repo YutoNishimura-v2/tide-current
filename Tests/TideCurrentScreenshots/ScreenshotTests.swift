@@ -197,6 +197,9 @@ final class ScreenshotTests: XCTestCase {
         let mapViewport = mapScroll.frame.intersection(app.windows.firstMatch.frame)
         XCTAssertGreaterThan(map.frame.height, 540, "The bay map must be taller than before")
         XCTAssertTrue(mapViewport.contains(map.frame), "Initial map bottom is clipped: \(map.frame)")
+        let slider = element("map-time-slider", in: app)
+        expectExists(slider, in: app, "Map time slider missing", timeout: 5)
+        assertMapSlider(slider, below: map, viewport: mapViewport)
         XCTAssertTrue(mapViewport.contains(date.frame) && mapViewport.contains(hour.frame))
         XCTAssertLessThanOrEqual(date.frame.maxY, hour.frame.minY)
         assertMapLegend(in: app, viewport: mapViewport)
@@ -243,6 +246,7 @@ final class ScreenshotTests: XCTestCase {
         expectExists(element("map-current-arrow", in: app), in: app, "Current arrow missing on map", timeout: 8)
         assertMapLegend(in: app, viewport: mapViewport)
         XCTAssertTrue(mapViewport.contains(map.frame), "Selected-hour map bottom is clipped: \(map.frame)")
+        assertMapSlider(slider, below: map, viewport: mapViewport)
         capture("map-plus-3h", appearance: appearance)
         app.navigationBars.buttons.firstMatch.tap()
 
@@ -390,6 +394,14 @@ final class ScreenshotTests: XCTestCase {
     private func tideHeight(in label: String, unit: String) -> Substring? {
         label.range(of: "(?<=潮位 )-?[0-9]+(?=\(unit))", options: .regularExpression)
             .map { label[$0] }
+    }
+
+    @MainActor
+    private func assertMapSlider(_ slider: XCUIElement, below map: XCUIElement, viewport: CGRect) {
+        let frame = slider.frame
+        XCTAssertTrue(!frame.isEmpty && viewport.contains(frame),
+                      "Map slider including ticks is clipped: \(frame) in \(viewport)")
+        XCTAssertGreaterThanOrEqual(frame.minY, map.frame.maxY, "Slider must be below the bay map")
     }
 
     @MainActor

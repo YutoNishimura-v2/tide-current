@@ -79,6 +79,7 @@ struct CatchEntryView: View {
                         Text("その他").tag("")
                     }
                     .pickerStyle(.menu)
+                    .tint(colorScheme == .dark ? Color("DarkControlLabel") : nil)
                     if species.isEmpty { TextField("魚種を入力", text: $customSpecies) }
                     LabeledContent("サイズ（cm・必須）") {
                         TextField("cm", text: $size).keyboardType(.decimalPad)
@@ -95,6 +96,7 @@ struct CatchEntryView: View {
                 Section("写真・メモ（任意）") {
                     PhotosPicker(selection: $photoItem, matching: .images) {
                         Text(photo == nil ? "写真を選ぶ" : "写真を変更").frame(minHeight: 44)
+                            .foregroundStyle(colorScheme == .dark ? Color("DarkControlLabel") : Color.accentColor)
                     }
                     if photoItem != processedPhotoItem { ProgressView("写真を読み込み中") }
                     if photo != nil {

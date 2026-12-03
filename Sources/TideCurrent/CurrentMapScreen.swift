@@ -21,6 +21,7 @@ struct CurrentMapScreen: View {
     @State private var tideResult: (day: String, spotID: String, table: TideTable?, issue: PredictionIssue?, savedAt: Date?)?
     @State private var windResult: (key: String, batch: HourlyWindBatch?)?
     @State private var mapHeaderHeight: CGFloat = 0
+    @State private var sliderHeight: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var area: MSILCurrentArea? {
@@ -46,6 +47,7 @@ struct CurrentMapScreen: View {
     )
     private static let calendar = PaidPredictions.calendar
     private static let sectionSpacing: CGFloat = 4
+    private static let mapSectionSpacing: CGFloat = 8
     private static let topPadding: CGFloat = 4
 
     var body: some View {
@@ -61,25 +63,14 @@ struct CurrentMapScreen: View {
             VStack(alignment: .leading, spacing: Self.sectionSpacing) {
                 VStack(alignment: .leading, spacing: Self.sectionSpacing) {
                     if plan == .pro {
-                        HStack {
-                            DatePicker("予測日", selection: $date, displayedComponents: .date)
-                                .environment(\.calendar, Self.calendar)
-                                .environment(\.timeZone, Self.calendar.timeZone)
-                                .environment(\.locale, Locale(identifier: "ja_JP"))
-                                .frame(minHeight: 44)
-                                .accessibilityIdentifier("map-date")
-                            if current?.batch?.isSample == true {
-                                Spacer()
-                                Text("仮のデータ").font(.footnote).foregroundStyle(.secondary)
-                            }
-                        }
+                        forecastControls(showsPlayback: hourMarks != nil, isSample: current?.batch?.isSample == true)
                     }
                     if area != nil && plan != .free {
                         if let issue {
                             PredictionNotice(issue: issue, topic: "潮流マップ", savedAt: current?.batch?.savedAt) { retry += 1 }
                         }
                         if let hourMarks { hourControls(marks: hourMarks) }
-                        if hasMap { speedLegend }
+                        if hasMap && dynamicTypeSize.isAccessibilitySize { speedLegend }
                     }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
@@ -97,12 +88,15 @@ struct CurrentMapScreen: View {
                     .controlSize(.large)
                     .accessibilityIdentifier("map-upgrade")
                 } else {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: Self.mapSectionSpacing) {
                         if hasMap, let prediction {
                             mapReading(prediction)
                         }
                         if let hourMarks {
                             CurrentHourSlider(hour: $hour, marks: hourMarks) { isPlaying = false }
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                                    sliderHeight = height
+                                }
                         }
                         if hasMap {
                             MSILPredictionCredit()
@@ -254,32 +248,32 @@ struct CurrentMapScreen: View {
             ?? prediction.points.first
         liveMap(points: prediction.points, currentReference: point?.location)
             .containerRelativeFrame(.vertical) { viewportHeight, _ in
-                let available = viewportHeight - Self.topPadding - mapHeaderHeight - 2 * Self.sectionSpacing
+                let available = viewportHeight - Self.topPadding - mapHeaderHeight - Self.sectionSpacing
+                    - Self.mapSectionSpacing - sliderHeight
                 // Keep the map usable when large controls leave little room in the viewport.
                 return min(560, max(170, available.rounded(.down)))
             }
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay(alignment: .topLeading) {
-                if point != nil || fishingSpot != nil {
-                    VStack(alignment: .leading, spacing: 2) {
-                        if let point {
-                            let reading = "基準点 \(currentArrowLabel(point))"
-                            Label(reading, systemImage: CurrentMapLandmark.reference.symbol)
-                                .font(.footnote.weight(.semibold))
-                                .accessibilityElement(children: .ignore)
-                                .accessibilityLabel(reading)
-                                .accessibilityIdentifier("map-reference-reading")
-                        }
-                        if let fishingSpot {
-                            Label("釣り場 \(fishingSpot.name)", systemImage: CurrentMapLandmark.fishingSpot.symbol)
-                                .font(.caption)
-                                .accessibilityIdentifier("map-fishing-spot")
-                        }
+                VStack(alignment: .leading, spacing: 2) {
+                    if let point {
+                        let reading = "基準点 \(currentArrowLabel(point))"
+                        Label(reading, systemImage: CurrentMapLandmark.reference.symbol)
+                            .font(.footnote.weight(.semibold))
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(reading)
+                            .accessibilityIdentifier("map-reference-reading")
                     }
-                    .padding(8)
-                    .background(.background.opacity(0.88), in: RoundedRectangle(cornerRadius: 8))
-                    .padding(8)
+                    if let fishingSpot {
+                        Label("釣り場 \(fishingSpot.name)", systemImage: CurrentMapLandmark.fishingSpot.symbol)
+                            .font(.caption)
+                            .accessibilityIdentifier("map-fishing-spot")
+                    }
+                    if !dynamicTypeSize.isAccessibilitySize { speedLegend }
                 }
+                .padding(8)
+                .background(.background.opacity(0.88), in: RoundedRectangle(cornerRadius: 8))
+                .padding(8)
             }
             .overlay(alignment: .bottomTrailing) {
                 mapWindCredit
@@ -313,6 +307,72 @@ struct CurrentMapScreen: View {
         )
     }
 
+    private func forecastControls(showsPlayback: Bool, isSample: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    forecastDatePicker
+                    Spacer(minLength: 0)
+                    if showsPlayback { playbackButtons }
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    forecastDatePicker
+                    if showsPlayback { playbackButtons }
+                }
+            }
+            if isSample {
+                Text("仮のデータ").font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var forecastDatePicker: some View {
+        HStack(spacing: 6) {
+            Text("予測日").accessibilityHidden(true)
+            DatePicker("予測日", selection: $date, displayedComponents: .date)
+                .labelsHidden()
+                .datePickerStyle(.compact)
+                .environment(\.calendar, Self.calendar)
+                .environment(\.timeZone, Self.calendar.timeZone)
+                .environment(\.locale, Locale(identifier: "ja_JP"))
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("map-date")
+        }
+    }
+
+    private var playbackButtons: some View {
+        HStack(spacing: 6) {
+            Button {
+                isPlaying = false
+                hour = min(CurrentMapDay.hours.upperBound, hour + 1)
+            } label: {
+                Text("＋1時間")
+                    .padding(.horizontal, 12)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .background(.quaternary, in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.primary)
+            .accessibilityLabel("1時間進める")
+            .accessibilityIdentifier("map-next-hour")
+            .disabled(hour == CurrentMapDay.hours.upperBound)
+            Button {
+                isPlaying.toggle()
+            } label: {
+                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                    .frame(minWidth: 44, minHeight: 44)
+                    .background(.quaternary, in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.primary)
+            .accessibilityLabel(isPlaying ? "一時停止" : "再生")
+        }
+        .font(.caption)
+    }
+
     private func hourControls(marks: [CurrentMapDay.Mark]) -> some View {
         let dayString = PaidPredictions.day(date)
         let windLoaded = windResult?.key == loadKey
@@ -320,41 +380,9 @@ struct CurrentMapScreen: View {
         let wind = windBatch?.wind(for: dayString, hour: hour)
         let time = String(format: "%02d:00", hour)
         return VStack(alignment: .leading, spacing: 4) {
-            let layout = dynamicTypeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-                : AnyLayout(HStackLayout(spacing: 6))
-            layout {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { selectedTime(time, wind: wind) }
-                    VStack(alignment: .leading, spacing: 2) { selectedTime(time, wind: wind) }
-                }
-                if !dynamicTypeSize.isAccessibilitySize { Spacer() }
-                Button {
-                    isPlaying = false
-                    hour = min(CurrentMapDay.hours.upperBound, hour + 1)
-                } label: {
-                    Text("＋1時間")
-                        .padding(.horizontal, 12)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .background(.quaternary, in: Capsule())
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.primary)
-                .accessibilityLabel("1時間進める")
-                .accessibilityIdentifier("map-next-hour")
-                .disabled(hour == CurrentMapDay.hours.upperBound)
-                Button {
-                    isPlaying.toggle()
-                } label: {
-                    Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                        .frame(minWidth: 44, minHeight: 44)
-                        .background(.quaternary, in: Capsule())
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.primary)
-                .accessibilityLabel(isPlaying ? "一時停止" : "再生")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { selectedTime(time, wind: wind) }
+                VStack(alignment: .leading, spacing: 2) { selectedTime(time, wind: wind) }
             }
             if wind == nil, windLoaded {
                 Text(HourlyWindBatch.failureMessage)
@@ -483,6 +511,7 @@ private struct CurrentHourSlider: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("予測時刻")
+        .accessibilityIdentifier("map-time-slider")
         .accessibilityValue("\(hour)時、日本時間"
                             + (selectedMark?.isSlack == true ? "、潮止まり" : "")
                             + (selectedMark?.isTurn == true ? "、転流" : ""))

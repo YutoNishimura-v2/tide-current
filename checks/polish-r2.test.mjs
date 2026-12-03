@@ -251,7 +251,8 @@ test('live and preview map arrows expose an individual Japanese direction and sp
 
 test('current and tide readings display the provider credit and disclaimer alongside the values', () => {
   assert.match(app, /DisclosureGroup\("予測データの出典"\)[\s\S]+?if currentBatch != nil \|\| usesMSILTides \{\s*MSILPredictionCredit\(\)/);
-  assert.match(map, /if hasMap \{ speedLegend \}[\s\S]+?mapReading\(prediction\)[\s\S]+?if hasMap \{\s*MSILPredictionCredit\(\)/);
+   assert.match(map, /if hasMap && dynamicTypeSize\.isAccessibilitySize \{ speedLegend \}[\s\S]+?mapReading\(prediction\)[\s\S]+?if hasMap \{\s*MSILPredictionCredit\(\)/);
+   assert.match(map, /if !dynamicTypeSize\.isAccessibilitySize \{ speedLegend \}/);
   assert.match(app, /struct MSILPredictionCredit[\s\S]+?海洋状況表示システム（海しる）API[\s\S]+?海上保安庁が保証したものではありません/);
   assert.match(app, /var summary: some View[\s\S]+?\} footer: \{\s*tideAttribution\(for: nextToday == nil && nextTomorrow != nil \? followingDay \?\? table : table\)/);
   assert.doesNotMatch(app, /jmaTideCredit/);

@@ -36,6 +36,7 @@ private struct TideScreen: View {
     @ObservedObject var paidUpdates: PaidUpdates
 
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var colorScheme
     @State private var currentTime = Date.now
     @State private var selectedDate: Date?
     @State private var selectedCurrent: (key: String, batch: MSILCurrentClient.Batch?, issue: PredictionIssue?)?
@@ -603,7 +604,10 @@ private struct TideScreen: View {
             HStack(spacing: 8) {
                 Button { showsSpotPicker = true } label: {
                     HStack(spacing: 4) {
-                        Text(spot.name).font(.headline).multilineTextAlignment(.leading)
+                        Text(spot.name)
+                            .font(.headline)
+                            .multilineTextAlignment(.leading)
+                            .foregroundStyle(colorScheme == .dark ? Color("DarkControlLabel") : Color.accentColor)
                         Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                     }
                     .frame(minHeight: 44)
@@ -1256,6 +1260,7 @@ private struct BestFishingWindowLine: View {
     let window: BestFishingWindow
     let isToday: Bool
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var expanded = false
 
     var body: some View {
@@ -1267,7 +1272,7 @@ private struct BestFishingWindowLine: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(window.headline(isToday: isToday))
                             .font(.subheadline.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(colorScheme == .dark ? Color("DarkControlLabel") : Color.accentColor)
                         Text(window.shortReason)
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -1470,9 +1475,13 @@ private struct TideDayChart: View {
             ForEach(slackTurns) { turn in
                 PointMark(x: .value("時刻", Double(turn.hour)),
                           y: .value("潮位", turn.heightCm))
-                    .symbol(.diamond)
-                    .symbolSize(50)
-                    .foregroundStyle(Color.orange)
+                    .symbol {
+                        // Leave the time aligned with the curve and move the diamond toward the plot interior.
+                        Image(systemName: "diamond.fill")
+                            .font(.system(size: 9))
+                            .foregroundStyle(Color.orange)
+                            .offset(y: turn.heightCm >= (yMin + yMax) / 2 ? 14 : -14)
+                    }
             }
             if isToday {
                 RuleMark(x: .value("現在", nowHour))

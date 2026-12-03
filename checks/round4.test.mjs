@@ -296,7 +296,7 @@ test('tide chart and hourly strip identify turn markers and both wind rows', () 
 
 test('map time controls and the selected reference reading sit together beside either map', () => {
   const map = swiftSource('TideCurrent', 'CurrentMapScreen');
-  assert.match(map, /if let hourMarks \{ hourControls\(marks: hourMarks\) \}\s*if hasMap \{ speedLegend \}/);
+  assert.match(map, /if let hourMarks \{ hourControls\(marks: hourMarks\) \}\s*if hasMap && dynamicTypeSize\.isAccessibilitySize \{ speedLegend \}/);
   assert.match(map, /if hasMap, let prediction \{\s*mapReading\(prediction\)\s*\}\s*if let hourMarks \{\s*CurrentHourSlider\(hour: \$hour, marks: hourMarks\)/);
   assert.match(map, /DatePicker\("予測日", selection: \$date, displayedComponents: \.date\)[\s\S]+?\.accessibilityIdentifier\("map-date"\)/);
   assert.match(map, /Text\("\\\(time\) 日本時間"\)\s*\.font\(\.headline\.monospacedDigit\(\)\)\s*\.accessibilityIdentifier\("map-hour"\)/);
@@ -314,17 +314,19 @@ test('map time controls and the selected reference reading sit together beside e
   assert.match(outline, /fishingSpot\.location\.latitude < reference\.latitude[\s\S]+?self == northMarker \? \.bottom : \.top/);
 });
 
-test('the initial bay map is sized from the scroll viewport and measured header', () => {
+test('the bay map reserves measured space for the header and the complete time slider', () => {
   const map = swiftSource('TideCurrent', 'CurrentMapScreen');
   assert.match(map, /\.onGeometryChange\(for: CGFloat\.self\) \{ \$0\.size\.height \} action: \{ height in\s*mapHeaderHeight = height/);
-  assert.match(map, /liveMap\([^\n]+\)\s*\.containerRelativeFrame\(\.vertical\) \{ viewportHeight, _ in\s*let available = viewportHeight - Self\.topPadding - mapHeaderHeight - 2 \* Self\.sectionSpacing\s*[^\n]+\s*return min\(560, max\(170, available\.rounded\(\.down\)\)\)/);
+  assert.match(map, /CurrentHourSlider\([^\n]+\) \{ isPlaying = false \}\s*\.onGeometryChange\(for: CGFloat\.self\) \{ \$0\.size\.height \} action: \{ height in\s*sliderHeight = height/);
+  assert.match(map, /liveMap\([^\n]+\)\s*\.containerRelativeFrame\(\.vertical\) \{ viewportHeight, _ in\s*let available = viewportHeight - Self\.topPadding - mapHeaderHeight - Self\.sectionSpacing\s*- Self\.mapSectionSpacing - sliderHeight\s*[^\n]+\s*return min\(560, max\(170, available\.rounded\(\.down\)\)\)/);
 });
 
 test('map slider has intermediate ticks and keeps hour changes available at accessibility sizes', () => {
   const map = swiftSource('TideCurrent', 'CurrentMapScreen');
   assert.match(map, /private let ticks = \[6, 12, 18\]/);
   assert.match(map, /ForEach\(ticks, id: \\.self\) \{ tick in\s*Text\("\\\(tick\)時"\)/);
-  assert.match(map, /dynamicTypeSize\.isAccessibilitySize\s*\? AnyLayout\(VStackLayout/);
+  assert.match(map, /ViewThatFits\(in: \.horizontal\) \{\s*HStack\(spacing: 6\) \{\s*forecastDatePicker[\s\S]+?VStack\(alignment: \.leading, spacing: 4\) \{\s*forecastDatePicker\s*if showsPlayback \{ playbackButtons \}/);
+  assert.match(map, /VStack\(spacing: 0\) \{\s*track\s*tickLabels\s*\}\s*\.accessibilityElement\(children: \.ignore\)\s*\.accessibilityLabel\("予測時刻"\)\s*\.accessibilityIdentifier\("map-time-slider"\)/);
   assert.match(map, /hour = min\(CurrentMapDay\.hours\.upperBound, hour \+ 1\)[\s\S]+?Text\("＋1時間"\)/);
   assert.match(map, /\.accessibilityAdjustableAction \{ direction in\s*onEdit\(\)\s*switch direction \{\s*case \.increment: hour = min\(lastHour, hour \+ 1\)\s*case \.decrement: hour = max\(0, hour - 1\)/);
 });
@@ -339,6 +341,7 @@ test('shared light and dark capture verifies the selected map time and reference
   assert.match(mapFlow, /let mapViewport = mapScroll\.frame\.intersection\(app\.windows\.firstMatch\.frame\)/);
   assert.match(mapFlow, /XCTAssertGreaterThan\(map\.frame\.height, 540,/);
   assert.match(mapFlow, /XCTAssertTrue\(mapViewport\.contains\(map\.frame\)/);
+  assert.equal(mapFlow.match(/assertMapSlider\(slider, below: map, viewport: mapViewport\)/g)?.length, 2);
   assert.match(mapFlow, /assertMapLegend\(in: app, viewport: mapViewport\)/);
   const windClient = swiftSource('TideCurrent', 'WeatherKitWindClient');
   const fixtureName = /url\(forResource: "(wind-replay-[^"]+)", withExtension: "json"\)/.exec(windClient);
@@ -388,8 +391,14 @@ test('both screenshot appearances open the paywall from the free map and verify 
   assert.match(paywallFlow, /let purchase = app\.buttons\["purchase-plan"\][\s\S]+?paywallViewport\.contains\(purchase\.frame\)[\s\S]+?XCTAssertTrue\(purchase\.isEnabled[\s\S]+?XCTAssertTrue\(purchase\.isHittable[\s\S]+?capture\("paywall", appearance: appearance\)/);
 });
 
-test('dark catch controls use opaque sRGB colours with at least 4.5:1 contrast', t => {
+test('dark action text uses the same opaque sRGB colour with at least 4.5:1 contrast', t => {
   const entry = swiftSource('TideCurrent', 'CatchEntryView');
+  const home = swiftSource('TideCurrent', 'TideCurrentApp');
+  for (const label of [/Text\(spot\.name\)/, /Text\(window\.headline\(isToday: isToday\)\)/]) {
+    assert.match(home, new RegExp(label.source + String.raw`\s*(?:\.[^\n]+\s*)*?\.foregroundStyle\(colorScheme == \.dark \? Color\("DarkControlLabel"\) : Color\.accentColor\)`));
+  }
+  assert.match(entry, /Picker\("魚種",[\s\S]+?\.pickerStyle\(\.menu\)\s*\.tint\(colorScheme == \.dark \? Color\("DarkControlLabel"\) : nil\)/);
+  assert.match(entry, /Text\(photo == nil \? "写真を選ぶ" : "写真を変更"\)[^\n]+\s*\.foregroundStyle\(colorScheme == \.dark \? Color\("DarkControlLabel"\) : Color\.accentColor\)/);
   const sizes = /\bsizePresets = \[([0-9, ]+)\]/.exec(entry);
   assert.ok(sizes, 'Size presets are missing');
   const presets = sizes[1].split(',').map(Number);
@@ -397,6 +406,7 @@ test('dark catch controls use opaque sRGB colours with at least 4.5:1 contrast',
   assert.match(entry, /\.tint\(colorScheme == \.dark \? Color\("DarkControlLabel"\) : nil\)\s*\.listRowBackground\(colorScheme == \.dark \? Color\("DarkSpotPickerBackground"\) : nil\)/);
   assert.match(entry, /if colorScheme == \.dark \{\s*label\s*\.foregroundStyle\(Color\("DarkControlLabel"\)\)[\s\S]+?\.background\(Color\("DarkSizePresetBackground"\), in: Capsule\(\)\)/);
 
+  const linear = channel => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
   const luminance = name => {
     const { colors } = JSON.parse(readFileSync(
       new URL(`../Sources/TideCurrent/Assets.xcassets/${name}.colorset/Contents.json`, import.meta.url), 'utf8',
@@ -410,7 +420,7 @@ test('dark catch controls use opaque sRGB colours with at least 4.5:1 contrast',
     const [red, green, blue] = ['red', 'green', 'blue'].map(channel => {
       const value = Number(components[channel]);
       assert.ok(value >= 0 && value <= 1);
-      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      return linear(value);
     });
     return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
   };
@@ -420,6 +430,10 @@ test('dark catch controls use opaque sRGB colours with at least 4.5:1 contrast',
   const spotBackground = luminance('DarkSpotPickerBackground');
   const controls = presets.map(size => [`${size} cm`, chipBackground]);
   controls.push(['釣り場', spotBackground]);
+  // UIKit's dark secondarySystemGroupedBackground for the grouped List and Form cards.
+  const darkCard = 0.9278 * linear(28 / 255) + 0.0722 * linear(30 / 255);
+  const elevatedDarkCard = 0.9278 * linear(44 / 255) + 0.0722 * linear(46 / 255);
+  controls.push(['ホームのカード', darkCard], ['釣果入力のカード', elevatedDarkCard]);
   for (const [label, background] of controls) {
     const ratio = (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
     const measurement = `${label} ${ratio.toFixed(2)}:1`;
