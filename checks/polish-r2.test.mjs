@@ -98,7 +98,7 @@ test('an offline current map keeps the selected arrows on the local outline and 
   assert.match(map, /let issue = isOffline \? PredictionIssue\.offline : current\?\.issue/);
   assert.match(map, /PredictionNotice\(issue: issue, topic: "潮流マップ", savedAt: current\?\.batch\?\.savedAt\) \{ retry \+= 1 \}/);
   assert.match(map, /let hasMap = [^\n]+prediction\?\.points\.isEmpty == false/);
-  assert.match(map, /if hasMap, let prediction \{\s*mapReading\(prediction\)[\s\S]+?else if issue != nil \{[\s\S]+?CurrentMapPreview\(\)/);
+  assert.match(map, /if hasMap, let prediction \{\s*mapReading\(prediction, overlayMarks: showsHourControlsOnMap \? hourMarks : nil\)[\s\S]+?else if issue != nil \{[\s\S]+?CurrentMapPreview\(\)/);
   assert.match(map, /liveMap\(points: prediction\.points, currentReference: point\?\.location\)/);
   assert.doesNotMatch(map, /CurrentMapOutline|DemoBayMap/);
   assert.match(map, /try await Self\.client\.hourly[\s\S]+?catch \{[\s\S]+?Self\.client\.cachedMap\(in: area, day: day\)[\s\S]+?savedAt: cached\.savedAt/);
@@ -251,8 +251,8 @@ test('live and preview map arrows expose an individual Japanese direction and sp
 
 test('current and tide readings display the provider credit and disclaimer alongside the values', () => {
   assert.match(app, /DisclosureGroup\("予測データの出典"\)[\s\S]+?if currentBatch != nil \|\| usesMSILTides \{\s*MSILPredictionCredit\(\)/);
-   assert.match(map, /if hasMap && dynamicTypeSize\.isAccessibilitySize \{ speedLegend \}[\s\S]+?mapReading\(prediction\)[\s\S]+?if hasMap \{\s*MSILPredictionCredit\(\)/);
-   assert.match(map, /if !dynamicTypeSize\.isAccessibilitySize \{ speedLegend \}/);
+  assert.match(map, /if hasMap && dynamicTypeSize\.isAccessibilitySize \{ speedLegend \}[\s\S]+?mapReading\(prediction, overlayMarks: showsHourControlsOnMap \? hourMarks : nil\)[\s\S]+?if hasMap \{\s*MSILPredictionCredit\(\)/);
+  assert.match(map, /if !dynamicTypeSize\.isAccessibilitySize \{ speedLegend \}/);
   assert.match(app, /struct MSILPredictionCredit[\s\S]+?海洋状況表示システム（海しる）API[\s\S]+?海上保安庁が保証したものではありません/);
   assert.match(app, /var summary: some View[\s\S]+?\} footer: \{\s*tideAttribution\(for: nextToday == nil && nextTomorrow != nil \? followingDay \?\? table : table\)/);
   assert.doesNotMatch(app, /jmaTideCredit/);

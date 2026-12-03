@@ -49,9 +49,9 @@ struct CurrentMapScreen: View {
     )
     private static let calendar = PaidPredictions.calendar
     private static let sectionSpacing: CGFloat = 4
-    private static let mapSectionSpacing: CGFloat = 8
+    private static let mapSectionSpacing: CGFloat = 4
     private static let topPadding: CGFloat = 4
-    private static let compactMapHeight: CGFloat = 544
+    private static let creditBottomPadding: CGFloat = 14
     private var captionColor: Color { colorScheme == .dark ? Color("DarkMapCaption") : .secondary }
     private let captionBackground = Color(uiColor: .systemBackground)
 
@@ -63,6 +63,7 @@ struct CurrentMapScreen: View {
         let issue = isOffline ? PredictionIssue.offline : current?.issue
         let hourMarks = current?.batch.map { marks(for: $0) }
         let hasMap = area != nil && plan != .free && prediction?.points.isEmpty == false
+        let showsHourControlsOnMap = hasMap && !dynamicTypeSize.isAccessibilitySize
 
         ScrollView {
             VStack(alignment: .leading, spacing: Self.sectionSpacing) {
@@ -74,7 +75,7 @@ struct CurrentMapScreen: View {
                         if let issue {
                             PredictionNotice(issue: issue, topic: "潮流マップ", savedAt: current?.batch?.savedAt) { retry += 1 }
                         }
-                        if let hourMarks { hourControls(marks: hourMarks) }
+                        if let hourMarks, !showsHourControlsOnMap { hourControls(marks: hourMarks) }
                         if hasMap && dynamicTypeSize.isAccessibilitySize { speedLegend }
                     }
                 }
@@ -95,7 +96,7 @@ struct CurrentMapScreen: View {
                 } else {
                     VStack(alignment: .leading, spacing: Self.mapSectionSpacing) {
                         if hasMap, let prediction {
-                            mapReading(prediction)
+                            mapReading(prediction, overlayMarks: showsHourControlsOnMap ? hourMarks : nil)
                         }
                         if let hourMarks {
                             CurrentHourSlider(hour: $hour, marks: hourMarks, captionColor: captionColor) { isPlaying = false }
@@ -129,7 +130,7 @@ struct CurrentMapScreen: View {
                     tidePanel(for: fishingSpot, day: day)
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 12)
             .padding(.top, Self.topPadding)
             .padding(.bottom, 16)
         }
@@ -253,22 +254,22 @@ struct CurrentMapScreen: View {
     }
 
     @ViewBuilder
-    private func mapReading(_ prediction: MSILCurrent.Prediction) -> some View {
+    private func mapReading(_ prediction: MSILCurrent.Prediction, overlayMarks: [CurrentMapDay.Mark]?) -> some View {
         let point = currentReference.flatMap { MSILCurrent.nearestPoint(to: $0, in: prediction.points) }
             ?? prediction.points.first
         liveMap(points: prediction.points, currentReference: point?.location)
             .containerRelativeFrame(.vertical) { viewportHeight, _ in
                 let available = viewportHeight - Self.topPadding - mapHeaderHeight - Self.sectionSpacing
-                    - Self.mapSectionSpacing - sliderHeight
-                // Use spare map space for the credit. The same scroll view reveals the full
-                // credit when the map, slider and text do not fit together.
-                let withCredit = available - Self.mapSectionSpacing - mapCreditHeight
-                let fitted = min(available, max(Self.compactMapHeight, withCredit))
-                return min(560, max(170, fitted.rounded(.down)))
+                    - Self.mapSectionSpacing * 2 - sliderHeight - mapCreditHeight - Self.creditBottomPadding
+                // Keep a usable map on short screens. The scroll view can reveal any overflow.
+                return min(560, max(170, available.rounded(.down)))
             }
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: 2) {
+                    if let overlayMarks {
+                        hourControls(marks: overlayMarks)
+                    }
                     if let point {
                         let reading = "基準点 \(currentArrowLabel(point))"
                         Label(reading, systemImage: CurrentMapLandmark.reference.symbol)

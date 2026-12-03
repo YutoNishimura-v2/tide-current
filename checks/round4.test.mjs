@@ -296,8 +296,10 @@ test('tide chart and hourly strip identify turn markers and both wind rows', () 
 
 test('map time controls and the selected reference reading sit together beside either map', () => {
   const map = swiftSource('TideCurrent', 'CurrentMapScreen');
-  assert.match(map, /if let hourMarks \{ hourControls\(marks: hourMarks\) \}\s*if hasMap && dynamicTypeSize\.isAccessibilitySize \{ speedLegend \}/);
-  assert.match(map, /if hasMap, let prediction \{\s*mapReading\(prediction\)\s*\}\s*if let hourMarks \{\s*CurrentHourSlider\(hour: \$hour, marks: hourMarks, captionColor: captionColor\)/);
+  assert.match(map, /let showsHourControlsOnMap = hasMap && !dynamicTypeSize\.isAccessibilitySize/);
+  assert.match(map, /if let hourMarks, !showsHourControlsOnMap \{ hourControls\(marks: hourMarks\) \}\s*if hasMap && dynamicTypeSize\.isAccessibilitySize \{ speedLegend \}/);
+  assert.match(map, /if hasMap, let prediction \{\s*mapReading\(prediction, overlayMarks: showsHourControlsOnMap \? hourMarks : nil\)\s*\}\s*if let hourMarks \{\s*CurrentHourSlider\(hour: \$hour, marks: hourMarks, captionColor: captionColor\)/);
+  assert.match(map, /\.overlay\(alignment: \.topLeading\) \{\s*VStack\(alignment: \.leading, spacing: 2\) \{\s*if let overlayMarks \{\s*hourControls\(marks: overlayMarks\)/);
   assert.match(map, /DatePicker\("予測日", selection: \$date, displayedComponents: \.date\)[\s\S]+?\.accessibilityIdentifier\("map-date"\)/);
   assert.match(map, /Text\("\\\(time\) 日本時間"\)\s*\.font\(\.headline\.monospacedDigit\(\)\)\s*\.accessibilityIdentifier\("map-hour"\)/);
   assert.match(map, /let reading = "基準点 \\\(currentArrowLabel\(point\)\)"\s*Label\(reading, systemImage: CurrentMapLandmark\.reference\.symbol\)/);
@@ -314,13 +316,15 @@ test('map time controls and the selected reference reading sit together beside e
   assert.match(outline, /fishingSpot\.location\.latitude < reference\.latitude[\s\S]+?self == northMarker \? \.bottom : \.top/);
 });
 
-test('the bay map reserves measured space for the header and complete slider before fitting the credit', () => {
+test('the bay map height leaves room for the measured header, complete slider and attribution', () => {
   const map = swiftSource('TideCurrent', 'CurrentMapScreen');
   assert.match(map, /\.onGeometryChange\(for: CGFloat\.self\) \{ \$0\.size\.height \} action: \{ height in\s*mapHeaderHeight = height/);
   assert.match(map, /CurrentHourSlider\([^\n]+\) \{ isPlaying = false \}\s*\.onGeometryChange\(for: CGFloat\.self\) \{ \$0\.size\.height \} action: \{ height in\s*sliderHeight = height/);
   assert.match(map, /MSILPredictionCredit\(\)\s*\.fixedSize\(horizontal: false, vertical: true\)\s*\.onGeometryChange\(for: CGFloat\.self\) \{ \$0\.size\.height \} action: \{ height in\s*mapCreditHeight = height/);
-  assert.match(map, /liveMap\([^\n]+\)\s*\.containerRelativeFrame\(\.vertical\) \{ viewportHeight, _ in\s*let available = viewportHeight - Self\.topPadding - mapHeaderHeight - Self\.sectionSpacing\s*- Self\.mapSectionSpacing - sliderHeight/);
-  assert.match(map, /let withCredit = available - Self\.mapSectionSpacing - mapCreditHeight\s*let fitted = min\(available, max\(Self\.compactMapHeight, withCredit\)\)\s*return min\(560, max\(170, fitted\.rounded\(\.down\)\)\)/);
+  const mapSizing = map.slice(map.indexOf('        liveMap(points:'), map.indexOf('            .overlay(alignment: .topLeading)'));
+  assert.match(mapSizing, /liveMap\([^\n]+\)\s*\.containerRelativeFrame\(\.vertical\) \{ viewportHeight, _ in\s*let available = viewportHeight - Self\.topPadding - mapHeaderHeight - Self\.sectionSpacing\s*- Self\.mapSectionSpacing \* 2 - sliderHeight - mapCreditHeight - Self\.creditBottomPadding/);
+  assert.match(mapSizing, /return min\(560, max\(170, available\.rounded\(\.down\)\)\)/);
+  assert.doesNotMatch(mapSizing, /\.frame\(\s*(?:width:[^,]+,\s*)?height:/);
 });
 
 test('map slider has intermediate ticks and keeps hour changes available at accessibility sizes', () => {
