@@ -215,11 +215,11 @@ test('Home weather card labels JMA values and hourly wind with their own dates',
 
   const appSwift = readRepoFile('Sources/TideCurrent/TideCurrentApp.swift');
   assert.match(appSwift, /WeatherSection\([\s\S]*?tideDay: selectedDay/);
-  assert.match(appSwift, /if let day = forecast\.days\.first \{\s*let date = targetDate\(day\.date\)\s*let dateLabel = Text\(date\)[\s\S]*?Text\("波 \\\(wave\) \\\(dateLabel\)"\)/);
-  assert.match(appSwift, /Text\("\\\(day\.weather\) \\\(dateLabel\)"\)/);
-  assert.match(appSwift, /windBatch\.wind\(for: PaidPredictions\.day\(now\), hour: hour\)[\s\S]*?Text\("\\\(spotName\) \\\(targetDate\(now\)\) \\\(hour\)時の予報・\\\(windBatch\.sourceName\)"\)/);
-  assert.match(appSwift, /Text\(day\.wind\)[\s\S]*?Text\("\\\(area\.areaName\) \\\(targetDate\(day\.date\)\)・気象庁"\)/);
-  assert.match(appSwift, /JMAWeatherForecast\.targetDateLabel\(date, comparedToTideDay: tideDay\)/);
+  const card = appSwift.match(/private struct WeatherSection: View \{[\s\S]+?\n\}/)[0];
+  assert.match(card, /windBatch\?\.wind\(for: tideDay, hour: hour\)[\s\S]*?Text\("\\\(targetDate\(now\)\) \\\(hour\)時の予報・\\\(windBatch\.sourceName\)"\)[\s\S]*?Text\("\\\(spotName\)の風：/);
+  assert.match(card, /let date = JMAWeatherForecast\.targetDateLabel\(day\.date, comparedToTideDay: tideDay\)\s*Text\("\\\(date\) \\\(area\.areaName\)・気象庁"\)[\s\S]*?Text\("波 \\\(wave\)"\)[\s\S]*?Text\(day\.weather\)[\s\S]*?Text\("降水確率 [\s\S]*?Text\(day\.wind\)/);
+  assert.match(card, /forecast\.pops\.first\(where: \{\s*PaidPredictions\.day\(\$0\.date\) == forecastDay/);
+  assert.equal([...card.matchAll(/comparedToTideDay: tideDay/g)].length, 1);
   assert.match(jmaSwift, /let targetDay = PaidPredictions\.day\(date\)[\s\S]*?targetDay == tideDay \? "" : "（別の日の予報）"/);
   // JMA text must not be rewritten or converted in WeatherSection.
   assert.doesNotMatch(appSwift, /forecast\.todayWave[^}]*replacingOccurrences|forecast\.todayWeather[^}]*replacingOccurrences/);
@@ -253,7 +253,7 @@ test('Free hourly strip offers Pro wind paywall, home weather card summarizes we
   const appSwift = readRepoFile('Sources/TideCurrent/TideCurrentApp.swift');
   assert.match(appSwift, /Text\("風：Proで1時間ごとに表示"\)/);
   assert.match(appSwift, /\.accessibilityIdentifier\("hourly-wind-pro-offer"\)/);
-  assert.match(appSwift, /if let pop = forecast\.pops\.first, !pop\.percent\.isEmpty \{\s*Text\("降水確率 \\\(pop\.percent\)% \\\(popLabel\(pop\.date\)\)"\)/);
+  assert.match(appSwift, /Text\("降水確率 \\\(pop\.percent\)%（\\\(popHour\)時〜）"\)/);
 
   const mapSwift = readRepoFile('Sources/TideCurrent/CurrentMapScreen.swift');
   assert.match(mapSwift, /private func hourControls\(marks: \[CurrentMapDay\.Mark\]\)/);
@@ -362,10 +362,10 @@ test('hourly accessibility frames use the same top and height as the visible col
   const labels = source.match(/private var hourlyRowLabels: some View \{[\s\S]+?\n    \}/)?.[0];
   assert.ok(labels);
   assert.match(labels, /VStack\(alignment: \.trailing, spacing: rowSpacing\) \{\s*Color\.clear\.frame\(width: 0, height: textRowHeight\)/);
-  assert.match(labels, /Text\("流向"\)\.frame\(height: directionRowHeight\)\s*Text\("流速（kt）"\)\.frame\(height: textRowHeight\)\s*Color\.clear\.frame\(width: 0, height: textRowHeight\)\s*\.accessibilityHidden\(true\)\s*Text\("潮位（cm）"\)\.frame\(height: textRowHeight\)/);
+  assert.match(labels, /潮流の向き\\n（流れる先）"\)[\s\S]+?\.frame\(height: directionRowHeight\)[\s\S]+?Text\("流速（kt）"\)\.frame\(height: textRowHeight\)\s*Color\.clear\.frame\(width: 0, height: textRowHeight\)\s*\.accessibilityHidden\(true\)\s*Text\("潮位（cm）"\)\.frame\(height: textRowHeight\)/);
   const [baseLabels, windLabels] = labels.split('if showsWindRows {');
   assert.equal((baseLabels.match(/height: textRowHeight/g) ?? []).length, Number(tideRowCount[1]));
-  assert.match(windLabels, /Text\("風向"\)\s*\.frame\(height: windDirectionHeight\)/);
+  assert.match(windLabels, /Text\("風向\\n（吹いてくる方角）"\)[\s\S]+?\.frame\(height: windDirectionHeight\)/);
   assert.equal(countTextRows(windLabels), 1);
   assert.match(labels, /\.padding\(\.top, columnPadding \+ stripPadding\)/);
   assert.match(source, /private let columnPadding: CGFloat = 6/);

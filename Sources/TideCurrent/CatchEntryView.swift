@@ -193,6 +193,10 @@ struct CatchEntryView: View {
                     Text("cm").foregroundStyle(.secondary)
                 }
             }
+            Text("cm で入力、または候補を選択")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("catch-size-hint")
             if showsSizeMessage {
                 Text("サイズを入力してください")
                     .font(.footnote)

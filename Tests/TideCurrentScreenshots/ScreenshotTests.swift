@@ -113,10 +113,11 @@ final class ScreenshotTests: XCTestCase {
         let homeCurrent = element("home-current-line", in: app)
         expectExists(homeCurrent, in: app, "Current summary missing on home", timeout: 20)
         XCTAssertNotNil(homeCurrent.label.range(
-            of: #"^潮流 [北東南西]{1,3}へ [0-9.]+ ノット（東京湾 [0-9.]+°, [0-9.]+°）$"#,
+            of: #"^潮流 [北東南西]{1,3}へ [0-9.]+ ノット、次の潮止まり 12:00$"#,
             options: .regularExpression
         ), homeCurrent.label)
         XCTAssertFalse(homeCurrent.frame.isEmpty)
+        XCTAssertLessThanOrEqual(homeCurrent.frame.height, 24, "Home current must fit on one line")
         XCTAssertTrue(viewport.contains(homeCurrent.frame), "Current summary must fit in the home viewport")
         XCTAssertGreaterThanOrEqual(homeCurrent.frame.minY, tideFrame.maxY)
         XCTAssertLessThanOrEqual(homeCurrent.frame.maxY, chart.frame.minY)
@@ -192,6 +193,10 @@ final class ScreenshotTests: XCTestCase {
             XCTAssertTrue(row.label.contains(speed), row.label)
             XCTAssertEqual(row.label.contains("潮止まり"), slack, row.label)
         }
+        let referencePoint = element("current-reference-point", in: app)
+        reveal(referencePoint) { app.swipeUp(velocity: .slow) }
+        let referenceText = "\(referencePoint.label) \(referencePoint.value as? String ?? "")"
+        XCTAssertTrue(referenceText.contains("35.6083°") && referenceText.contains("139.8750°"), referenceText)
         reveal(current) { app.swipeDown(velocity: .slow) }
         current.tap()
 
@@ -333,16 +338,23 @@ final class ScreenshotTests: XCTestCase {
         expectExists(catchTide, in: app, "Catch tide for Wakasu at 09:00 missing", timeout: 5)
         let catchHeight = tideHeight(in: catchTide.label, unit: "cm")
         XCTAssertNotNil(catchHeight, "Catch entry must display a tide height in cm: \(catchTide.label)")
+        let sizeField = app.textFields["catch-size"]
+        let sizeHint = app.staticTexts["catch-size-hint"]
+        expectExists(sizeField, in: app, "Catch size field missing", timeout: 5)
+        expectExists(sizeHint, in: app, "Catch size hint missing", timeout: 5)
+        XCTAssertEqual(sizeHint.label, "cm で入力、または候補を選択")
+        XCTAssertGreaterThanOrEqual(sizeHint.frame.minY, sizeField.frame.maxY)
+        XCTAssertEqual(sizeField.value as? String, sizeField.placeholderValue)
         capture("catch-entry", appearance: appearance)
 
         let save = app.buttons["catch-save"]
-        let sizeField = app.textFields["catch-size"]
         let sizeMessage = app.staticTexts["サイズを入力してください"]
         tap(save, in: app)
         expectExists(sizeMessage, in: app, "Empty save should explain the required size", timeout: 5)
         expectExists(app.keyboards.firstMatch, in: app, "Empty save should focus the size field", timeout: 5)
         sizeField.typeText("24")
         XCTAssertEqual(sizeField.value as? String, "24")
+        XCTAssertTrue(sizeHint.exists)
         XCTAssertFalse(sizeMessage.exists)
         XCTAssertTrue(save.isEnabled)
         tap(save, in: app)
@@ -351,6 +363,7 @@ final class ScreenshotTests: XCTestCase {
         tap(app.buttons["catch-entry"], in: app)
         tap(app.buttons["size-preset-25"], in: app)
         XCTAssertEqual(sizeField.value as? String, "25")
+        XCTAssertTrue(sizeHint.exists)
         XCTAssertTrue(save.isEnabled)
         tap(save, in: app)
         XCTAssertTrue(save.waitForNonExistence(timeout: 5), "Preset size should allow the catch to save")
@@ -441,9 +454,12 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(currentSlot.label.contains("北北西 1.8"), "Expected recorded 09:00 wind: \(currentSlot.label)")
         let windDirection = element("hourly-wind-direction-label", in: app)
         let windSpeed = element("hourly-wind-speed-label", in: app)
+        let currentDirection = element("hourly-current-direction-label", in: app)
+        expectExists(currentDirection, in: app, "Current direction row label missing", timeout: 5)
         expectExists(windDirection, in: app, "Wind direction row label missing", timeout: 5)
         expectExists(windSpeed, in: app, "Wind speed row label missing", timeout: 5)
-        XCTAssertEqual(windDirection.label, "風向")
+        XCTAssertEqual(currentDirection.label, "潮流の向き（流れる先）")
+        XCTAssertEqual(windDirection.label, "風向（吹いてくる方角）")
         XCTAssertEqual(windSpeed.label, "風速（m/s）")
         XCTAssertTrue(windDirection.isHittable && windSpeed.isHittable)
         XCTAssertLessThanOrEqual(windDirection.frame.maxY, windSpeed.frame.minY)
@@ -501,10 +517,17 @@ final class ScreenshotTests: XCTestCase {
         capture("hourly-wind", appearance: appearance)
         let label = datedWeatherCard.label
         let otherDay = "12月1日（別の日の予報）"
-        for reading in ["波 ０．５メートル", "晴れ", "東京地方"] {
-            XCTAssertTrue(label.contains("\(reading) \(otherDay)"), label)
+        XCTAssertEqual(label.components(separatedBy: "別の日の予報").count, 2, label)
+        guard let spotDate = label.range(of: "11月26日 9時の予報・Open-Meteo"),
+              let spotWind = label.range(of: "北北西 1.8m/s"),
+              let regionalDate = label.range(of: otherDay) else {
+            return XCTFail("Expected both date headings and the spot wind: \(label)")
         }
-        XCTAssertTrue(label.contains("11月26日 9時の予報・Open-Meteo"), label)
+        XCTAssertLessThan(spotDate.lowerBound, spotWind.lowerBound)
+        XCTAssertLessThan(spotWind.lowerBound, regionalDate.lowerBound)
+        for reading in ["波 ０．５メートル", "晴れ", "降水確率", "南の風　後　北の風", "東京地方"] {
+            XCTAssertTrue(label[regionalDate.upperBound...].contains(reading), label)
+        }
     }
 
     private func tideHeight(in label: String, unit: String) -> Substring? {

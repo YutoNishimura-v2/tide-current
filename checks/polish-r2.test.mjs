@@ -200,7 +200,7 @@ test('the grid point picked on the home screen drives both map readings and turn
   assert.equal(nearestCurrentPoint(selected, predictions[0].points).direction, 90);
   assert.equal(currentMapMarks(fishing, predictions).find(mark => mark.isTurn).hour, 10);
   assert.equal(currentMapMarks(selected, predictions).find(mark => mark.isTurn).hour, 11);
-  assert.match(app, /let spot = currentReferencePoint\(chosenSpot, near: fishingSpot\?\.location,[\s\S]+?Picker\("予測地点", selection: Binding\(get: \{ spot \}, set: \{ chosenSpot = \$0 \}\)\)[\s\S]+?CurrentMapScreen\(subscriptions: subscriptions, referenceSpot: spot, fishingSpot: fishingSpot/);
+  assert.match(app, /let spot = currentReferencePoint\(chosenSpot, near: fishingSpot\?\.location,[\s\S]+?Picker\("基準点[^"\n]*[\s\S]+?selection: Binding\(get: \{ spot \}, set: \{ chosenSpot = \$0 \}\)\)[\s\S]+?Text\(coordinates\(location\)\)\.tag\(location\)[\s\S]+?CurrentMapScreen\(subscriptions: subscriptions, referenceSpot: spot, fishingSpot: fishingSpot/);
   assert.match(app, /func currentReferencePoint[\s\S]+?if let chosen, points\.contains\(where: \{ \$0\.location == chosen \}\) \{ return chosen \}[\s\S]+?MSILCurrent\.nearestPoint/);
   assert.match(map, /currentReference: MSILCurrent\.Location\? \{ referenceSpot \?\? fishingSpot\?\.location \}/);
   assert.match(map, /mapReading\([^\n]+\n\s*let point = currentReference\.flatMap \{ MSILCurrent\.nearestPoint\(to: \$0, in: prediction\.points\)/);
@@ -335,9 +335,10 @@ test('round 5: choosing a date drives both forecast sources and the chart while 
   assert.match(app, /DaylightTide\(date: forecastDate, location: spot\.location\)\s*let tideName = Text\("\\\(daylight\.tideName\)（目安）"\)/);
   assert.match(app, /Text\("日の出 \\\(daylight\.sunriseMinute/);
   assert.match(app, /Text\("日の入 \\\(daylight\.sunsetMinute/);
-  const countdown = app.match(/private func nextCountdown[\s\S]+?\n    \}/)[0];
-  assert.match(countdown, /visibleCurrent[\s\S]+at: now/);
-  assert.doesNotMatch(countdown, /selectedDay|forecastCurrent/);
+  const currentEvents = app.match(/private func currentEvents[\s\S]+?\n    \}/)[0];
+  assert.match(currentEvents, /visibleNowCurrent[\s\S]+PaidPredictions\.events/);
+  assert.doesNotMatch(currentEvents, /selectedDay|forecastCurrent/);
+  assert.match(app, /let events = currentEvents\(for: spot\)[\s\S]+?countdown: PaidPredictions\.nextCurrentCountdown\(from: events, at: now\)/);
 });
 
 test('round 5: the paid benefits lead the preview and match the listing and catalog', () => {
