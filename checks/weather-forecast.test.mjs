@@ -216,8 +216,9 @@ test('Home weather card leads with unmodified JMA wave text (or weather when no 
   const appSwift = readRepoFile('Sources/TideCurrent/TideCurrentApp.swift');
   assert.match(
     appSwift,
-    /if let wave = forecast\.todayWave \{\s*Text\("波 \\\(wave\)"\)\s*\.font\(\.title3\.weight\(\.semibold\)\)\s*\.foregroundStyle\(\.primary\)[\s\S]*?\} else if let weather = forecast\.todayWeather \{\s*Text\(weather\)\s*\.font\(\.title3\.weight\(\.semibold\)\)\s*\.foregroundStyle\(\.primary\)[\s\S]*?\}\s*if let wind = forecast\.todayWind \{\s*Text\(wind\)\s*\.font\(\.subheadline\)\s*\.foregroundStyle\(\.secondary\)/,
+    /if let wave = forecast\.todayWave \{\s*Text\("波 \\\(wave\)"\)\s*\.font\(\.title3\.weight\(\.semibold\)\)\s*\.foregroundStyle\(\.primary\)[\s\S]*?\} else if let weather = forecast\.todayWeather \{\s*Text\(weather\)\s*\.font\(\.title3\.weight\(\.semibold\)\)\s*\.foregroundStyle\(\.primary\)[\s\S]*?if let windBatch, let wind = windBatch\.wind\(for: PaidPredictions\.day\(now\), hour: hour\) \{\s*Text\("風：[^"]+/,
   );
+  assert.match(appSwift, /Text\("\\\(spotName\) \\\(hour\)時の予報・\\\(windBatch\.sourceName\)"\)[\s\S]*?if let day = forecast\.days\.first \{[\s\S]*?Text\(day\.wind\)[\s\S]*?Text\("\\\(area\.areaName\) \\\(day\.date\.formatted\(dateFormat\)\)の予報・気象庁"\)/);
   // JMA text must not be rewritten or converted in WeatherSection.
   assert.doesNotMatch(appSwift, /forecast\.todayWave[^}]*replacingOccurrences|forecast\.todayWeather[^}]*replacingOccurrences/);
 });
@@ -257,6 +258,7 @@ test('Free hourly strip offers Pro wind paywall, home weather card summarizes we
   assert.match(mapSwift, /private func hourControls\(marks: \[CurrentMapDay\.Mark\]\)/);
   assert.match(mapSwift, /\.accessibilityIdentifier\("map-wind-reading"\)/);
   assert.match(mapSwift, /let wind = windBatch\?\.wind\(for: dayString, hour: hour\)/);
+  assert.match(mapSwift, /selectedTime\(time, wind: wind\)[\s\S]*?if wind != nil, let fishingSpot, let windBatch \{\s*Text\("\\\(fishingSpot\.name\) \\\(hour\)時の予報・\\\(windBatch\.sourceName\)"\)/);
   assert.match(mapSwift, /\.overlay\(alignment: \.bottomTrailing\) \{\s*mapWindCredit/);
   assert.match(mapSwift, /private var mapWindCredit: some View \{\s*let day = PaidPredictions\.day\(date\)\s*if windResult\?\.key == loadKey, let batch = windResult\?\.batch,\s*batch\.wind\(for: day, hour: hour\) != nil \{\s*windCredit\(for: batch, day: day\)/);
 
@@ -308,7 +310,8 @@ test('hourly strip opens at the shown day’s anchor and reapplies it after a st
   const section = source.match(/private struct UnifiedTideCurrentSection: View \{[\s\S]+?\n\}/)?.[0];
   assert.ok(section, 'Expected the hourly section');
   assert.match(section, /private var currentHour: Int \{ max\(0, min\(23, referenceMinute \/ 60\)\) \}/);
-  assert.match(section, /private var startHour: Int \{ isToday \? currentHour : 9 \}/);
+  assert.match(section, /private var startHour: Int \{ PaidPredictions\.hourlyStart\(isToday: isToday, currentHour: currentHour\) \}/);
+  assert.match(readRepoFile('Sources/TideDomain/PaidPredictions.swift'), /func hourlyStart\(isToday: Bool, currentHour: Int\) -> Int \{\s*isToday \? currentHour : 9\s*\}/);
   assert.match(section, /private var stripSelection: String \{ "\\\(spot\.id\)-\\\(day\)" \}/);
   assert.match(section, /ScrollViewReader \{ proxy in\s*ScrollView\(\.horizontal\) \{\s*hourlyStrip/);
   assert.match(section, /\.onAppear \{ \[hour = anchoredSelection == stripSelection \? leadingHour \?\? startHour : startHour\] in\s*anchoredSelection = stripSelection\s*leadingHour = hour\s*proxy\.scrollTo\(hour, anchor: \.leading\)/);
@@ -339,9 +342,9 @@ test('hourly accessibility frames use the same top and height as the visible col
   assert.ok(strip);
   assert.match(strip, /HStack\(alignment: \.top, spacing: 0\)/);
   const tideRowCount = source.match(/private var tideRowsHeight: CGFloat \{ (\d+) \* \(textRowHeight \+ rowSpacing\) \+ directionRowHeight \}/);
-  const windRowCount = strip.match(/let columnHeight = tideRowsHeight \+ \(showsWindRows \? (\d+) \* \(textRowHeight \+ rowSpacing\) : 0\)/);
   assert.ok(tideRowCount);
-  assert.ok(windRowCount);
+  assert.match(source, /private var windDirectionHeight: CGFloat \{ 2 \* textRowHeight \+ rowSpacing \}/);
+  assert.match(strip, /let columnHeight = tideRowsHeight \+ \(showsWindRows \? windDirectionHeight \+ textRowHeight \+ 2 \* rowSpacing : 0\)/);
   assert.match(strip, /VStack\(spacing: rowSpacing\)/);
   const [baseRows, windRows] = strip.split('if showsWindRows {');
   assert.match(windRows, /^\s*VStack\(spacing: rowSpacing\) \{\s*if let windRow/);
@@ -349,15 +352,19 @@ test('hourly accessibility frames use the same top and height as the visible col
   const countTextRows = part => [...part.matchAll(/\.frame\(height: textRowHeight\)/g)].length;
   assert.equal([...baseRows.matchAll(/\.frame\(height: directionRowHeight\)/g)].length, 1);
   assert.equal(Number(tideRowCount[1]), countTextRows(baseRows));
-  assert.equal(Number(windRowCount[1]), countTextRows(recordedWindRows));
-  assert.equal(countTextRows(recordedWindRows), countTextRows(missingWindRows));
+  assert.equal(countTextRows(recordedWindRows), 3);
+  assert.match(recordedWindRows, /Image\(systemName: "arrow\.down"\)[\s\S]*?Text\(windDirection\)[\s\S]*?Text\(String\(format: "%\.1fm\/s", windRow\.speedMs\)\)/);
+  assert.match(strip, /let windDirection = windRow\.map \{ HourlyWind\.directionLabel[\s\S]*?windDirection\.map \{ "、風 \\\(\$0\)[\s\S]*?\.accessibilityLabel\("[^"]*\\\(windVoice\)/);
+  assert.match(missingWindRows, /Color\.clear\.frame\(height: windDirectionHeight\)/);
+  assert.equal(countTextRows(missingWindRows), 1);
   const labels = source.match(/private var hourlyRowLabels: some View \{[\s\S]+?\n    \}/)?.[0];
   assert.ok(labels);
   assert.match(labels, /VStack\(alignment: \.trailing, spacing: rowSpacing\) \{\s*Color\.clear\.frame\(width: 0, height: textRowHeight\)/);
   assert.match(labels, /Text\("流向"\)\.frame\(height: directionRowHeight\)\s*Text\("流速（kt）"\)\.frame\(height: textRowHeight\)\s*Color\.clear\.frame\(width: 0, height: textRowHeight\)\s*\.accessibilityHidden\(true\)\s*Text\("潮位（cm）"\)\.frame\(height: textRowHeight\)/);
   const [baseLabels, windLabels] = labels.split('if showsWindRows {');
   assert.equal((baseLabels.match(/height: textRowHeight/g) ?? []).length, Number(tideRowCount[1]));
-  assert.equal(countTextRows(windLabels), Number(windRowCount[1]));
+  assert.match(windLabels, /Text\("風向"\)\s*\.frame\(height: windDirectionHeight\)/);
+  assert.equal(countTextRows(windLabels), 1);
   assert.match(labels, /\.padding\(\.top, columnPadding \+ stripPadding\)/);
   assert.match(source, /private let columnPadding: CGFloat = 6/);
   assert.match(strip, /\.frame\(height: columnHeight, alignment: \.top\)\s*\.padding\(\.vertical, columnPadding\)/);
@@ -374,7 +381,7 @@ test('Free home weather card shows current wind m/s with Pro hourly contrast, an
   const appSwift = readRepoFile('Sources/TideCurrent/TideCurrentApp.swift');
   assert.match(
     appSwift,
-    /WeatherSection\(\s*area: JMAWeatherArea\.area\(for: spot\.id\),\s*snapshot: activeWeatherSnapshot,\s*failed: weatherFailed,\s*now: now,\s*isPro: subscriptions\.plan == \.pro,\s*currentWind: activeWindBatch\?\.rows\.first \{ \$0\.time == PaidPredictions\.currentHourSlot\(at: now\) \}/,
+    /WeatherSection\(\s*area: JMAWeatherArea\.area\(for: spot\.id\),\s*spotName: spot\.name,\s*snapshot: activeWeatherSnapshot,\s*failed: weatherFailed,\s*now: now,\s*isPro: subscriptions\.plan == \.pro,\s*windBatch: activeWindBatch/,
   );
   assert.match(appSwift, /private var activeWindBatch: HourlyWindBatch\? \{\s*guard let state = windState, state\.key == tideKey else \{ return nil \}/);
   assert.match(appSwift, /private func loadWind\(for spot: MSILTide\.Spot\?, day: String\) async \{\s*guard let spot else \{/);

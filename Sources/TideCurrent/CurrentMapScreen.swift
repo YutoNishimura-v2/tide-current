@@ -343,6 +343,25 @@ struct CurrentMapScreen: View {
 
     private var playbackButtons: some View {
         HStack(spacing: 6) {
+            let now = ScreenshotDemo.referenceTime
+            let isToday = Self.calendar.isDate(date, inSameDayAs: now)
+            let target = PaidPredictions.hourlyStart(isToday: isToday, currentHour: Self.calendar.component(.hour, from: now))
+            Button {
+                isPlaying = false
+                let now = ScreenshotDemo.referenceTime
+                hour = PaidPredictions.hourlyStart(isToday: Self.calendar.isDate(date, inSameDayAs: now),
+                                                   currentHour: Self.calendar.component(.hour, from: now))
+            } label: {
+                Text(isToday ? "現在" : "\(target)時へ")
+                    .padding(.horizontal, 10)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .background(.quaternary, in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.primary)
+            .accessibilityIdentifier("map-reset-hour")
+
             Button {
                 isPlaying = false
                 hour = min(CurrentMapDay.hours.upperBound, hour + 1)
@@ -383,6 +402,10 @@ struct CurrentMapScreen: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { selectedTime(time, wind: wind) }
                 VStack(alignment: .leading, spacing: 2) { selectedTime(time, wind: wind) }
+            }
+            if wind != nil, let fishingSpot, let windBatch {
+                Text("\(fishingSpot.name) \(hour)時の予報・\(windBatch.sourceName)")
+                    .foregroundStyle(.secondary)
             }
             if wind == nil, windLoaded {
                 Text(HourlyWindBatch.failureMessage)

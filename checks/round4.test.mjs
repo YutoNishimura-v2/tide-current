@@ -290,7 +290,7 @@ test('tide chart and hourly strip identify turn markers and both wind rows', () 
   assert.match(app, /if !turns\.isEmpty \{\s*HStack\(spacing: 4\) \{\s*Image\(systemName: "diamond.fill"\)\s*\.foregroundStyle\(Color\.orange\)\s*\.accessibilityHidden\(true\)\s*Text\("転流"\)/);
   assert.match(app, /"chart-slack-legend"\)[\s\S]+?if !winds\.isEmpty \{[\s\S]+?"chart-wind-change"\)[\s\S]+?\.padding\(\.top, turns\.isEmpty \? 0 : 4\)/);
   assert.match(app, /HStack\(alignment: \.top, spacing: 6\) \{\s*hourlyRowLabels\s*ScrollViewReader \{ proxy in\s*ScrollView\(\.horizontal\) \{\s*hourlyStrip/);
-  assert.match(app, /Text\("風向"\)\s*\.frame\(height: textRowHeight\)\s*\.accessibilityIdentifier\("hourly-wind-direction-label"\)/);
+  assert.match(app, /Text\("風向"\)\s*\.frame\(height: windDirectionHeight\)\s*\.accessibilityIdentifier\("hourly-wind-direction-label"\)/);
   assert.match(app, /Text\("風速（m\/s）"\)\s*\.frame\(height: textRowHeight\)\s*\.accessibilityIdentifier\("hourly-wind-speed-label"\)/);
 });
 
@@ -328,6 +328,7 @@ test('map slider has intermediate ticks and keeps hour changes available at acce
   assert.match(map, /ViewThatFits\(in: \.horizontal\) \{\s*HStack\(spacing: 6\) \{\s*forecastDatePicker[\s\S]+?VStack\(alignment: \.leading, spacing: 4\) \{\s*forecastDatePicker\s*if showsPlayback \{ playbackButtons \}/);
   assert.match(map, /VStack\(spacing: 0\) \{\s*track\s*tickLabels\s*\}\s*\.accessibilityElement\(children: \.ignore\)\s*\.accessibilityLabel\("予測時刻"\)\s*\.accessibilityIdentifier\("map-time-slider"\)/);
   assert.match(map, /hour = min\(CurrentMapDay\.hours\.upperBound, hour \+ 1\)[\s\S]+?Text\("＋1時間"\)/);
+  assert.match(map, /Button \{\s*isPlaying = false\s*let now = ScreenshotDemo\.referenceTime\s*hour = PaidPredictions\.hourlyStart\(isToday: Self\.calendar\.isDate\(date, inSameDayAs: now\),\s*currentHour: Self\.calendar\.component\(\.hour, from: now\)\)\s*\} label: \{\s*Text\(isToday \? "現在" : "\\\(target\)時へ"\)[\s\S]+?\.accessibilityIdentifier\("map-reset-hour"\)/);
   assert.match(map, /\.accessibilityAdjustableAction \{ direction in\s*onEdit\(\)\s*switch direction \{\s*case \.increment: hour = min\(lastHour, hour \+ 1\)\s*case \.decrement: hour = max\(0, hour - 1\)/);
 });
 
@@ -456,10 +457,18 @@ test('paywall purchase button is a high-contrast filled primary button pinned be
     assert.ok(contrastWithWhite >= 4.5, `AccentColor contrast with white (${contrastWithWhite.toFixed(2)}) must be >= 4.5`);
   }
   assert.match(subscriptions, /Picker\("契約期間", selection: \$selection\)[\s\S]+?\.pickerStyle\(\.inline\)\s*\.labelsHidden\(\)/);
-  assert.match(subscriptions, /Form \{[\s\S]+?\}\s*\.safeAreaInset\(edge: \.bottom\) \{\s*purchaseButton\s*\}/);
+  assert.match(subscriptions, /Form \{[\s\S]+?\}\s*\.safeAreaInset\(edge: \.bottom\) \{\s*VStack\(spacing: 4\) \{\s*Text\(purchaseTerms\)[\s\S]+?\.accessibilityIdentifier\("purchase-terms"\)\s*purchaseButton/);
   assert.match(subscriptions, /private var purchaseButton: some View \{\s*Button \{[\s\S]+?ProgressView\(\)[\s\S]+?\.foregroundStyle\(\.white\)[\s\S]+?\.frame\(maxWidth: \.infinity, minHeight: 52\)[\s\S]+?\.background\([\s\S]+?Color\.accentColor[\s\S]+?\.accessibilityIdentifier\("purchase-plan"\)\s*\.disabled\(purchaseDisabled\)/);
   assert.match(subscriptions, /case \.yearly:\s*if trialShown \{ return "14日間無料で試す" \}[\s\S]+?case \.monthly:[\s\S]+?return "月額\\\(price\(\.monthly\)\)で始める"/);
-  assert.match(subscriptions, /private var purchaseDisabled: Bool \{\s*\(!ScreenshotDemo\.enabled && selectedProduct == nil\) \|\| busy \|\| loading \|\| subscriptions\.plan == \.pro/);
+  assert.match(subscriptions, /private var purchaseDisabled: Bool \{\s*\(!ScreenshotDemo\.enabled && selectedProduct == nil\) \|\| busy \|\| loading \|\| checkingTrial \|\| subscriptions\.plan == \.pro/);
+  assert.match(subscriptions, /checkingAnnualTrial = true\s*products = fetched\s*loading = false\s*annualTrial = await subscription\.isEligibleForIntroOffer/);
+  const uiTest = readFileSync(new URL('../Tests/TideCurrentScreenshots/ScreenshotTests.swift', import.meta.url), 'utf8');
+  const exporter = readFileSync(new URL('../scripts/export-ci-shots.py', import.meta.url), 'utf8');
+  assert.match(uiTest, /tap\(monthlyOption, in: app\)\s*expectPurchaseTerms\("350、", renewal: "毎月", in: app\)/);
+  for (const state of ['monthly', 'trial-ineligible', 'trial-checking']) {
+    assert.ok(uiTest.includes(`"paywall-${state}"`));
+    assert.ok(exporter.includes(`"paywall-${state}":`));
+  }
 });
 
 test('the home says its data is a demo in exactly one place', () => {

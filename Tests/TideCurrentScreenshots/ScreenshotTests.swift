@@ -324,7 +324,27 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertEqual(tideBenefit.label, "潮見表は30日先まで")
         XCTAssertEqual(windBenefit.label, "釣り場ごとの毎時の風")
         XCTAssertLessThanOrEqual(tideBenefit.frame.maxY, windBenefit.frame.minY)
+        expectPurchaseTerms("14日後に初回", renewal: "毎年", in: app)
         capture("paywall", appearance: appearance)
+
+        tap(monthlyOption, in: app)
+        expectPurchaseTerms("350、", renewal: "毎月", in: app)
+        capture("paywall-monthly", appearance: appearance)
+
+        let paywallArguments = app.launchArguments
+        for (argument, screen, terms) in [
+            ("-screenshot-trial-ineligible", "paywall-trial-ineligible", "3,500、"),
+            ("-screenshot-trial-checking", "paywall-trial-checking", "無料体験の対象を確認中")
+        ] {
+            app.terminate()
+            app.launchArguments = paywallArguments + [argument]
+            app.launch()
+            tap(element("current-map", in: app), in: app)
+            tap(app.buttons["map-upgrade"], in: app)
+            expectExists(element("paywall-trip-example", in: app), in: app, "Trip example missing on paywall", timeout: 15)
+            expectPurchaseTerms(terms, renewal: "毎年", in: app)
+            capture(screen, appearance: appearance)
+        }
 
         app.terminate()
         app.launchArguments = [
@@ -394,6 +414,17 @@ final class ScreenshotTests: XCTestCase {
     private func tideHeight(in label: String, unit: String) -> Substring? {
         label.range(of: "(?<=潮位 )-?[0-9]+(?=\(unit))", options: .regularExpression)
             .map { label[$0] }
+    }
+
+    @MainActor
+    private func expectPurchaseTerms(_ firstCharge: String, renewal: String, in app: XCUIApplication) {
+        let terms = labelledElement("purchase-terms", containing: firstCharge, in: app)
+        expectExists(terms, in: app, "Purchase terms missing for \(firstCharge)", timeout: 5)
+        XCTAssertTrue(terms.label.contains(renewal) && terms.label.contains("自動更新"), terms.label)
+        let frame = terms.frame
+        let gap = app.buttons["purchase-plan"].frame.minY - frame.maxY
+        XCTAssertTrue(!frame.isEmpty && app.windows.firstMatch.frame.contains(frame))
+        XCTAssertEqual(gap, 4, accuracy: 1)
     }
 
     @MainActor

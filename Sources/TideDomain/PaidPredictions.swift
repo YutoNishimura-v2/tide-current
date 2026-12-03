@@ -18,6 +18,10 @@ public enum PaidPredictions {
                       parts.year ?? 0, parts.month ?? 0, parts.day ?? 0, parts.hour ?? 0)
     }
 
+    public static func hourlyStart(isToday: Bool, currentHour: Int) -> Int {
+        isToday ? currentHour : 9
+    }
+
     public static func currentHeadlineReading(in rows: [MSILCurrent.Reading], at date: Date) -> MSILCurrent.Reading? {
         let sorted = rows.sorted { $0.time < $1.time }
         let slot = currentHourSlot(at: date)

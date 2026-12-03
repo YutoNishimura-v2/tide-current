@@ -270,11 +270,12 @@ private struct TideScreen: View {
 
                     WeatherSection(
                         area: JMAWeatherArea.area(for: spot.id),
+                        spotName: spot.name,
                         snapshot: activeWeatherSnapshot,
                         failed: weatherFailed,
                         now: now,
                         isPro: subscriptions.plan == .pro,
-                        currentWind: activeWindBatch?.rows.first { $0.time == PaidPredictions.currentHourSlot(at: now) }
+                        windBatch: activeWindBatch
                     ) {
                         weatherRetry += 1
                     }
@@ -878,7 +879,8 @@ private struct UnifiedTideCurrentSection: View {
     @State private var leadingHour: Int?
     @State private var anchoredSelection: String?
     private var currentHour: Int { max(0, min(23, referenceMinute / 60)) }
-    private var startHour: Int { isToday ? currentHour : 9 }
+    private var startHour: Int { PaidPredictions.hourlyStart(isToday: isToday, currentHour: currentHour) }
+    private var windDirectionHeight: CGFloat { 2 * textRowHeight + rowSpacing }
     private var stripSelection: String { "\(spot.id)-\(day)" }
 
     private func reading(for hour: Int) -> MSILCurrent.Reading? {
@@ -981,7 +983,7 @@ private struct UnifiedTideCurrentSection: View {
             Text("潮位（cm）").frame(height: textRowHeight)
             if showsWindRows {
                 Text("風向")
-                    .frame(height: textRowHeight)
+                    .frame(height: windDirectionHeight)
                     .accessibilityIdentifier("hourly-wind-direction-label")
                 Text("風速（m/s）")
                     .frame(height: textRowHeight)
@@ -998,7 +1000,7 @@ private struct UnifiedTideCurrentSection: View {
 
     @ViewBuilder
     private var hourlyStrip: some View {
-        let columnHeight = tideRowsHeight + (showsWindRows ? 2 * (textRowHeight + rowSpacing) : 0)
+        let columnHeight = tideRowsHeight + (showsWindRows ? windDirectionHeight + textRowHeight + 2 * rowSpacing : 0)
         HStack(alignment: .top, spacing: 0) {
             ForEach(0..<24, id: \.self) { hour in
                 let isNow = isToday && hour == currentHour
@@ -1007,8 +1009,9 @@ private struct UnifiedTideCurrentSection: View {
                 let height = tideHeight(for: hour)
                 let speed = row.map { currentArrowLabel($0.point) } ?? "潮流データなし"
                 let tide = height.map { "潮位 \(Int($0.rounded()))センチ" } ?? "潮位データなし"
-                let windVoice = windRow.map {
-                    "、風 \(HourlyWind.directionLabel(degrees: $0.directionDegrees)) \(String(format: "%.1f", $0.speedMs))メートル毎秒"
+                let windDirection = windRow.map { HourlyWind.directionLabel(degrees: $0.directionDegrees) }
+                let windVoice = windRow.flatMap { wind in
+                    windDirection.map { "、風 \($0) \(String(format: "%.1f", wind.speedMs))メートル毎秒" }
                 } ?? ""
                 let turn = row?.isTurn == true ? "、転流" : ""
                 let slack = row?.isSlack == true ? "、潮止まり" : ""
@@ -1047,12 +1050,16 @@ private struct UnifiedTideCurrentSection: View {
                         .frame(height: textRowHeight)
                     if showsWindRows {
                         VStack(spacing: rowSpacing) {
-                            if let windRow {
+                            if let windRow, let windDirection {
                                 Image(systemName: "arrow.down")
                                     .rotationEffect(.degrees(windRow.directionDegrees))
                                     .font(.caption2)
                                     .foregroundStyle(.teal)
                                     .accessibilityHidden(true)
+                                    .frame(height: textRowHeight)
+                                Text(windDirection)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
                                     .frame(height: textRowHeight)
                                 Text(String(format: "%.1fm/s", windRow.speedMs))
                                     .font(.caption2.monospacedDigit())
@@ -1060,7 +1067,7 @@ private struct UnifiedTideCurrentSection: View {
                                     .padding(.horizontal, 2)
                                     .frame(height: textRowHeight)
                             } else {
-                                Color.clear.frame(height: textRowHeight)
+                                Color.clear.frame(height: windDirectionHeight)
                                 Text("—").font(.caption2).foregroundStyle(.secondary)
                                     .frame(height: textRowHeight)
                             }
@@ -1103,15 +1110,16 @@ private struct UnifiedTideCurrentSection: View {
 
 private struct WeatherSection: View {
     let area: JMAWeatherArea?
+    let spotName: String
     let snapshot: JMAWeatherClient.Snapshot?
     let failed: Bool
     let now: Date
     let isPro: Bool
-    let currentWind: HourlyWind?
+    let windBatch: HourlyWindBatch?
     let retry: () -> Void
 
     var body: some View {
-        if area != nil {
+        if let area {
             Section {
                 if let snapshot, !snapshot.forecast.isStale(at: now) {
                     let forecast = snapshot.forecast
@@ -1133,6 +1141,9 @@ private struct WeatherSection: View {
                                     .font(.subheadline.weight(.semibold))
                                 Text("天気：\(day.weather)")
                                 Text("風：\(day.wind)")
+                                Text("\(area.areaName)の予報・気象庁")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                                 if let wave = day.wave {
                                     Text("波：\(wave)")
                                 }
@@ -1185,11 +1196,25 @@ private struct WeatherSection: View {
                                         .lineLimit(2)
                                 }
                             }
-                            if let wind = forecast.todayWind {
-                                Text(wind)
+                            let hour = PaidPredictions.calendar.component(.hour, from: now)
+                            if let windBatch, let wind = windBatch.wind(for: PaidPredictions.day(now), hour: hour) {
+                                Text("風：\(HourlyWind.directionLabel(degrees: wind.directionDegrees)) \(String(format: "%.1f", wind.speedMs))m/s")
+                                    .font(.subheadline)
+                                Text("\(spotName) \(hour)時の予報・\(windBatch.sourceName)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            if let day = forecast.days.first {
+                                let dateFormat = Date.FormatStyle(locale: Locale(identifier: "ja_JP"),
+                                                                  timeZone: PaidPredictions.calendar.timeZone)
+                                    .month(.wide).day()
+                                Text(day.wind)
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(2)
+                                Text("\(area.areaName) \(day.date.formatted(dateFormat))の予報・気象庁")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                             }
                             if !isPro {
                                 Text("1時間ごとの風予報はPro")
@@ -1218,7 +1243,7 @@ private struct WeatherSection: View {
                     ProgressView("気象庁の予報を読み込み中")
                 }
             } header: {
-                Text(area?.areaName ?? "気象庁の予報")
+                Text(area.areaName)
             }
         }
     }
@@ -1230,9 +1255,6 @@ private struct WeatherSection: View {
         }
         if let pop = forecast.pops.first?.percent, !pop.isEmpty {
             parts.append("降水確率 \(pop)%")
-        }
-        if let currentWind {
-            parts.append("\(HourlyWind.directionLabel(degrees: currentWind.directionDegrees)) \(String(format: "%.1f", currentWind.speedMs))m/s")
         }
         return parts.isEmpty ? nil : parts.joined(separator: "・")
     }

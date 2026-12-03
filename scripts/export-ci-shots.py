@@ -16,6 +16,9 @@ SCREENS = {
     "catch-log": "釣果記録",
     "catch-entry": "釣果の入力",
     "paywall": "有料プラン",
+    "paywall-monthly": "有料プラン（月額選択）",
+    "paywall-trial-ineligible": "有料プラン（無料体験の対象外）",
+    "paywall-trial-checking": "有料プラン（無料体験の対象を確認中）",
 }
 IPHONE_SIZES = {(1179, 2556), (1206, 2622)}
 

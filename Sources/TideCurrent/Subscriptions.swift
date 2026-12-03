@@ -130,6 +130,7 @@ struct Paywall: View {
     @State private var selection = SubscriptionOption.yearly
     @State private var products: [Product] = []
     @State private var annualTrial = false
+    @State private var checkingAnnualTrial = ScreenshotDemo.trialChecking
     @State private var loading = !ScreenshotDemo.enabled
     @State private var busy = false
     @State private var message: String?
@@ -144,11 +145,23 @@ struct Paywall: View {
         return start.addingTimeInterval(Double(14 + (7 - weekday) % 7) * 86_400)
     }
     private var trialShown: Bool {
-        selection == .yearly && (ScreenshotDemo.enabled || (selectedProduct != nil && annualTrial))
+        selection == .yearly && !checkingTrial && (ScreenshotDemo.enabled ? !ScreenshotDemo.trialIneligible : annualTrial)
+    }
+
+    private var checkingTrial: Bool { selection == .yearly && checkingAnnualTrial }
+
+    private var purchaseTerms: String {
+        if loading { return "料金を確認中" }
+        guard selectedProduct != nil || ScreenshotDemo.enabled else { return "料金を取得できませんでした" }
+        let amount = price(selection)
+        let renewal = selection == .yearly ? "毎年\(amount)で自動更新" : "毎月\(amount)で自動更新"
+        if checkingTrial { return "無料体験の対象を確認中。\(renewal)" }
+        if trialShown { return "開始時0円。14日後に初回\(amount)、以降\(renewal)" }
+        return "初回\(amount)、以降\(renewal)"
     }
 
     private var purchaseDisabled: Bool {
-        (!ScreenshotDemo.enabled && selectedProduct == nil) || busy || loading || subscriptions.plan == .pro
+        (!ScreenshotDemo.enabled && selectedProduct == nil) || busy || loading || checkingTrial || subscriptions.plan == .pro
     }
 
     private var purchaseButtonTitle: String {
@@ -208,15 +221,8 @@ struct Paywall: View {
                     if let annualSavings {
                         Text(annualSavings).font(.footnote).foregroundStyle(.secondary)
                     }
-                    if selectedProduct != nil || ScreenshotDemo.enabled {
-                        Text(trialShown
-                             ? "対象の方は14日間無料。その後は\(price(selection))で毎年自動更新。"
-                             : "\(price(selection))で\(selection == .yearly ? "毎年" : "毎月")自動更新されます。")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
                     if let message { Text(message).foregroundStyle(.secondary) }
-                    if !ScreenshotDemo.enabled && !loading && products.count < SubscriptionOption.allCases.count {
+                    if !ScreenshotDemo.enabled && !loading && !checkingAnnualTrial && products.count < SubscriptionOption.allCases.count {
                         Button("料金を再読み込み") { Task { await load() } }
                             .frame(minHeight: 44)
                             .disabled(busy)
@@ -245,7 +251,18 @@ struct Paywall: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                purchaseButton
+                VStack(spacing: 4) {
+                    Text(purchaseTerms)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("purchase-terms")
+                    purchaseButton
+                }
+                .padding(.horizontal)
+                .padding(.vertical, 8)
+                .background(.bar)
             }
             .navigationTitle("有料プラン")
             .toolbar { Button("閉じる") { dismiss() } }
@@ -269,10 +286,10 @@ struct Paywall: View {
             Task { await purchase() }
         } label: {
             HStack(spacing: 8) {
-                if loading || busy {
+                if loading || checkingTrial || busy {
                     ProgressView()
                         .tint(.white)
-                    Text(loading ? "料金を読み込み中" : "処理中")
+                    Text(loading ? "料金を読み込み中" : checkingTrial ? "確認中" : "処理中")
                 } else {
                     Text(purchaseButtonTitle)
                 }
@@ -289,9 +306,6 @@ struct Paywall: View {
         .buttonStyle(.plain)
         .accessibilityIdentifier("purchase-plan")
         .disabled(purchaseDisabled)
-        .padding(.horizontal)
-        .padding(.vertical, 8)
-        .background(.bar)
     }
 
     private func price(_ option: SubscriptionOption) -> String {
@@ -334,18 +348,25 @@ struct Paywall: View {
     @MainActor
     private func load() async {
         loading = true
-        defer { loading = false }
+        defer {
+            loading = false
+            checkingAnnualTrial = false
+        }
         message = nil
         do {
             let fetched = try await Product.products(for: SubscriptionOption.allCases.map(\.id))
+            guard !Task.isCancelled else { return }
+            annualTrial = false
             if let subscription = fetched.first(where: { $0.id == SubscriptionOption.yearly.id })?.subscription,
                let offer = subscription.introductoryOffer, offer.paymentMode == .freeTrial {
                 let period = offer.period
                 let total = period.value * offer.periodCount
-                annualTrial = ((period.unit == .day && total == 14) || (period.unit == .week && total == 2))
-                    ? await subscription.isEligibleForIntroOffer : false
-            } else {
-                annualTrial = false
+                if (period.unit == .day && total == 14) || (period.unit == .week && total == 2) {
+                    checkingAnnualTrial = true
+                    products = fetched
+                    loading = false
+                    annualTrial = await subscription.isEligibleForIntroOffer
+                }
             }
             products = fetched
             if fetched.isEmpty { message = "料金を取得できませんでした" }
@@ -356,7 +377,7 @@ struct Paywall: View {
 
     @MainActor
     private func purchase() async {
-        guard let product = selectedProduct, !busy else { return }
+        guard !purchaseDisabled, let product = selectedProduct else { return }
         busy = true
         message = nil
         defer { busy = false }
