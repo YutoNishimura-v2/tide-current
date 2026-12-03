@@ -207,18 +207,20 @@ test('WeatherKit entitlement is configured and missing rows or failed requests r
   assert.match(app, /if isPro, let windBatch \{\s*windCredit\(for: windBatch, day: day\)/);
 });
 
-test('Home weather card leads with unmodified JMA wave text (or weather when no waves) and wind below', () => {
+test('Home weather card labels JMA values and hourly wind with their own dates', () => {
   const jmaSwift = readRepoFile('Sources/TideDomain/JMAWeather.swift');
   assert.match(jmaSwift, /public var todayWeather: String\? \{ days\.first\?\.weather \}/);
   assert.match(jmaSwift, /public var todayWind: String\? \{ days\.first\?\.wind \}/);
   assert.match(jmaSwift, /public var todayWave: String\? \{\s*guard let wave = days\.first\?\.wave, !wave\.isEmpty else \{ return nil \}\s*return wave\s*\}/);
 
   const appSwift = readRepoFile('Sources/TideCurrent/TideCurrentApp.swift');
-  assert.match(
-    appSwift,
-    /if let wave = forecast\.todayWave \{\s*Text\("波 \\\(wave\)"\)\s*\.font\(\.title3\.weight\(\.semibold\)\)\s*\.foregroundStyle\(\.primary\)[\s\S]*?\} else if let weather = forecast\.todayWeather \{\s*Text\(weather\)\s*\.font\(\.title3\.weight\(\.semibold\)\)\s*\.foregroundStyle\(\.primary\)[\s\S]*?if let windBatch, let wind = windBatch\.wind\(for: PaidPredictions\.day\(now\), hour: hour\) \{\s*Text\("風：[^"]+/,
-  );
-  assert.match(appSwift, /Text\("\\\(spotName\) \\\(hour\)時の予報・\\\(windBatch\.sourceName\)"\)[\s\S]*?if let day = forecast\.days\.first \{[\s\S]*?Text\(day\.wind\)[\s\S]*?Text\("\\\(area\.areaName\) \\\(day\.date\.formatted\(dateFormat\)\)の予報・気象庁"\)/);
+  assert.match(appSwift, /WeatherSection\([\s\S]*?tideDay: selectedDay/);
+  assert.match(appSwift, /if let day = forecast\.days\.first \{\s*let date = targetDate\(day\.date\)\s*let dateLabel = Text\(date\)[\s\S]*?Text\("波 \\\(wave\) \\\(dateLabel\)"\)/);
+  assert.match(appSwift, /Text\("\\\(day\.weather\) \\\(dateLabel\)"\)/);
+  assert.match(appSwift, /windBatch\.wind\(for: PaidPredictions\.day\(now\), hour: hour\)[\s\S]*?Text\("\\\(spotName\) \\\(targetDate\(now\)\) \\\(hour\)時の予報・\\\(windBatch\.sourceName\)"\)/);
+  assert.match(appSwift, /Text\(day\.wind\)[\s\S]*?Text\("\\\(area\.areaName\) \\\(targetDate\(day\.date\)\)・気象庁"\)/);
+  assert.match(appSwift, /JMAWeatherForecast\.targetDateLabel\(date, comparedToTideDay: tideDay\)/);
+  assert.match(jmaSwift, /let targetDay = PaidPredictions\.day\(date\)[\s\S]*?targetDay == tideDay \? "" : "（別の日の予報）"/);
   // JMA text must not be rewritten or converted in WeatherSection.
   assert.doesNotMatch(appSwift, /forecast\.todayWave[^}]*replacingOccurrences|forecast\.todayWeather[^}]*replacingOccurrences/);
 });
@@ -251,8 +253,7 @@ test('Free hourly strip offers Pro wind paywall, home weather card summarizes we
   const appSwift = readRepoFile('Sources/TideCurrent/TideCurrentApp.swift');
   assert.match(appSwift, /Text\("風：Proで1時間ごとに表示"\)/);
   assert.match(appSwift, /\.accessibilityIdentifier\("hourly-wind-pro-offer"\)/);
-  assert.match(appSwift, /forecast\.pops\.first\?\.percent/);
-  assert.match(appSwift, /weatherSummaryLine\(forecast: forecast, includeWeather: true\)/);
+  assert.match(appSwift, /if let pop = forecast\.pops\.first, !pop\.percent\.isEmpty \{\s*Text\("降水確率 \\\(pop\.percent\)% \\\(popLabel\(pop\.date\)\)"\)/);
 
   const mapSwift = readRepoFile('Sources/TideCurrent/CurrentMapScreen.swift');
   assert.match(mapSwift, /private func hourControls\(marks: \[CurrentMapDay\.Mark\]\)/);
@@ -381,7 +382,7 @@ test('Free home weather card shows current wind m/s with Pro hourly contrast, an
   const appSwift = readRepoFile('Sources/TideCurrent/TideCurrentApp.swift');
   assert.match(
     appSwift,
-    /WeatherSection\(\s*area: JMAWeatherArea\.area\(for: spot\.id\),\s*spotName: spot\.name,\s*snapshot: activeWeatherSnapshot,\s*failed: weatherFailed,\s*now: now,\s*isPro: subscriptions\.plan == \.pro,\s*windBatch: activeWindBatch/,
+    /WeatherSection\(\s*area: JMAWeatherArea\.area\(for: spot\.id\),\s*spotName: spot\.name,\s*snapshot: activeWeatherSnapshot,\s*failed: weatherFailed,\s*now: now,\s*tideDay: selectedDay,\s*isPro: subscriptions\.plan == \.pro,\s*windBatch: activeWindBatch/,
   );
   assert.match(appSwift, /private var activeWindBatch: HourlyWindBatch\? \{\s*guard let state = windState, state\.key == tideKey else \{ return nil \}/);
   assert.match(appSwift, /private func loadWind\(for spot: MSILTide\.Spot\?, day: String\) async \{\s*guard let spot else \{/);

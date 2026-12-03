@@ -50,6 +50,15 @@ public struct JMAWeatherForecast: Equatable, Sendable {
         now > reportDatetime.addingTimeInterval(24 * 3600)
     }
 
+    public static func targetDateLabel(_ date: Date, comparedToTideDay tideDay: String) -> String {
+        let targetDay = PaidPredictions.day(date)
+        let format = Date.FormatStyle(locale: Locale(identifier: "ja_JP"),
+                                      timeZone: PaidPredictions.calendar.timeZone)
+            .month(.wide).day()
+        let suffix = targetDay == tideDay ? "" : "（別の日の予報）"
+        return date.formatted(format) + suffix
+    }
+
     public static func parse(_ data: Data, areaCode: String) throws -> JMAWeatherForecast {
         let entries: [ForecastEntry]
         do {

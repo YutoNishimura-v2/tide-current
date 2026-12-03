@@ -2,6 +2,15 @@ import XCTest
 @testable import TideDomain
 
 final class JMAWeatherTests: XCTestCase {
+    func testTargetDateLabelComparesJapaneseCalendarDays() throws {
+        let date = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-30T15:00:00Z"))
+        XCTAssertEqual(JMAWeatherForecast.targetDateLabel(date, comparedToTideDay: "2026-12-01"), "12月1日")
+        XCTAssertEqual(JMAWeatherForecast.targetDateLabel(date, comparedToTideDay: "2026-11-30"),
+                       "12月1日（別の日の予報）")
+        XCTAssertEqual(JMAWeatherForecast.targetDateLabel(date, comparedToTideDay: "2026-11-26"),
+                       "12月1日（別の日の予報）")
+    }
+
     func testForecastDecodingPreservesExactAreaTextAndChecksStaleness() throws {
         let json = """
         [

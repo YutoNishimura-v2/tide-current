@@ -332,6 +332,26 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertNotNil(catchHeight, "Catch entry must display a tide height in cm: \(catchTide.label)")
         capture("catch-entry", appearance: appearance)
 
+        let save = app.buttons["catch-save"]
+        let sizeField = app.textFields["catch-size"]
+        let sizeMessage = app.staticTexts["サイズを入力してください"]
+        tap(save, in: app)
+        expectExists(sizeMessage, in: app, "Empty save should explain the required size", timeout: 5)
+        expectExists(app.keyboards.firstMatch, in: app, "Empty save should focus the size field", timeout: 5)
+        sizeField.typeText("24")
+        XCTAssertEqual(sizeField.value as? String, "24")
+        XCTAssertFalse(sizeMessage.exists)
+        XCTAssertTrue(save.isEnabled)
+        tap(save, in: app)
+        XCTAssertTrue(save.waitForNonExistence(timeout: 5), "Typed size should allow the catch to save")
+
+        tap(app.buttons["catch-entry"], in: app)
+        tap(app.buttons["size-preset-25"], in: app)
+        XCTAssertEqual(sizeField.value as? String, "25")
+        XCTAssertTrue(save.isEnabled)
+        tap(save, in: app)
+        XCTAssertTrue(save.waitForNonExistence(timeout: 5), "Preset size should allow the catch to save")
+
         app.terminate()
         app.launchArguments.append("-screenshot-paywall")
         app.launch()
@@ -463,7 +483,25 @@ final class ScreenshotTests: XCTestCase {
             XCTAssertEqual(slotFrame.minY, currentFrame.minY, accuracy: 1, context)
             XCTAssertEqual(slotFrame.height, currentFrame.height, accuracy: 1, context)
         }
+        let datedWeatherCard = element("weather-card", in: app)
+        reveal(datedWeatherCard) { app.swipeUp(velocity: .slow) }
+        let window = app.windows.firstMatch
+        let viewport = window.frame
+        let overflow = datedWeatherCard.frame.maxY - viewport.maxY
+        if overflow > -12 {
+            let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
+            let end = start.withOffset(CGVector(dx: 0, dy: -(overflow + 16)))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.15)
+        }
+        XCTAssertTrue(viewport.contains(datedWeatherCard.frame), "Forecast dates must fit in the screenshot")
+        XCTAssertTrue(currentSlot.isHittable, "Hourly wind must remain visible above the forecast")
         capture("hourly-wind", appearance: appearance)
+        let label = datedWeatherCard.label
+        let otherDay = "12月1日（別の日の予報）"
+        for reading in ["波 ０．５メートル", "晴れ", "東京地方"] {
+            XCTAssertTrue(label.contains("\(reading) \(otherDay)"), label)
+        }
+        XCTAssertTrue(label.contains("11月26日 9時の予報・Open-Meteo"), label)
     }
 
     private func tideHeight(in label: String, unit: String) -> Substring? {

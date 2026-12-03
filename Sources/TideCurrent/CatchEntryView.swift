@@ -24,6 +24,8 @@ struct CatchEntryView: View {
     @State private var species = "アジ"
     @State private var customSpecies = ""
     @State private var size = ""
+    @FocusState private var sizeFocused: Bool
+    @State private var showsSizeMessage = false
     @State private var count = "1"
     @State private var note = ""
     @State private var photoItem: PhotosPickerItem?
@@ -45,7 +47,15 @@ struct CatchEntryView: View {
 
     static let calendar = PaidPredictions.calendar
 
+    private var sizeIsEmpty: Bool {
+        size.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     var body: some View {
+        ScrollViewReader { proxy in entryNavigation(proxy) }
+    }
+
+    private func entryNavigation(_ proxy: ScrollViewProxy) -> some View {
         NavigationStack {
             Form {
                 Section("いつ・どこで") {
@@ -81,11 +91,7 @@ struct CatchEntryView: View {
                     .pickerStyle(.menu)
                     .tint(colorScheme == .dark ? Color("DarkControlLabel") : nil)
                     if species.isEmpty { TextField("魚種を入力", text: $customSpecies) }
-                    LabeledContent("サイズ（cm・必須）") {
-                        TextField("cm", text: $size).keyboardType(.decimalPad)
-                            .multilineTextAlignment(.trailing)
-                            .accessibilityLabel("サイズ（センチメートル）")
-                    }
+                    sizeField
                     sizePresetsRow
                     LabeledContent("匹数") {
                         TextField("匹数", text: $count).keyboardType(.numberPad)
@@ -124,9 +130,19 @@ struct CatchEntryView: View {
                     if saving {
                         ProgressView().accessibilityLabel("保存中")
                     } else {
-                        Button("保存") { Task { await save() } }
-                            .accessibilityIdentifier("catch-save")
-                            .disabled(savedWithoutTide || photoItem != processedPhotoItem)
+                        Button {
+                            if sizeIsEmpty {
+                                showsSizeMessage = true
+                                proxy.scrollTo("catch-size-row")
+                                sizeFocused = true
+                            } else {
+                                Task { await save() }
+                            }
+                        } label: {
+                            Text("保存").opacity(sizeIsEmpty ? 0.45 : 1)
+                        }
+                        .accessibilityIdentifier("catch-save")
+                        .disabled(savedWithoutTide || photoItem != processedPhotoItem)
                     }
                 }
             }
@@ -141,6 +157,9 @@ struct CatchEntryView: View {
         .onChange(of: subscriptions.plan) { _, plan in
             if plan != .pro, spot == .selectedFishingSpot { spot = nil }
         }
+        .onChange(of: sizeIsEmpty) { _, isEmpty in
+            if !isEmpty { showsSizeMessage = false }
+        }
         .interactiveDismissDisabled(saving)
         .task(id: photoItem) { await loadPhoto(photoItem) }
         .alert("釣果の記録", isPresented: Binding(
@@ -152,6 +171,35 @@ struct CatchEntryView: View {
         } message: {
             Text(message ?? "")
         }
+    }
+
+    private var sizeField: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            LabeledContent("サイズ（必須）") {
+                HStack(spacing: 8) {
+                    TextField("入力", text: $size)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 44)
+                        .frame(minWidth: 64, idealWidth: 80, maxWidth: 120)
+                        .background {
+                            RoundedRectangle(cornerRadius: 8)
+                                .strokeBorder(Color.secondary, lineWidth: 1)
+                        }
+                        .focused($sizeFocused)
+                        .accessibilityLabel("サイズ（必須、センチメートル）")
+                        .accessibilityIdentifier("catch-size")
+                    Text("cm").foregroundStyle(.secondary)
+                }
+            }
+            if showsSizeMessage {
+                Text("サイズを入力してください")
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
+        }
+        .id("catch-size-row")
     }
 
     private var sizePresetsRow: some View {

@@ -280,6 +280,7 @@ private struct TideScreen: View {
                         snapshot: activeWeatherSnapshot,
                         failed: weatherFailed,
                         now: now,
+                        tideDay: selectedDay,
                         isPro: subscriptions.plan == .pro,
                         windBatch: activeWindBatch
                     ) {
@@ -1125,6 +1126,7 @@ private struct WeatherSection: View {
     let snapshot: JMAWeatherClient.Snapshot?
     let failed: Bool
     let now: Date
+    let tideDay: String
     let isPro: Bool
     let windBatch: HourlyWindBatch?
     let retry: () -> Void
@@ -1146,9 +1148,9 @@ private struct WeatherSection: View {
                                     .foregroundStyle(.orange)
                             }
                         }
-                        ForEach(Array(forecast.days.enumerated()), id: \.offset) { index, day in
+                        ForEach(forecast.days, id: \.date) { day in
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(dayTitle(index: index, date: day.date))
+                                Text(targetDate(day.date))
                                     .font(.subheadline.weight(.semibold))
                                 Text("天気：\(day.weather)")
                                 Text("風：\(day.wind)")
@@ -1184,46 +1186,39 @@ private struct WeatherSection: View {
                                         .background(Color.orange.opacity(0.18), in: Capsule())
                                 }
                             }
-                            if let wave = forecast.todayWave {
-                                Text("波 \(wave)")
-                                    .font(.title3.weight(.semibold))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(2)
-                                if let summary = weatherSummaryLine(forecast: forecast, includeWeather: true) {
-                                    Text(summary)
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(2)
+                            if let day = forecast.days.first {
+                                let date = targetDate(day.date)
+                                let dateLabel = Text(date).font(.caption).foregroundColor(.secondary)
+                                if let wave = forecast.todayWave {
+                                    Text("波 \(wave) \(dateLabel)")
+                                        .font(.title3.weight(.semibold))
                                 }
-                            } else if let weather = forecast.todayWeather {
-                                Text(weather)
-                                    .font(.title3.weight(.semibold))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(2)
-                                if let summary = weatherSummaryLine(forecast: forecast, includeWeather: false) {
-                                    Text(summary)
-                                        .font(.subheadline)
+                                if !day.weather.isEmpty {
+                                    let leads = forecast.todayWave == nil
+                                    Text("\(day.weather) \(dateLabel)")
+                                        .font(leads ? .title3.weight(.semibold) : .subheadline)
+                                        .foregroundStyle(leads ? Color.primary : Color.secondary)
+                                }
+                                if let pop = forecast.pops.first, !pop.percent.isEmpty {
+                                    Text("降水確率 \(pop.percent)% \(popLabel(pop.date))")
+                                        .font(.caption)
                                         .foregroundStyle(.secondary)
-                                        .lineLimit(2)
                                 }
                             }
                             let hour = PaidPredictions.calendar.component(.hour, from: now)
                             if let windBatch, let wind = windBatch.wind(for: PaidPredictions.day(now), hour: hour) {
                                 Text("風：\(HourlyWind.directionLabel(degrees: wind.directionDegrees)) \(String(format: "%.1f", wind.speedMs))m/s")
                                     .font(.subheadline)
-                                Text("\(spotName) \(hour)時の予報・\(windBatch.sourceName)")
+                                Text("\(spotName) \(targetDate(now)) \(hour)時の予報・\(windBatch.sourceName)")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
                             if let day = forecast.days.first {
-                                let dateFormat = Date.FormatStyle(locale: Locale(identifier: "ja_JP"),
-                                                                  timeZone: PaidPredictions.calendar.timeZone)
-                                    .month(.wide).day()
                                 Text(day.wind)
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(2)
-                                Text("\(area.areaName) \(day.date.formatted(dateFormat))の予報・気象庁")
+                                Text("\(area.areaName) \(targetDate(day.date))・気象庁")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -1234,6 +1229,7 @@ private struct WeatherSection: View {
                             }
                         }
                         .padding(.vertical, 4)
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("weather-card")
                     }
@@ -1259,32 +1255,13 @@ private struct WeatherSection: View {
         }
     }
 
-    private func weatherSummaryLine(forecast: JMAWeatherForecast, includeWeather: Bool) -> String? {
-        var parts: [String] = []
-        if includeWeather, let weather = forecast.todayWeather, !weather.isEmpty {
-            parts.append(weather)
-        }
-        if let pop = forecast.pops.first?.percent, !pop.isEmpty {
-            parts.append("降水確率 \(pop)%")
-        }
-        return parts.isEmpty ? nil : parts.joined(separator: "・")
-    }
-
-    private func dayTitle(index: Int, date: Date) -> String {
-        let prefix = switch index {
-        case 0: "今日"
-        case 1: "明日"
-        case 2: "明後日"
-        default: ""
-        }
-        let parts = PaidPredictions.calendar.dateComponents([.month, .day], from: date)
-        let dateText = "\(parts.month ?? 0)/\(parts.day ?? 0)"
-        return prefix.isEmpty ? dateText : "\(prefix)（\(dateText)）"
+    private func targetDate(_ date: Date) -> String {
+        JMAWeatherForecast.targetDateLabel(date, comparedToTideDay: tideDay)
     }
 
     private func popLabel(_ date: Date) -> String {
-        let parts = PaidPredictions.calendar.dateComponents([.day, .hour], from: date)
-        return String(format: "%d日 %02d時〜", parts.day ?? 0, parts.hour ?? 0)
+        let hour = PaidPredictions.calendar.component(.hour, from: date)
+        return "\(targetDate(date)) \(hour)時〜"
     }
 }
 
