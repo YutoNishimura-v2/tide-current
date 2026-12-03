@@ -12,6 +12,7 @@ struct CurrentMapScreen: View {
     private var plan: Plan { subscriptions.plan }
 
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var colorScheme
     @State private var date = ScreenshotDemo.referenceTime
     @State private var hour = PaidPredictions.calendar.component(.hour, from: ScreenshotDemo.referenceTime)
     @State private var isPlaying = false
@@ -22,6 +23,7 @@ struct CurrentMapScreen: View {
     @State private var windResult: (key: String, batch: HourlyWindBatch?)?
     @State private var mapHeaderHeight: CGFloat = 0
     @State private var sliderHeight: CGFloat = 0
+    @State private var mapCreditHeight: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var area: MSILCurrentArea? {
@@ -49,6 +51,9 @@ struct CurrentMapScreen: View {
     private static let sectionSpacing: CGFloat = 4
     private static let mapSectionSpacing: CGFloat = 8
     private static let topPadding: CGFloat = 4
+    private static let compactMapHeight: CGFloat = 544
+    private var captionColor: Color { colorScheme == .dark ? Color("DarkMapCaption") : .secondary }
+    private let captionBackground = Color(uiColor: .systemBackground)
 
     var body: some View {
         let day = PaidPredictions.day(date)
@@ -93,13 +98,17 @@ struct CurrentMapScreen: View {
                             mapReading(prediction)
                         }
                         if let hourMarks {
-                            CurrentHourSlider(hour: $hour, marks: hourMarks) { isPlaying = false }
+                            CurrentHourSlider(hour: $hour, marks: hourMarks, captionColor: captionColor) { isPlaying = false }
                                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                                     sliderHeight = height
                                 }
                         }
                         if hasMap {
                             MSILPredictionCredit()
+                                .fixedSize(horizontal: false, vertical: true)
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                                    mapCreditHeight = height
+                                }
                         } else if issue != nil {
                             if current?.batch != nil {
                                 Text("選択時刻の保存データなし").font(.footnote)
@@ -124,6 +133,7 @@ struct CurrentMapScreen: View {
             .padding(.top, Self.topPadding)
             .padding(.bottom, 16)
         }
+        .background(captionBackground)
         .accessibilityIdentifier("current-map-scroll")
         .navigationTitle(plan == .pro ? "潮汐・潮流" : "東京湾の潮流マップ")
         .navigationBarTitleDisplayMode(.inline)
@@ -250,8 +260,11 @@ struct CurrentMapScreen: View {
             .containerRelativeFrame(.vertical) { viewportHeight, _ in
                 let available = viewportHeight - Self.topPadding - mapHeaderHeight - Self.sectionSpacing
                     - Self.mapSectionSpacing - sliderHeight
-                // Keep the map usable when large controls leave little room in the viewport.
-                return min(560, max(170, available.rounded(.down)))
+                // Use spare map space for the credit. The same scroll view reveals the full
+                // credit when the map, slider and text do not fit together.
+                let withCredit = available - Self.mapSectionSpacing - mapCreditHeight
+                let fitted = min(available, max(Self.compactMapHeight, withCredit))
+                return min(560, max(170, fitted.rounded(.down)))
             }
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay(alignment: .topLeading) {
@@ -287,10 +300,10 @@ struct CurrentMapScreen: View {
         let day = PaidPredictions.day(date)
         if windResult?.key == loadKey, let batch = windResult?.batch,
            batch.wind(for: day, hour: hour) != nil {
-            windCredit(for: batch, day: day)
+            windCredit(for: batch, day: day, foreground: captionColor)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
-                .background(.background.opacity(0.94), in: RoundedRectangle(cornerRadius: 8))
+                .background(captionBackground, in: RoundedRectangle(cornerRadius: 8))
         }
     }
 
@@ -405,7 +418,7 @@ struct CurrentMapScreen: View {
             }
             if wind != nil, let fishingSpot, let windBatch {
                 Text("\(fishingSpot.name) \(hour)時の予報・\(windBatch.sourceName)")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(captionColor)
             }
             if wind == nil, windLoaded {
                 Text(HourlyWindBatch.failureMessage)
@@ -516,6 +529,7 @@ extension CurrentMapDay.SpeedStep {
 private struct CurrentHourSlider: View {
     @Binding var hour: Int
     let marks: [CurrentMapDay.Mark]
+    let captionColor: Color
     let onEdit: () -> Void
 
     private let inset: CGFloat = 16
@@ -599,7 +613,7 @@ private struct CurrentHourSlider: View {
             }
         }
         .font(.caption.monospacedDigit())
-        .foregroundStyle(.secondary)
+        .foregroundStyle(captionColor)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 

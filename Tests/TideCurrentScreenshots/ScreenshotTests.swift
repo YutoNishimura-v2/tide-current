@@ -248,6 +248,22 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(mapViewport.contains(map.frame), "Selected-hour map bottom is clipped: \(map.frame)")
         assertMapSlider(slider, below: map, viewport: mapViewport)
         capture("map-plus-3h", appearance: appearance)
+        let credit = [
+            "出典：海上保安庁 海洋状況表示システム（海しる）API",
+            "サービスの内容は、海上保安庁が保証したものではありません。",
+            "航海には使用しないでください。"
+        ].map { app.staticTexts[$0] }
+        let creditViewport = mapViewport.insetBy(dx: 0, dy: 12)
+        if !credit.allSatisfy({ $0.exists && creditViewport.contains($0.frame) }) {
+            // Scroll from the side gutter, clear of the interactive map and slider.
+            let start = mapScroll.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.94))
+            let end = mapScroll.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.72))
+            start.press(forDuration: 0.05, thenDragTo: end)
+        }
+        for line in credit {
+            XCTAssertTrue(line.exists && !line.frame.isEmpty && creditViewport.contains(line.frame),
+                          "MSIL attribution line is clipped: \(line.label) \(line.frame)")
+        }
         app.navigationBars.buttons.firstMatch.tap()
 
         tap(element("catch-log", in: app), in: app)

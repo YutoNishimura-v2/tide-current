@@ -11,6 +11,7 @@ struct CatchLogView: View {
     let preferredSpot: MSILTide.Spot?
     let preferredSpotTables: [TideTable]
 
+    @Environment(\.colorScheme) private var colorScheme
     @Query(sort: \CatchRecord.date, order: .reverse) private var catches: [CatchRecord]
     @State private var adding = false
     @State private var showsUpgrade = false
@@ -33,6 +34,7 @@ struct CatchLogView: View {
                     exporting = true
                 } label: {
                     Label("CSVを書き出す", systemImage: "square.and.arrow.up").frame(minHeight: 44)
+                        .foregroundStyle(colorScheme == .dark ? Color("DarkControlLabel") : Color.accentColor)
                 }
             } else if subscriptions.loaded {
                 Section("釣果統計") {

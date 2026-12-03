@@ -260,7 +260,7 @@ test('Free hourly strip offers Pro wind paywall, home weather card summarizes we
   assert.match(mapSwift, /let wind = windBatch\?\.wind\(for: dayString, hour: hour\)/);
   assert.match(mapSwift, /selectedTime\(time, wind: wind\)[\s\S]*?if wind != nil, let fishingSpot, let windBatch \{\s*Text\("\\\(fishingSpot\.name\) \\\(hour\)時の予報・\\\(windBatch\.sourceName\)"\)/);
   assert.match(mapSwift, /\.overlay\(alignment: \.bottomTrailing\) \{\s*mapWindCredit/);
-  assert.match(mapSwift, /private var mapWindCredit: some View \{\s*let day = PaidPredictions\.day\(date\)\s*if windResult\?\.key == loadKey, let batch = windResult\?\.batch,\s*batch\.wind\(for: day, hour: hour\) != nil \{\s*windCredit\(for: batch, day: day\)/);
+  assert.match(mapSwift, /private var mapWindCredit: some View \{\s*let day = PaidPredictions\.day\(date\)\s*if windResult\?\.key == loadKey, let batch = windResult\?\.batch,\s*batch\.wind\(for: day, hour: hour\) != nil \{\s*windCredit\(for: batch, day: day, foreground: captionColor\)/);
 
   const screenshotTests = readRepoFile('Tests/TideCurrentScreenshots/ScreenshotTests.swift');
   assert.match(screenshotTests, /element\("map-wind-reading", in: app\)/);

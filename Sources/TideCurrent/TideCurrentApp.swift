@@ -1337,6 +1337,7 @@ private struct TideDayChart: View {
     var isPro: Bool = false
 
     @ScaledMetric(relativeTo: .caption2) private var chartHeight: CGFloat = 190
+    @State private var plotLeadingInset: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private var nowHour: Double { Double(max(0, min(1439, referenceMinute))) / 60.0 }
 
@@ -1458,12 +1459,14 @@ private struct TideDayChart: View {
                     }
                     eventLabels(highs)
                 }
+                .padding(.leading, plotLeadingInset)
             }
             tidePlot(events: events, slackTurns: slackTurns, yMin: yMin, yMax: yMax)
             if !lows.isEmpty {
                 TideChartLabelBand(minutes: lows.map(\.minute), nearestPlotAtBottom: false) {
                     eventLabels(lows)
                 }
+                .padding(.leading, plotLeadingInset)
             }
         }
         .padding(.horizontal, 12)
@@ -1524,7 +1527,27 @@ private struct TideDayChart: View {
                 }
             }
         }
-        .chartYAxis(.hidden)
+        .chartYAxis {
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
+                AxisGridLine()
+                AxisTick()
+                AxisValueLabel {
+                    if let height = value.as(Double.self) {
+                        Text("\(height.formatted(.number.precision(.fractionLength(0)))) cm")
+                            .font(.caption2.monospacedDigit())
+                    }
+                }
+            }
+        }
+        .chartOverlay { proxy in
+            GeometryReader { geometry in
+                let leading = proxy.plotFrame.map { geometry[$0].minX } ?? 0
+                Color.clear.onChange(of: leading, initial: true) { _, inset in
+                    plotLeadingInset = inset
+                }
+            }
+            .allowsHitTesting(false)
+        }
         .frame(height: min(chartHeight - 32, 288))
     }
 
@@ -1758,7 +1781,7 @@ private func jmaWeatherCredit() -> some View {
     .foregroundStyle(.secondary)
 }
 
-func windCredit(for batch: HourlyWindBatch, day: String) -> some View {
+func windCredit(for batch: HourlyWindBatch, day: String, foreground: Color = .secondary) -> some View {
     let format = Date.FormatStyle(locale: Locale(identifier: "ja_JP"),
                                   timeZone: PaidPredictions.calendar.timeZone)
         .year().month().day().hour().minute()
@@ -1777,7 +1800,7 @@ func windCredit(for batch: HourlyWindBatch, day: String) -> some View {
     }
     .buttonStyle(.borderless)
     .font(.caption2)
-    .foregroundStyle(.secondary)
+    .foregroundStyle(foreground)
 }
 
 struct TideSections: View {
