@@ -486,14 +486,14 @@ final class ScreenshotTests: XCTestCase {
         let datedWeatherCard = element("weather-card", in: app)
         reveal(datedWeatherCard) { app.swipeUp(velocity: .slow) }
         let window = app.windows.firstMatch
-        let viewport = window.frame
-        let overflow = datedWeatherCard.frame.maxY - viewport.maxY
+        let forecastViewport = window.frame
+        let overflow = datedWeatherCard.frame.maxY - forecastViewport.maxY
         if overflow > -12 {
             let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
             let end = start.withOffset(CGVector(dx: 0, dy: -(overflow + 16)))
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.15)
         }
-        XCTAssertTrue(viewport.contains(datedWeatherCard.frame), "Forecast dates must fit in the screenshot")
+        XCTAssertTrue(forecastViewport.contains(datedWeatherCard.frame), "Forecast dates must fit in the screenshot")
         XCTAssertTrue(currentSlot.isHittable, "Hourly wind must remain visible above the forecast")
         capture("hourly-wind", appearance: appearance)
         let label = datedWeatherCard.label

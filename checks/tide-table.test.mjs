@@ -10,6 +10,7 @@ import './preview.test.mjs';
 import './publication-allowlist.test.mjs';
 import './relay.test.mjs';
 import './round4.test.mjs';
+import './screenshot-local-bindings.test.mjs';
 import './swift-format-styles.test.mjs';
 import './swiftdata-model-defaults.test.mjs';
 import './swiftui-view-builders.test.mjs';
