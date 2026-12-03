@@ -89,23 +89,33 @@ jobs:
           RECORD_FIXTURES: ${{ inputs.record_fixtures }}
         run: |
           set -eo pipefail
-          mkdir -p tmp/ci-logs "$RUNNER_TEMP/msil-fixtures"
+          mkdir -p tmp/ci-logs || { echo 'FAIL create tmp/ci-logs for MSIL fixtures' >&2; exit 1; }
           {
+            fail() {
+              printf 'FAIL %s (exit %s)\n' "$1" "$2" >&2
+              exit "$2"
+            }
+            fixtures="$RUNNER_TEMP/msil-fixtures"
+            archive="$RUNNER_TEMP/msil-fixtures.tar"
             printf '[%s] START fixtures\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            mkdir -p "$fixtures" || fail "create fixture directory $fixtures" "$?"
             if [ "${RECORD_FIXTURES:-false}" = "true" ]; then
               if [ -z "$MSIL_SUBSCRIPTION_KEY" ]; then
                 echo "MSIL_SUBSCRIPTION_KEY secret is required" >&2
                 exit 1
               fi
-              node .github/scripts/record-ci-fixtures.mjs "$RUNNER_TEMP/msil-fixtures"
+              node .github/scripts/record-ci-fixtures.mjs "$fixtures" || fail 'record fixtures from the live MSIL API' "$?"
             else
-              git fetch --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/ci-msil-fixtures
-              git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/msil-fixtures"
+              git fetch --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/ci-msil-fixtures \
+                || fail 'fetch refs/heads/ci-msil-fixtures' "$?"
+              # Finish writing before extraction so tar closing its input cannot SIGPIPE git archive.
+              git archive --format=tar --output="$archive" FETCH_HEAD || fail "archive FETCH_HEAD to $archive" "$?"
+              tar -xf "$archive" -C "$fixtures" || fail "extract $archive into $fixtures" "$?"
             fi
-            node .github/scripts/record-ci-fixtures.mjs --verify "$RUNNER_TEMP/msil-fixtures"
+            node .github/scripts/record-ci-fixtures.mjs --verify "$fixtures" || fail "verify $fixtures/manifest.json and fixture files" "$?"
             if [ "${RECORD_FIXTURES:-false}" = "true" ]; then
               bash .github/scripts/push-ci-fixtures.sh \
-                "$RUNNER_TEMP/msil-fixtures" "MSIL fixtures for $GITHUB_SHA"
+                "$fixtures" "MSIL fixtures for $GITHUB_SHA" || fail 'publish refs/heads/ci-msil-fixtures' "$?"
             fi
             printf '[%s] END fixtures\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           } 2>&1 | tee tmp/ci-logs/03b-prepare-fixtures.log

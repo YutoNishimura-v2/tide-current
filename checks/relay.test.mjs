@@ -27,7 +27,13 @@ test('screenshot fixture preparation verifies coverage outside the opt-in record
   const step = workflow.match(/id: fixtures\s+[\s\S]+?(?=\s+- name: Build and capture screens)/)?.[0];
   assert.ok(step);
   assert.match(step, /set -eo pipefail/);
-  assert.match(step, /if \[ "\$\{RECORD_FIXTURES:-false\}" = "true" \]; then[\s\S]*?node \.github\/scripts\/record-ci-fixtures\.mjs "\$RUNNER_TEMP\/msil-fixtures"\s+else\s+git fetch[^\n]*\s+git archive[^\n]*\s+fi\s+node \.github\/scripts\/record-ci-fixtures\.mjs --verify "\$RUNNER_TEMP\/msil-fixtures"/);
+  const branches = step.match(/^( +)if \[ "\$\{RECORD_FIXTURES:-false\}" = "true" \]; then\r?\n([\s\S]*?)^\1else\r?\n([\s\S]*?)^\1fi\r?\n([^\r\n]+)/m);
+  assert.ok(branches, 'Expected recording and replay branches followed by verification');
+  const [, , record, replay, afterBranches] = branches;
+  assert.match(record, /node \.github\/scripts\/record-ci-fixtures\.mjs "\$fixtures"/);
+  assert.match(replay, /git fetch[^\n]*refs\/heads\/ci-msil-fixtures[\s\S]*git archive[^\n]*--output="\$archive" FETCH_HEAD[\s\S]*tar -xf "\$archive" -C "\$fixtures"/);
+  assert.doesNotMatch(record + replay, /--verify/);
+  assert.match(afterBranches, /^\s*node \.github\/scripts\/record-ci-fixtures\.mjs --verify "\$fixtures"/);
 });
 
 function harness(t, { cap = 100, upstream = () => Response.json(fixture) } = {}) {

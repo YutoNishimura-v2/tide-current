@@ -327,7 +327,7 @@ export function verifyManifestCoverage(manifest, outDir) {
       throw new Error(`Manifest invalid sha256 for ${req.upstreamPath}`);
     }
     if (outDir && createHash('sha256').update(readFileSync(join(outDir, req.file))).digest('hex') !== entry.sha256) {
-      throw new Error(`Fixture sha256 mismatch for ${req.upstreamPath}`);
+      throw new Error(`Fixture ${req.file} sha256 mismatch for ${req.upstreamPath}`);
     }
   }
   return required.length;
@@ -341,10 +341,19 @@ async function main() {
   try {
     previousManifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
   } catch (error) {
+    if (verify) {
+      throw new Error(`Cannot verify ${manifestPath}: ${error.code ?? 'invalid JSON'}`);
+    }
     if (error.code !== 'ENOENT') throw error;
   }
   if (verify) {
-    verifyManifestCoverage(previousManifest, outDir);
+    let count;
+    try {
+      count = verifyManifestCoverage(previousManifest, outDir);
+    } catch (error) {
+      throw new Error(`Cannot verify ${manifestPath}: ${error.message}`);
+    }
+    console.log(`Verified ${count} MSIL fixtures against ${manifestPath}`);
     return;
   }
   const key = process.env.MSIL_SUBSCRIPTION_KEY ?? '';
@@ -359,8 +368,9 @@ async function main() {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   main().catch(error => {
     if (!error?.loggedByRecorder) {
-      console.error(`FAIL ${error?.message ?? error}`);
+      const message = String(error?.message ?? error).replace(/[\r\n]+/g, ' ');
+      console.error(`FAIL ${message}`);
     }
-    process.exit(1);
+    process.exitCode = 1;
   });
 }

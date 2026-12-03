@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { DEMO_DAY, SOURCE, demoRequiredRequests } from '../.github/scripts/record-ci-fixtures.mjs';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 const workflowPath = new URL('../.github/workflows/screenshots.yml', import.meta.url);
@@ -356,6 +358,9 @@ test('Build and capture screens runs replay relay start inside the tee block wit
   assert.ok(fixturesTeeMatch, 'Prepare MSIL replay fixtures must wrap its commands in { ... } 2>&1 | tee tmp/ci-logs/03b-prepare-fixtures.log');
   assert.match(fixturesTeeMatch[1], /if \[ -z "\$MSIL_SUBSCRIPTION_KEY" \]; then[\s\S]*?MSIL_SUBSCRIPTION_KEY secret is required[\s\S]*?exit 1/);
   assert.match(fixturesTeeMatch[1], /record-ci-fixtures\.mjs/);
+  assert.match(fixturesTeeMatch[1], /git archive --format=tar --output="\$archive" FETCH_HEAD \|\| fail /);
+  assert.match(fixturesTeeMatch[1], /tar -xf "\$archive" -C "\$fixtures" \|\| fail /);
+  assert.match(fixturesTeeMatch[1], /--verify "\$fixtures" \|\| fail /);
 
   const buildStep = steps.find(step => step.id === 'build');
   assert.ok(buildStep, 'Expected build step');
@@ -373,6 +378,36 @@ test('Build and capture screens runs replay relay start inside the tee block wit
   assert.match(teedBody, /seq 1 300/);
   assert.match(teedBody, /kill -0 "\$relay_pid"/);
   assert.match(teedBody, /if \[ -z "\$RELAY_PORT" \]; then[\s\S]*?Local MSIL relay failed to start[\s\S]*?cat "\$RUNNER_TEMP\/relay\.log"[\s\S]*?exit 1/);
+});
+
+test('fixture verifier prints the manifest file and missing tide date on one line', () => {
+  const scratch = join(repoRoot, 'tmp');
+  mkdirSync(scratch, { recursive: true });
+  const sandbox = mkdtempSync(join(scratch, 'verify-msil-'));
+  const manifestPath = join(sandbox, 'manifest.json');
+  const payload = '{}';
+  const sha256 = createHash('sha256').update(payload).digest('hex');
+  const stationCode = '1314';
+  const required = demoRequiredRequests(stationCode);
+  const tripTide = required.find(request => request.file === 'tide-1314-20261212.json');
+  assert.ok(tripTide);
+
+  try {
+    const entries = required.slice(0, required.indexOf(tripTide)).map(request => {
+      writeFileSync(join(sandbox, request.file), payload);
+      return { ...request, sha256, fetchedAt: '2026-12-02T19:25:24Z' };
+    });
+    writeFileSync(manifestPath, JSON.stringify({ version: 1, demoDayJST: DEMO_DAY, source: SOURCE, stationCode, entries }));
+    const result = spawnSync(process.execPath, ['.github/scripts/record-ci-fixtures.mjs', '--verify', sandbox], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 1);
+    assert.equal(result.stderr.trimEnd(), `FAIL Cannot verify ${manifestPath}: Manifest missing upstreamPath: ${tripTide.upstreamPath}`);
+  } finally {
+    rmSync(sandbox, { recursive: true, force: true });
+  }
 });
 
 test('screenshots.yml sets timeout-minutes 25, uses replay mode by default, and logs per-stage timestamps', () => {
