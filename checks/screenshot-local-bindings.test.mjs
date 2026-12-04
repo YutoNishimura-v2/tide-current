@@ -65,6 +65,16 @@ test('map symbols remain accessible outside the MapKit view', () => {
   const mapLayout = source.split('private struct TokyoBayCurrentMap: View {')[1]?.split('private func landmarkLabel(')[0];
   assert.ok(mapLayout, 'Expected the live map and its projected symbols');
   assert.doesNotMatch(mapLayout, /\.allowsHitTesting\(\s*false\s*\)|\.accessibilityHidden\(\s*true\s*\)/);
-  assert.match(mapLayout, /MapReader \{ proxy in\s*ZStack\s*\{\s*map\b/);
-  assert.match(mapLayout, /\n {20}mapSymbols\(using: proxy, size: geometry\.size\)/);
+  assert.match(mapLayout, /ZStack \{\s*MapReader \{ proxy in\s*map\b/);
+});
+
+test('hourly map readings update outside the MapReader content closure', () => {
+  const source = readFileSync(new URL('../Sources/TideCurrent/CurrentMapScreen.swift', import.meta.url), 'utf8');
+  const code = source.replace(/^\s*\/\/[^\n]*/gm, '');
+  // Run #80 exposed 09:00 arrow values at 11:00. Keep the reader responsible for
+  // projection only. The SwiftUI sibling takes the current forecast on every update.
+  assert.match(code, /MapReader \{ proxy in\s*map[\s\S]*?\n {16}\}\s*if let projection \{\s*mapSymbols\(using: projection\.proxy, size: geometry\.size\)/);
+  assert.match(code, /GeometryReader \{ viewport in\s*let day[\s\S]*?let slot = [^\r\n]+, hour\)\s*let prediction = [^\r\n]+\.time == slot/);
+  assert.match(source, /liveMap\(points: prediction\.points, reference: point\)/);
+  assert.match(source, /Text\(title\)[\s\S]*?\.accessibilityElement\(children: \.ignore\)\s*\.accessibilityLabel\(title\)\s*\.accessibilityIdentifier\("map-reference-reading"\)/);
 });

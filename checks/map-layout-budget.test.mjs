@@ -112,7 +112,7 @@ test('run 47203119323 legacy layout in window coordinates (calibrated to XCTest 
 });
 
 test('the Swift layout gives the map the height remaining after measuring the other rows', () => {
-  assert.match(map, /GeometryReader \{ viewport in\s*ScrollView \{[\s\S]+?BayMapLayout\(\s*availableHeight: viewport\.size\.height - Self\.topPadding - Self\.creditBottomPadding,\s*minimumMapHeight: max\(Self\.mapMinimumHeight, landmarkMinimum\)/);
+  assert.match(map, /GeometryReader \{ viewport in[\s\S]+?ScrollView \{[\s\S]+?BayMapLayout\(\s*availableHeight: viewport\.size\.height - Self\.topPadding - Self\.creditBottomPadding,\s*minimumMapHeight: max\(Self\.mapMinimumHeight, landmarkMinimum\)/);
   assert.match(map, /private let mapIndex = 1/);
   assert.match(map, /index == mapIndex \? 0 : subviews\[index\]\.sizeThatFits\(intrinsic\)\.height/);
   assert.match(map, /let intrinsic = ProposedViewSize\(width: width, height: nil\)/);

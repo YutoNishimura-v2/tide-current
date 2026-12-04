@@ -371,10 +371,11 @@ test('current map skips projected arrow frames that would touch the full referen
   assert.match(map, /let reference = currentReference\.flatMap \{ proxy\.convert\(mapCoordinate\(\$0\), to: \.local\) \}/);
   assert.match(map, /let labelBounds = reference\.map \{ CurrentMapSymbolLayout\.referenceLabel\(at: \$0, above: above, width: size\.width\) \}/);
   assert.match(map, /let center = proxy\.convert\(mapCoordinate\(point\.location\), to: \.local\),\s*CurrentMapSymbolLayout\.showsArrow\(at: center, in: viewport, avoiding: labelBounds\) \{\s*mapArrow\(point\)\.position\(center\)/);
-  assert.match(map, /\.frame\(width: labelBounds\.width, height: labelBounds\.height\)[\s\S]+?\.position\(x: labelBounds\.midX, y: labelBounds\.midY\)\s*\.zIndex\(1\)/);
+  assert.match(map, /mapArrow\(point\)\.position\(center\)[\s\S]+?if let reference, let labelBounds \{[\s\S]+?\.frame\(width: labelBounds\.width, height: labelBounds\.height\)[\s\S]+?\.position\(x: labelBounds\.midX, y: labelBounds\.midY\)/);
   assert.match(map, /\.rotationEffect\([^\n]+\)\s*\.frame\(width: CurrentMapSymbolLayout\.arrowSize, height: CurrentMapSymbolLayout\.arrowSize\)\s*\.clipped\(\)/);
   assert.match(map, /private func mapSymbols\(using proxy: MapProxy, size: CGSize\) -> some View \{[\s\S]+?return ZStack/);
-  assert.match(map, /MapReader \{ proxy in[\s\S]+?\.onMapCameraChange\(frequency: \.continuous\) \{ _ in cameraRevision &\+= 1 \}[\s\S]+?let _ = cameraRevision\s*mapSymbols\(using: proxy, size: geometry\.size\)/);
+  assert.match(map, /MapReader \{ proxy in[\s\S]+?\.onMapCameraChange\(frequency: \.continuous\) \{ _ in updateProjection\(using: proxy\) \}/);
+  assert.match(map, /projection = \(proxy, \(projection\?\.revision \?\? 0\) &\+ 1\)/);
 
   const arrowSize = Number(/static let arrowSize: CGFloat = (\d+)/.exec(map)[1]);
   const labelHeight = Number(/static let labelHeight: CGFloat = (\d+)/.exec(map)[1]);

@@ -233,6 +233,9 @@ final class ScreenshotTests: XCTestCase {
                 XCTAssertEqual(element("map-slack-marker", in: app).label, "潮止まり")
                 expectExists(reference, in: app, "11:00 map reference reading missing", timeout: 5)
                 XCTAssertTrue(reference.label.contains("0.04 ノット"), reference.label)
+                XCTAssertTrue(map.frame.contains(reference.frame), "11:00 reference reading is outside the map")
+                let arrow = labelledElement("map-current-arrow", containing: "南南東へ 0.58 ノット", in: app)
+                expectExists(arrow, in: app, "11:00 map arrows still show a different prediction", timeout: 5)
             }
             let previousLabel = hour.label
             tap(next, in: app)

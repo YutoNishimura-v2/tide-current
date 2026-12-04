@@ -76,15 +76,15 @@ struct CurrentMapScreen: View {
 
     var body: some View {
         let day = PaidPredictions.day(date)
-        let current = result.flatMap { $0.day == day ? $0 : nil }
-        let slot = day.replacingOccurrences(of: "-", with: "") + String(format: "%02d00", hour)
-        let prediction = current?.batch?.predictions.first { $0.time == slot }
-        let issue = isOffline ? PredictionIssue.offline : current?.issue
-        let hourMarks = current?.batch.map { marks(for: $0) }
-        let hasMap = area != nil && plan != .free && prediction?.points.isEmpty == false
-        let showsHourControlsOnMap = hasMap && !dynamicTypeSize.isAccessibilitySize
-
         GeometryReader { viewport in
+            let day = PaidPredictions.day(date)
+            let current = result.flatMap { $0.day == day ? $0 : nil }
+            let slot = day.replacingOccurrences(of: "-", with: "") + String(format: "%02d00", hour)
+            let prediction = current?.batch?.predictions.first { $0.time == slot }
+            let issue = isOffline ? PredictionIssue.offline : current?.issue
+            let hourMarks = current?.batch.map { marks(for: $0) }
+            let hasMap = area != nil && plan != .free && prediction?.points.isEmpty == false
+            let showsHourControlsOnMap = hasMap && !dynamicTypeSize.isAccessibilitySize
             ScrollView {
                 VStack(alignment: .leading, spacing: Self.sectionSpacing) {
                     let header = VStack(alignment: .leading, spacing: Self.sectionSpacing) {
@@ -716,31 +716,37 @@ private struct TokyoBayCurrentMap: View {
     var referenceReading: String? = nil
     var topInset: CGFloat = 0
     @State private var position: MapCameraPosition = .region(CurrentMapScreen.region)
-    @State private var cameraRevision = 0
+    @State private var projection: (proxy: MapProxy, revision: Int)?
 
     var body: some View {
         GeometryReader { geometry in
             let rect = fittedRect(in: geometry.size)
-            MapReader { proxy in
-                ZStack {
+            ZStack {
+                MapReader { proxy in
                     map
-                        .onMapCameraChange(frequency: .continuous) { _ in cameraRevision &+= 1 }
-                        .onChange(of: rect, initial: true) { _, rect in
-                            guard let rect else { return }
-                            position = .rect(MKMapRect(x: Double(rect.minX), y: Double(rect.minY),
-                                                       width: Double(rect.width), height: Double(rect.height)))
-                        }
-
-                    // Keep projected symbols in the SwiftUI accessibility tree beside the map.
-                    let _ = cameraRevision
-                    mapSymbols(using: proxy, size: geometry.size)
+                        .onAppear { updateProjection(using: proxy) }
+                        .onMapCameraChange(frequency: .continuous) { _ in updateProjection(using: proxy) }
                 }
+                // Render the selected forecast in SwiftUI, independently of MapReader's content.
+                if let projection {
+                    mapSymbols(using: projection.proxy, size: geometry.size)
+                }
+            }
+            .onChange(of: rect, initial: true) { _, rect in
+                guard let rect else { return }
+                position = .rect(MKMapRect(x: Double(rect.minX), y: Double(rect.minY),
+                                           width: Double(rect.width), height: Double(rect.height)))
             }
         }
         .clipped()
         .accessibilityElement(children: .contain)
         .contentShape(.accessibility, Rectangle())
         .accessibilityIdentifier("current-map-view")
+    }
+
+    private func updateProjection(using proxy: MapProxy) {
+        // The proxy may be the same value even though its camera has moved.
+        projection = (proxy, (projection?.revision ?? 0) &+ 1)
     }
 
     private var map: some View {
@@ -764,8 +770,8 @@ private struct TokyoBayCurrentMap: View {
         let title = referenceReading ?? "潮流の基準点"
 
         return ZStack(alignment: .topLeading) {
-            ForEach(points.indices, id: \.self) { index in
-                let point = points[index]
+            ForEach(Array(points.enumerated()), id: \.offset) { entry in
+                let point = entry.element
                 if let center = proxy.convert(mapCoordinate(point.location), to: .local),
                    CurrentMapSymbolLayout.showsArrow(at: center, in: viewport, avoiding: labelBounds) {
                     mapArrow(point).position(center)
@@ -774,9 +780,10 @@ private struct TokyoBayCurrentMap: View {
             if let reference, let labelBounds {
                 CurrentMapPin(title: title, landmark: .reference)
                     .noninteractiveMapSymbol()
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(title)
                     .accessibilityIdentifier("map-reference-pin")
                     .position(x: reference.x, y: reference.y + (above ? -1 : 1) * CurrentMapPin.size / 2)
-                    .zIndex(1)
                 Text(title)
                     .font(.caption2.weight(.semibold))
                     .lineLimit(1)
@@ -786,9 +793,10 @@ private struct TokyoBayCurrentMap: View {
                     .background(.background, in: Capsule())
                     .dynamicTypeSize(...DynamicTypeSize.large)
                     .noninteractiveMapSymbol()
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(title)
                     .accessibilityIdentifier("map-reference-reading")
                     .position(x: labelBounds.midX, y: labelBounds.midY)
-                    .zIndex(1)
             }
         }
         .frame(width: size.width, height: size.height)
