@@ -492,9 +492,10 @@ final class ScreenshotTests: XCTestCase {
         ]
         if appearance == "dark" { app.launchArguments.append("-screenshot-dark") }
         app.launch()
-        let windSource = element("wind-source-time", in: app)
-        reveal(windSource) { app.swipeUp(velocity: .slow) }
-        assertReplayWindCredit(windSource, in: app)
+        let windSource = app.buttons["hourly-wind-source"]
+        tap(windSource, in: app)
+        assertReplayWindCredit(element("wind-source-time", in: app), in: app)
+        app.buttons["閉じる"].tap()
         XCTAssertFalse(app.staticTexts["風：仮のデータ"].exists)
         let currentSlot = element("hourly-slot-9", in: app)
         expectExists(currentSlot, in: app, "Hourly strip slot 9 missing", timeout: 5)

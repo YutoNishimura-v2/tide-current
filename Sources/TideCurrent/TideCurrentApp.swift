@@ -969,7 +969,7 @@ private struct UnifiedTideCurrentSection: View {
                             .accessibilityIdentifier("wind-failed-note")
                     }
                     if isPro, let windBatch {
-                        windCredit(for: windBatch, day: day)
+                        WindForecastInfo(batch: windBatch, day: day, identifier: "hourly-wind-source")
                     } else if !isPro {
                         Button {
                             onOpenPaywall()
@@ -1555,7 +1555,8 @@ private struct TideDayChart: View {
 
     private func eventLabels(_ events: [TideTable.Event]) -> some View {
         ForEach(events, id: \.minute) { event in
-            Text("\(clock(event.minute)) \(Int(event.heightCm.rounded()))cm")
+            let kind = event.kind == .high ? "満潮" : "干潮"
+            Text("\(kind) \(clock(event.minute)) \(Int(event.heightCm.rounded()))cm")
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(event.kind == .high ? Color.blue : Color.teal)
         }
@@ -1738,12 +1739,11 @@ private struct HomeCurrentLine: View {
             let minute = PaidPredictions.calendar.component(.minute, from: date)
             return String(format: "次の潮止まり %02d:%02d", hour, minute)
         }
-        Group {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(reading)
             if let slack {
-                let slackText = Text(slack).foregroundColor(TideCardColors.grayText)
-                Text("\(reading)・\(slackText)")
-            } else {
-                Text(reading)
+                Text(slack.replacingOccurrences(of: " ", with: "\u{00A0}"))
+                    .foregroundStyle(TideCardColors.grayText)
             }
         }
         .font(.footnote.monospacedDigit())
@@ -1816,6 +1816,45 @@ private func jmaWeatherCredit() -> some View {
     .foregroundStyle(.secondary)
 }
 
+struct WindForecastInfo: View {
+    let batch: HourlyWindBatch
+    let day: String
+    var foreground: Color = .secondary
+    let identifier: String
+    var onOpen: () -> Void = {}
+    @State private var showsDetails = false
+
+    var body: some View {
+        Button {
+            onOpen()
+            showsDetails = true
+        } label: {
+            Label("\(batch.sourceName)の予報情報", systemImage: "info.circle")
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .font(.caption2)
+        .foregroundStyle(foreground)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier(identifier)
+        .sheet(isPresented: $showsDetails) {
+            NavigationStack {
+                ScrollView {
+                    windCredit(for: batch, day: day, foreground: foreground)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding()
+                }
+                .navigationTitle("予報情報")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    Button("閉じる") { showsDetails = false }
+                }
+            }
+        }
+    }
+}
+
 func windCredit(for batch: HourlyWindBatch, day: String, foreground: Color = .secondary) -> some View {
     let format = Date.FormatStyle(locale: Locale(identifier: "ja_JP"),
                                   timeZone: PaidPredictions.calendar.timeZone)
@@ -1826,6 +1865,7 @@ func windCredit(for batch: HourlyWindBatch, day: String, foreground: Color = .se
     let source = batch.fetchedAt.map { "\(target)\n\($0.formatted(format))取得（日本時間）" } ?? target
     return HStack(spacing: 8) {
         Link(source, destination: batch.sourceURL)
+            .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
             .frame(minHeight: 44)
             .accessibilityIdentifier("wind-source-time")

@@ -140,7 +140,7 @@ test('spot screen puts the tide countdown first and fits the whole tide curve ab
   assert.equal((app.match(/DisclosureGroup\("予測データの出典"\)/g) ?? []).length, 1);
   assert.match(chart, /\.chartXScale\(domain: 0\.\.\.24, range: \.plotDimension\(padding: 0\)\)/);
   assert.match(chart, /AxisMarks\(values: \[0\.0, 6, 12, 18, 24\]\)[\s\S]+?Text\("\\\(Int\(hour\)\)時"\)/);
-  assert.match(chart, /ForEach\(events, id: \\\.minute\)[\s\S]+?PointMark\([\s\S]+?Text\("\\\(clock\(event\.minute\)\) \\\(Int\(event\.heightCm\.rounded\(\)\)\)cm"\)/);
+  assert.match(chart, /ForEach\(events, id: \\\.minute\)[\s\S]+?PointMark\([\s\S]+?Text\("\\\(kind\) \\\(clock\(event\.minute\)\) \\\(Int\(event\.heightCm\.rounded\(\)\)\)cm"\)/);
   assert.match(chart, /RuleMark\(x: \.value\("現在", nowHour\)\)/);
   assert.match(unified, /ForEach\(0\.\.<24, id: \\\.self\) \{ hour in[\s\S]+?currentDirectionIcon\(row\.point\)[\s\S]+?Text\(row\.map \{ "\\\(currentSpeedText\(\$0\.point\.speedKt\)\)kt" \} \?\? "—"\)[\s\S]+?Text\(height\.map \{ "\\\(Int\(\$0\.rounded\(\)\)\) \\\(tideTrend \?\? ""\)" \} \?\? "—"\)/);
 
@@ -303,7 +303,7 @@ test('home shows the current card’s prediction and the next turn in the initia
   const beforeHome = uiTest.slice(0, uiTest.indexOf('capture("home", appearance: appearance)'));
   assert.match(app, /func homeCurrentLine[\s\S]+?guard isToday, supportedCurrentArea != nil[\s\S]+?currentRows\(for: spot, batch: visibleNowCurrent\)[\s\S]+?rows\.first\(where: \{ \$0\.time == slot \}\)[\s\S]+?HomeCurrentLine\(point: current\.point, nextSlack: nextSlack\)/);
   const homeLine = app.match(/private struct HomeCurrentLine: View \{[\s\S]+?\n\}/)[0];
-  assert.match(homeLine, /東京湾基準点の潮流 \\\(currentArrowLabel\(point\)\)[\s\S]+?次の潮止まり [\s\S]+?Text\(slack\)[\s\S]+?Text\("\\\(reading\)・\\\(slackText\)"\)[\s\S]+?\.fixedSize\(horizontal: false, vertical: true\)/);
+  assert.match(homeLine, /東京湾基準点の潮流 \\\(currentArrowLabel\(point\)\)[\s\S]+?次の潮止まり [\s\S]+?VStack\(alignment: \.leading,[^\n]+\{\s*Text\(reading\)\s*if let slack \{\s*Text\(slack\.replacingOccurrences[^\n]+[\s\S]+?\.fixedSize\(horizontal: false, vertical: true\)/);
   assert.doesNotMatch(homeLine, /latitude|longitude|coordinates/);
   assert.match(app, /let nextSlack = events\.filter \{ \$0\.slack && \$0\.date > now \}\.map\(\\\.date\)\.min\(\)/);
   assert.match(app, /func currentArrowLabel[\s\S]+?return "\\\(directions\[index\]\)へ \\\(speed\) ノット"/);
@@ -328,7 +328,7 @@ test('home tide, slack, and selected hour text reach 4.5:1 in both appearances',
   const palette = app.match(/private enum TideCardColors \{[\s\S]+?\n\}/)?.[0];
   assert.ok(palette, 'Expected the rendered tide card palette');
   assert.match(app, /Text\(displayText\)[\s\S]+?\.foregroundStyle\(TideCardColors\.blueText\)/);
-  assert.match(app, /Text\(slack\)\.foregroundColor\(TideCardColors\.grayText\)/);
+  assert.match(app, /Text\(slack\.replacingOccurrences[^\n]+\s*\.foregroundStyle\(TideCardColors\.grayText\)/);
   assert.match(app, /\.foregroundStyle\(isNow \? TideCardColors\.blueText : \.secondary\)/);
   assert.match(app, /\.background\(isNow \? TideCardColors\.selectedHour : Color\.clear,/);
   assert.match(app, /TideDayChart\([\s\S]+?\)\s*\.listRowBackground\(TideCardColors\.card\)/);
@@ -482,8 +482,8 @@ test('map slider has intermediate ticks and keeps hour changes available at acce
   assert.match(map, /markerLabel\("潮止まり", symbol: \.slack,/);
   assert.match(map, /markerLabel\("転流", symbol: \.turn,/);
   assert.match(map, /func markerLabel\([\s\S]+?\} icon: \{\s*symbol\.icon/);
-  assert.match(map, /if mark\.isSlack \{\s*MapTimeSymbol\.slack\.icon/);
-  assert.match(map, /if mark\.isTurn \{\s*MapTimeSymbol\.turn\.icon/);
+  assert.match(map, /ForEach\(slackRuns,[\s\S]+?Capsule\(\)\.fill\(Color\.blue\)[\s\S]+?\.position\(x: \(start \+ end\) \/ 2, y: 6\)/);
+  assert.match(map, /ForEach\(marks\.filter\(\\\.isTurn\)\)[\s\S]+?MapTimeSymbol\.turn\.icon[^\n]+y: 38\)/);
   assert.match(map, /ForEach\(ticks, id: \\.self\) \{ tick in\s*Text\("\\\(tick\)時"\)/);
   assert.match(map, /ViewThatFits\(in: \.horizontal\) \{\s*HStack\(spacing: 6\) \{\s*forecastDatePicker[\s\S]+?VStack\(alignment: \.leading, spacing: 4\) \{\s*forecastDatePicker\s*if showsPlayback \{ playbackButtons \}/);
   assert.match(map, /VStack\(spacing: 0\) \{\s*track\s*tickLabels\s*\}\s*\.accessibilityElement\(children: \.ignore\)\s*\.accessibilityLabel\("予測時刻"\)\s*\.accessibilityIdentifier\("map-time-slider"\)/);
@@ -562,7 +562,8 @@ test('dark action and map caption text have at least 4.5:1 contrast on their ren
   assert.match(map, /colorScheme == \.dark \? Color\("DarkMapCaption"\) : \.secondary/);
   assert.match(map, /let captionBackground = Color\(uiColor: \.systemBackground\)/);
   assert.match(map, /\.background\(captionBackground\)\s*\.accessibilityIdentifier\("current-map-scroll"\)/);
-  assert.match(map, /\.font\(\.caption2\)\s*\.foregroundStyle\(captionColor\)\s*\.accessibilityIdentifier\("map-wind-source"\)[\s\S]+?windCredit\(for: batch, day: day, foreground: captionColor\)/);
+  assert.match(map, /WindForecastInfo\(batch: batch, day: day, foreground: captionColor,\s*identifier: "map-wind-source"\)/);
+  assert.match(home, /struct WindForecastInfo:[\s\S]+?\.font\(\.caption2\)\s*\.foregroundStyle\(foreground\)[\s\S]+?windCredit\(for: batch, day: day, foreground: foreground\)/);
   assert.match(home, /func windCredit\([^\n]+foreground: Color[^\n]+\{[\s\S]+?\.font\(\.caption2\)\s*\.foregroundStyle\(foreground\)/);
   assert.match(map, /CurrentHourSlider\(hour: \$hour, marks: hourMarks, captionColor: captionColor\)/);
   assert.match(map, /private var tickLabels:[\s\S]+?\.font\(\.caption\.monospacedDigit\(\)\)\s*\.foregroundStyle\(captionColor\)/);

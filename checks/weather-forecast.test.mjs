@@ -204,7 +204,7 @@ test('WeatherKit entitlement is configured and missing rows or failed requests r
   assert.match(windClient, /catch \{\s*Self\.logger\.error\("WeatherKit hourly wind fetch failed[^}]*return nil/);
   const app = readRepoFile('Sources/TideCurrent/TideCurrentApp.swift');
   assert.match(app, /if isPro, windFailed \{\s*Text\(HourlyWindBatch\.failureMessage\)/);
-  assert.match(app, /if isPro, let windBatch \{\s*windCredit\(for: windBatch, day: day\)/);
+  assert.match(app, /if isPro, let windBatch \{\s*WindForecastInfo\(batch: windBatch, day: day, identifier: "hourly-wind-source"\)/);
 });
 
 test('Home weather card labels JMA values and hourly wind with their own dates', () => {
@@ -265,7 +265,8 @@ test('Free hourly strip offers Pro wind paywall, home weather card summarizes we
   assert.match(mapSwift, /if let wind \{\s*Text\("風：[\s\S]*?if wind != nil, let fishingSpot, let windBatch \{\s*Text\("\\\(fishingSpot\.name\) \\\(hour\)時の予報・\\\(windBatch\.sourceName\)"\)/);
    assert.match(mapSwift, /mapReading\(prediction,[^\n]+\)\s*timeControls\(hourMarks: hourMarks, reference: reference\)\s*mapFooter/);
   assert.doesNotMatch(mapSwift, /\.overlay\(alignment: \.bottomTrailing\)/);
-   assert.match(mapSwift, /private var mapWindCredit: some View \{\s*let day = PaidPredictions\.day\(date\)\s*if windResult\?\.key == loadKey, let batch = windResult\?\.batch,\s*batch\.wind\(for: day, hour: hour\) != nil \{\s*Button[\s\S]+?\.sheet\(isPresented: \$showsWindSource\) \{[\s\S]+?windCredit\(for: batch, day: day, foreground: captionColor\)/);
+  assert.match(mapSwift, /private var mapWindCredit: some View \{\s*let day = PaidPredictions\.day\(date\)\s*if windResult\?\.key == loadKey, let batch = windResult\?\.batch,\s*batch\.wind\(for: day, hour: hour\) != nil \{\s*WindForecastInfo\(batch: batch, day: day, foreground: captionColor,\s*identifier: "map-wind-source"\) \{\s*isPlaying = false/);
+  assert.match(appSwift, /struct WindForecastInfo:[\s\S]+?Button \{\s*onOpen\(\)\s*showsDetails = true[\s\S]+?\.sheet\(isPresented: \$showsDetails\) \{[\s\S]+?windCredit\(for: batch, day: day, foreground: foreground\)/);
 
   const screenshotTests = readRepoFile('Tests/TideCurrentScreenshots/ScreenshotTests.swift');
   assert.match(screenshotTests, /element\("map-wind-reading", in: app\)/);

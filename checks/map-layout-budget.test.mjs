@@ -4,6 +4,7 @@ import test from 'node:test';
 
 const map = readFileSync(new URL('../Sources/TideCurrent/CurrentMapScreen.swift', import.meta.url), 'utf8');
 const pins = readFileSync(new URL('../Sources/TideCurrent/DemoBayMap.swift', import.meta.url), 'utf8');
+const app = readFileSync(new URL('../Sources/TideCurrent/TideCurrentApp.swift', import.meta.url), 'utf8');
 
 function value(source, pattern) {
   const match = source.match(pattern);
@@ -36,11 +37,13 @@ for (const device of devices) {
     // Allow three lines for spot tide and two for the reference name and current.
     const readings = headlineLine + 3 * captionLine + 2 * captionLine + 2 * readingGap;
     const slider = track + captionLine;
+    const legendGap = value(map, /VStack\(alignment: \.leading, spacing: (\d+)\) \{\s*adjustableTrack/);
+    const sliderAndLegend = slider + legendGap + captionLine;
     const gap = constant('mapSectionSpacing');
-    const wind = value(map, /Label\("\\\(batch\.sourceName\)の予報情報"[^\n]+\)\s*\.frame\(minHeight: (\d+)\)/);
+    const wind = value(app, /Label\("\\\(batch\.sourceName\)の予報情報"[^\n]+\)\s*\.frame\(minHeight: (\d+)\)/);
     const mapTop = constant('topPadding') + header + constant('sectionSpacing');
     const row = /HStackLayout\(alignment: \.center, spacing: Self\.mapSectionSpacing\)/.test(map)
-      ? Math.max(readings, slider) : readings + gap + slider;
+      ? Math.max(readings, sliderAndLegend) : readings + gap + sliderAndLegend;
     const pin = value(pins, /static let size: CGFloat = (\d+)/);
     const clearance = pin + value(map, /let landmarkClearance = CurrentMapPin\.size \+ (\d+)/);
     const panelPadding = [...map.slice(map.indexOf('.overlay(alignment: .topLeading)'), map.indexOf('private var mapWindCredit'))
@@ -57,7 +60,7 @@ for (const device of devices) {
     const mapHeight = Math.max(minimum, available);
     const mapBottom = mapTop + mapHeight;
     const rowTop = mapBottom + gap;
-    const sliderTop = rowTop + (row - slider) / 2;
+    const sliderTop = rowTop + (row - sliderAndLegend) / 2;
     const rowBottom = rowTop + row;
     const footerTop = rowBottom + gap;
     const contentBottom = footerTop + wind + credit + bottomPadding;
@@ -106,6 +109,35 @@ test('run 47203119323 legacy layout in window coordinates (calibrated to XCTest 
     assert.ok(Math.abs(mapBottom - observedBottom) <= 2);
     assert.ok(sliderTop < mapBottom);
   }
+});
+
+test('map credits leave a scrollable gutter after the last line', () => {
+  assert.ok(constant('creditBottomPadding') >= 24);
+  assert.match(map, /ScrollView \{[\s\S]+?\.padding\(\.bottom, Self\.creditBottomPadding\)\s*\}\s*\.background/);
+  const footer = map.slice(map.indexOf('private var mapFooter'), map.indexOf('private var mapWindCredit'));
+  assert.match(footer, /MSILPredictionCredit[\s\S]+?\.fixedSize\(horizontal: false, vertical: true\)/);
+});
+
+test('slider legend shares the time marks and each consecutive slack period draws one stroke', () => {
+  const slider = map.slice(map.indexOf('private struct CurrentHourSlider'), map.indexOf('struct CurrentMapPreview'));
+  assert.match(slider, /adjustableTrack\s+if !marks\.isEmpty \{ timeBarLegend \}/);
+  assert.match(slider, /Text\("潮止まり"\) \} icon: \{ MapTimeSymbol\.slack\.icon \}/);
+  assert.match(slider, /Text\("転流"\) \} icon: \{ MapTimeSymbol\.turn\.icon \}/);
+  assert.match(slider, /guard !slackHours\.contains\(start - 1\) else \{ return nil \}[\s\S]+?while slackHours\.contains\(end \+ 1\)/);
+  assert.match(slider, /ForEach\(slackRuns,[\s\S]+?Capsule\(\)[\s\S]+?ForEach\(marks\.filter\(\\\.isTurn\)\)[\s\S]+?MapTimeSymbol\.turn\.icon/);
+});
+
+test('home slack time has its own line and a nonbreaking space before the time', () => {
+  const current = app.slice(app.indexOf('private struct HomeCurrentLine'), app.indexOf('private struct FishingSpotSections'));
+  assert.match(current, /String\(format: "次の潮止まり %02d:%02d", hour, minute\)/);
+  assert.match(current, /VStack\(alignment: \.leading,[^\n]+\{\s*Text\(reading\)\s*if let slack \{\s*Text\(slack\.replacingOccurrences\(of: " ", with: "\\u\{00A0\}"\)\)/);
+});
+
+test('visible tide event labels include the event kind in measured bands outside the plot', () => {
+  const chart = app.slice(app.indexOf('private struct TideDayChart'), app.indexOf('private struct CurrentSection'));
+  assert.match(chart, /TideChartLabelBand\([\s\S]+?Text\("現在"\)[\s\S]+?eventLabels\(highs\)[\s\S]+?tidePlot\(events:[^\n]+\s*if !lows\.isEmpty \{\s*TideChartLabelBand\([\s\S]+?eventLabels\(lows\)/);
+  assert.match(chart, /private func eventLabels[\s\S]+?let kind = event\.kind == \.high \? "満潮" : "干潮"\s*Text\("\\\(kind\) \\\(clock\(event\.minute\)\) \\\(Int\(event\.heightCm\.rounded\(\)\)\)cm"\)/);
+  assert.match(chart, /let sizes = subviews\.map \{ \$0\.sizeThatFits[\s\S]+?TideChartLabelPlacement\.frames\(minutes: minutes, sizes: sizes, width: width\)/);
 });
 
 test('the Swift layout gives the map the height remaining after measuring the other rows', () => {

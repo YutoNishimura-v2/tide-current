@@ -18,7 +18,6 @@ struct CurrentMapScreen: View {
     @State private var hour = PaidPredictions.calendar.component(.hour, from: ScreenshotDemo.referenceTime)
     @State private var isPlaying = false
     @State private var showsUpgrade = false
-    @State private var showsWindSource = false
     @State private var result: DayResult?
     @State private var retry = 0
     @State private var tideResult: TideResult?
@@ -68,7 +67,7 @@ struct CurrentMapScreen: View {
     private static let sectionSpacing: CGFloat = 4
     private static let mapSectionSpacing: CGFloat = 4
     private static let topPadding: CGFloat = 4
-    private static let creditBottomPadding: CGFloat = 16
+    private static let creditBottomPadding: CGFloat = 24
     private static let mapMinimumHeight: CGFloat = 540
     private static let tideColumnWidth: CGFloat = 150
     fileprivate static let landmarkClearance = CurrentMapPin.size + 30
@@ -300,8 +299,10 @@ struct CurrentMapScreen: View {
             if let spot { spotTideReading(for: spot) }
             if let reference {
                 let current = reference.speedKt == 0 ? "潮止まり・0 ノット" : currentArrowLabel(reference)
-                Text("\(area?.name ?? "潮流")基準点 \(current)")
+                let station = "\(area?.name ?? "潮流")基準点"
+                Text("\(station)\n\(current.replacingOccurrences(of: " ノット", with: "\u{00A0}ノット"))")
                     .font(.caption.monospacedDigit())
+                    .accessibilityLabel("\(station) \(current)")
                     .accessibilityIdentifier("map-selected-current")
             }
         }
@@ -360,31 +361,9 @@ struct CurrentMapScreen: View {
         let day = PaidPredictions.day(date)
         if windResult?.key == loadKey, let batch = windResult?.batch,
            batch.wind(for: day, hour: hour) != nil {
-            Button {
+            WindForecastInfo(batch: batch, day: day, foreground: captionColor,
+                             identifier: "map-wind-source") {
                 isPlaying = false
-                showsWindSource = true
-            } label: {
-                Label("\(batch.sourceName)の予報情報", systemImage: "info.circle")
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .font(.caption2)
-            .foregroundStyle(captionColor)
-            .accessibilityIdentifier("map-wind-source")
-            .sheet(isPresented: $showsWindSource) {
-                NavigationStack {
-                    ScrollView {
-                        windCredit(for: batch, day: day, foreground: captionColor)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding()
-                    }
-                    .navigationTitle("予報情報")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        Button("閉じる") { showsWindSource = false }
-                    }
-                }
             }
         }
     }
@@ -655,7 +634,29 @@ private struct CurrentHourSlider: View {
     private var selectedMark: CurrentMapDay.Mark? { marks.first { $0.hour == hour } }
 
     var body: some View {
-        adjustableTrack
+        VStack(alignment: .leading, spacing: 2) {
+            adjustableTrack
+            if !marks.isEmpty { timeBarLegend }
+        }
+    }
+
+    private var timeBarLegend: some View {
+        WrappingRow(spacing: 8) {
+            Label { Text("潮止まり") } icon: { MapTimeSymbol.slack.icon }
+            Label { Text("転流") } icon: { MapTimeSymbol.turn.icon }
+        }
+        .font(.caption2)
+        .foregroundStyle(captionColor)
+    }
+
+    private var slackRuns: [ClosedRange<Int>] {
+        let slackHours = Set(marks.filter(\.isSlack).map(\.hour))
+        return slackHours.sorted().compactMap { start in
+            guard !slackHours.contains(start - 1) else { return nil }
+            var end = start
+            while slackHours.contains(end + 1) { end += 1 }
+            return start...end
+        }
     }
 
     private var adjustableTrack: some View {
@@ -691,14 +692,16 @@ private struct CurrentHourSlider: View {
                     Capsule().fill(.secondary).frame(width: 1, height: 10)
                         .position(x: tickPosition(tick, width: width), y: 22)
                 }
-                ForEach(marks) { mark in
+                ForEach(slackRuns, id: \.lowerBound) { run in
+                    let start = tickPosition(run.lowerBound, width: width)
+                    let end = tickPosition(run.upperBound, width: width)
+                    Capsule().fill(Color.blue)
+                        .frame(width: end - start + 6, height: 1.5)
+                        .position(x: (start + end) / 2, y: 6)
+                }
+                ForEach(marks.filter(\.isTurn)) { mark in
                     let x = inset + width * CGFloat(mark.position)
-                    if mark.isSlack {
-                        MapTimeSymbol.slack.icon.font(.system(size: 8, weight: .bold)).position(x: x, y: 6)
-                    }
-                    if mark.isTurn {
-                        MapTimeSymbol.turn.icon.font(.system(size: 7)).position(x: x, y: 38)
-                    }
+                    MapTimeSymbol.turn.icon.font(.system(size: 7)).position(x: x, y: 38)
                 }
                 Circle().fill(Color.accentColor).frame(width: 18, height: 18).position(x: thumb, y: 22)
             }

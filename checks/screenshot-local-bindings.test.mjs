@@ -38,11 +38,14 @@ test('screenshot queries reference identifiers declared in the app', () => {
   const screenshots = swiftSources(new URL('../Tests/TideCurrentScreenshots/', import.meta.url)).join('\n');
   const interpolation = /\\\([^)]+\)/g;
   const normalize = id => id.replace(interpolation, '*');
+  const windInfo = app.slice(app.indexOf('struct WindForecastInfo:'), app.indexOf('func windCredit('));
+  assert.match(windInfo, /\.accessibilityIdentifier\(identifier\)/);
   const declared = new Set([
     ...app.matchAll(/\.accessibilityIdentifier\(\s*"([^"]+)"/g),
     // The map annotation passes its pin and label identifiers into the view builder.
     ...app.matchAll(/landmarkLabel\([^)]*?\bpinID:\s*"([^"]+)"/g),
     ...app.matchAll(/landmarkLabel\([^)]*?\blabelID:\s*"([^"]+)"/g),
+    ...app.matchAll(/WindForecastInfo\([^)]*?\bidentifier:\s*"([^"]+)"/g),
   ].map(match => normalize(match[1])));
   const queried = new Set([
     ...screenshots.matchAll(/\b(?:element|labelledElement)\(\s*"([^"]+)"/g),

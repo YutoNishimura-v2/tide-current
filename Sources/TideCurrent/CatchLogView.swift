@@ -18,9 +18,23 @@ struct CatchLogView: View {
     @State private var exporting = false
     @State private var exportDocument: CatchCSVDocument?
     @State private var exportFailed = false
+    @State private var savedCatchID: PersistentIdentifier?
+
+    private var visibleSavedCatchID: PersistentIdentifier? {
+        guard !adding, let savedCatchID,
+              catches.contains(where: { $0.persistentModelID == savedCatchID }) else { return nil }
+        return savedCatchID
+    }
 
     var body: some View {
-        List {
+        ScrollViewReader { proxy in
+            catchList(proxy)
+        }
+    }
+
+    private func catchList(_ proxy: ScrollViewProxy) -> some View {
+        let highlightedID = visibleSavedCatchID
+        return List {
             catchPatternSection
             if subscriptions.plan == .pro {
                 statisticsSection
@@ -49,7 +63,10 @@ struct CatchLogView: View {
                 Button("最初の釣果を記録する") { adding = true }.frame(minHeight: 44)
             }
             ForEach(catches) { record in
-                catchRow(record)
+                let isNew = highlightedID == record.persistentModelID
+                catchRow(record, isNew: isNew)
+                    .listRowBackground(isNew ? Color.accentColor.opacity(0.15) : nil)
+                    .id(record.persistentModelID)
             }
         }
         .navigationTitle("釣果記録")
@@ -61,7 +78,19 @@ struct CatchLogView: View {
         }
         .sheet(isPresented: $adding) {
             CatchEntryView(table: table, subscriptions: subscriptions, preferredSpot: preferredSpot,
-                           preferredSpotTables: preferredSpotTables)
+                           preferredSpotTables: preferredSpotTables) { id in
+                savedCatchID = id
+            }
+        }
+        .task(id: highlightedID) {
+            guard let highlightedID else { return }
+            proxy.scrollTo(highlightedID, anchor: .center)
+            do {
+                try await Task.sleep(for: .seconds(5))
+                if !Task.isCancelled, savedCatchID == highlightedID { savedCatchID = nil }
+            } catch {
+                return
+            }
         }
         .sheet(isPresented: $showsUpgrade) {
             Paywall(subscriptions: subscriptions, spot: preferredSpot)
@@ -82,7 +111,7 @@ struct CatchLogView: View {
         }
     }
 
-    private func catchRow(_ record: CatchRecord, tideLabel: String? = nil) -> some View {
+    private func catchRow(_ record: CatchRecord, tideLabel: String? = nil, isNew: Bool = false) -> some View {
         NavigationLink {
             CatchDetailView(record: record)
         } label: {
@@ -91,6 +120,11 @@ struct CatchLogView: View {
             } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(record.species)
+                    if isNew {
+                        Label("保存しました", systemImage: "checkmark")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(colorScheme == .dark ? Color("DarkControlLabel") : Color.accentColor)
+                    }
                     Text("\(record.date.formatted(tripDateFormat)) ・ \(record.spotName)")
                         .font(.caption)
                         .foregroundStyle(.secondary)

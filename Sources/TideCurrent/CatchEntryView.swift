@@ -13,6 +13,7 @@ struct CatchEntryView: View {
     @ObservedObject var subscriptions: Subscriptions
     let preferredSpot: MSILTide.Spot?
     let preferredSpotTables: [TideTable]
+    let onSave: (PersistentIdentifier) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
@@ -394,6 +395,7 @@ struct CatchEntryView: View {
         context.insert(record)
         do {
             try context.save()
+            onSave(record.persistentModelID)
             if isPro, !ScreenshotDemo.enabled, let tideIssue {
                 savedWithoutTide = true
                 if case .offline = tideIssue {

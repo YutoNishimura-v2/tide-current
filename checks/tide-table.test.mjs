@@ -101,7 +101,7 @@ test('keeps a catch with missing tide data and aggregates only its available cur
   const entry = readFileSync(new URL('../Sources/TideCurrent/CatchEntryView.swift', import.meta.url), 'utf8');
   assert.match(entry, /return try await MSILTideClient\(\)\.predictions/);
   assert.match(entry, /catch \{\s*tideTable = nil\s*tideIssue = PredictionIssue\(error\)/);
-  assert.match(entry, /context\.insert\(record\)[\s\S]*try context\.save\(\)\s*if isPro, !ScreenshotDemo\.enabled, let tideIssue/);
+  assert.match(entry, /context\.insert\(record\)\s*do \{\s*try context\.save\(\)\s*onSave\(record\.persistentModelID\)\s*if isPro, !ScreenshotDemo\.enabled, let tideIssue/);
   assert.match(entry, /潮汐を取得できませんでした。保存した釣果は記録から確認できます/);
 });
 
