@@ -225,26 +225,34 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(mapViewport.contains(date.frame) && mapViewport.contains(hour.frame))
         XCTAssertLessThanOrEqual(date.frame.maxY, hour.frame.minY)
         assertMapLegend(in: app, viewport: mapViewport)
-        assertReplayWindCredit(element("wind-source-time", in: app), in: app)
         let next = app.buttons["map-next-hour"]
         let reference = element("map-reference-reading", in: app)
+        let selectedCurrent = app.staticTexts["map-selected-current"]
         for selectedHour in 10...12 {
             if selectedHour == 12 {
                 XCTAssertEqual(element("map-slack-marker", in: app).label, "潮止まり")
                 expectExists(reference, in: app, "11:00 map reference reading missing", timeout: 5)
                 XCTAssertTrue(reference.label.contains("0.04 ノット"), reference.label)
                 XCTAssertTrue(map.frame.contains(reference.frame), "11:00 reference reading is outside the map")
+                expectExists(selectedCurrent, in: app, "11:00 current beside the slider missing", timeout: 5)
+                XCTAssertEqual(selectedCurrent.label, reference.label)
                 let arrow = labelledElement("map-current-arrow", containing: "南南東へ 0.58 ノット", in: app)
                 expectExists(arrow, in: app, "11:00 map arrows still show a different prediction", timeout: 5)
             }
             let previousLabel = hour.label
-            tap(next, in: app)
+            if selectedHour == 12 {
+                let x = 16 + (slider.frame.width - 32) * CGFloat(selectedHour) / 23
+                slider.coordinate(withNormalizedOffset: .zero)
+                    .withOffset(CGVector(dx: x, dy: 22)).tap()
+            } else {
+                tap(next, in: app)
+            }
             let selectedTime = String(format: "%02d:00", selectedHour)
             let selected = NSPredicate(format: "identifier == %@ AND label == %@",
                                        "map-hour", "\(selectedTime) 日本時間")
             let updated = app.staticTexts.matching(selected).firstMatch
             // Retry one missed tap only while the previous hour is still selected.
-            if !updated.waitForExistence(timeout: 3), hour.label == previousLabel {
+            if selectedHour < 12, !updated.waitForExistence(timeout: 3), hour.label == previousLabel {
                 tap(next, in: app)
             }
             expectExists(updated, in: app, "Map hour did not advance to \(selectedTime)", timeout: 5)
@@ -265,6 +273,10 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(reference.label.contains("東京湾"), reference.label)
         XCTAssertTrue(reference.label.contains("ノット"), "Expected knot speed in reference reading: \(reference.label)")
         XCTAssertTrue(reference.label.contains("流れなし、0 ノット"), reference.label)
+        let slackCurrent = app.staticTexts.matching(NSPredicate(
+            format: "identifier == %@ AND label == %@", "map-selected-current", "東京湾基準点 潮止まり・0 ノット"
+        )).firstMatch
+        expectExists(slackCurrent, in: app, "No slack current beside the slider after changing the time", timeout: 5)
         XCTAssertTrue(app.staticTexts["仮のデータ"].waitForNonExistence(timeout: 20),
                       "Current map must not show 仮のデータ when live MSIL data is loaded")
         XCTAssertFalse(app.staticTexts["仮のデータ"].exists,
@@ -298,7 +310,9 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertLessThanOrEqual(tide.frame.maxX, slider.frame.minX)
         XCTAssertGreaterThan(tide.frame.maxY, slider.frame.minY)
         XCTAssertLessThan(tide.frame.minY, slider.frame.maxY)
-        XCTAssertGreaterThanOrEqual(element("wind-source-time", in: app).frame.minY, slider.frame.maxY)
+        XCTAssertTrue(mapViewport.contains(slackCurrent.frame))
+        XCTAssertLessThanOrEqual(tide.frame.maxY, slackCurrent.frame.minY)
+        XCTAssertLessThanOrEqual(slackCurrent.frame.maxX, slider.frame.minX)
         assertMapLegend(in: app, viewport: mapViewport)
         XCTAssertGreaterThanOrEqual(map.frame.height, 540)
         XCTAssertTrue(mapViewport.contains(map.frame), "Selected-hour map bottom is clipped: \(map.frame)")
@@ -320,6 +334,13 @@ final class ScreenshotTests: XCTestCase {
             XCTAssertTrue(line.exists && !line.frame.isEmpty && creditViewport.contains(line.frame),
                           "MSIL attribution line is clipped: \(line.label) \(line.frame)")
         }
+        let mapWindSource = app.buttons["map-wind-source"]
+        expectExists(mapWindSource, in: app, "Map wind source button missing", timeout: 5)
+        XCTAssertGreaterThanOrEqual(mapWindSource.frame.minY, max(slider.frame.maxY, slackCurrent.frame.maxY))
+        XCTAssertEqual(mapWindSource.frame.minX, credit[0].frame.minX, accuracy: 2)
+        tap(mapWindSource, in: app)
+        assertReplayWindCredit(element("wind-source-time", in: app), in: app)
+        app.buttons["閉じる"].tap()
         app.navigationBars.buttons.firstMatch.tap()
 
         tap(element("catch-log", in: app), in: app)

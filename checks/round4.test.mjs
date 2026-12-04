@@ -338,9 +338,11 @@ test('map time controls and the selected reference reading sit together beside e
   const map = swiftSource('TideCurrent', 'CurrentMapScreen');
   assert.match(map, /let showsHourControlsOnMap = hasMap && !dynamicTypeSize\.isAccessibilitySize/);
   assert.match(map, /if let hourMarks, !showsHourControlsOnMap \{ hourControls\(marks: hourMarks\) \}\s*if hasMap && dynamicTypeSize\.isAccessibilitySize \{ speedLegend \}/);
-  assert.match(map, /mapReading\(prediction, overlayMarks: showsHourControlsOnMap \? hourMarks : nil\)\s*timeControls\(hourMarks: hourMarks\)/);
+  assert.match(map, /let prediction = current\?\.batch\?\.predictions\.first \{ \$0\.time == slot \}\s*let reference = prediction\.flatMap/);
+  assert.match(map, /mapReading\(prediction, reference: reference, overlayMarks: showsHourControlsOnMap \? hourMarks : nil\)\s*timeControls\(hourMarks: hourMarks, reference: reference\)/);
   assert.match(map, /AnyLayout\(VStackLayout\(alignment: \.leading, spacing: Self\.mapSectionSpacing\)\)\s*: AnyLayout\(HStackLayout\(alignment: \.center, spacing: Self\.mapSectionSpacing\)\)/);
-  assert.match(map, /controlsLayout \{\s*if plan == \.pro, let fishingSpot \{\s*spotTideReading\(for: fishingSpot\)[\s\S]+?\}\s*if let hourMarks \{\s*CurrentHourSlider\(hour: \$hour, marks: hourMarks, captionColor: captionColor\)/);
+  assert.match(map, /controlsLayout \{\s*if plan == \.pro \{\s*selectedTimeReading\(spot: fishingSpot, reference: reference\)[\s\S]+?\}\s*if let hourMarks \{\s*CurrentHourSlider\(hour: \$hour, marks: hourMarks, captionColor: captionColor\)/);
+  assert.match(map, /if let spot \{ spotTideReading\(for: spot\) \}\s*if let reference \{\s*let current = reference\.speedKt == 0 \? "潮止まり・0 ノット" : currentArrowLabel\(reference\)[\s\S]+?\.accessibilityIdentifier\("map-selected-current"\)/);
   assert.match(map, /\.overlay\(alignment: \.topLeading\) \{\s*VStack\(alignment: \.leading, spacing: 2\) \{\s*if let overlayMarks \{\s*hourControls\(marks: overlayMarks\)/);
   assert.match(map, /DatePicker\("予測日", selection: \$date, displayedComponents: \.date\)[\s\S]+?\.accessibilityIdentifier\("map-date"\)/);
   assert.match(map, /Text\("\\\(time\) 日本時間"\)\s*\.font\(\.headline\.monospacedDigit\(\)\)\s*\.accessibilityIdentifier\("map-hour"\)/);
@@ -427,13 +429,20 @@ test('the bay map keeps wind and MSIL attribution after the complete controls ro
   const map = swiftSource('TideCurrent', 'CurrentMapScreen');
   const app = swiftSource('TideCurrent', 'TideCurrentApp');
   assert.match(map, /CurrentHourSlider\([^\n]+\) \{ isPlaying = false \}\s*\}\s*\}\s*\.fixedSize\(horizontal: false, vertical: true\)/);
-  assert.match(map, /mapReading\(prediction,[^\n]+\)\s*timeControls\(hourMarks: hourMarks\)\s*VStack\(alignment: \.leading, spacing: 0\) \{ mapWindCredit \}\s*MSILPredictionCredit\(spacing: 0\)\s*\.fixedSize\(horizontal: false, vertical: true\)/);
+  assert.match(map, /mapReading\(prediction,[^\n]+\)\s*timeControls\(hourMarks: hourMarks, reference: reference\)\s*mapFooter/);
+  assert.match(map, /private var mapFooter: some View \{\s*VStack\(alignment: \.leading, spacing: 0\) \{\s*mapWindCredit\s*MSILPredictionCredit\(spacing: 0\)\s*\}\s*\.frame\(maxWidth: \.infinity, alignment: \.leading\)/);
+  assert.match(map, /\.padding\(\.bottom, Self\.creditBottomPadding\)/);
   assert.match(app, /struct MSILPredictionCredit: View \{\s*var spacing: CGFloat = 4\s*var body: some View \{\s*VStack\(alignment: \.leading, spacing: spacing\)/);
 });
 
 test('map slider has intermediate ticks and keeps hour changes available at accessibility sizes', () => {
   const map = swiftSource('TideCurrent', 'CurrentMapScreen');
   assert.match(map, /private let ticks = \[6, 12, 18\]/);
+  assert.match(map, /markerLabel\("潮止まり", symbol: \.slack,/);
+  assert.match(map, /markerLabel\("転流", symbol: \.turn,/);
+  assert.match(map, /func markerLabel\([\s\S]+?\} icon: \{\s*symbol\.icon/);
+  assert.match(map, /if mark\.isSlack \{\s*MapTimeSymbol\.slack\.icon/);
+  assert.match(map, /if mark\.isTurn \{\s*MapTimeSymbol\.turn\.icon/);
   assert.match(map, /ForEach\(ticks, id: \\.self\) \{ tick in\s*Text\("\\\(tick\)時"\)/);
   assert.match(map, /ViewThatFits\(in: \.horizontal\) \{\s*HStack\(spacing: 6\) \{\s*forecastDatePicker[\s\S]+?VStack\(alignment: \.leading, spacing: 4\) \{\s*forecastDatePicker\s*if showsPlayback \{ playbackButtons \}/);
   assert.match(map, /VStack\(spacing: 0\) \{\s*track\s*tickLabels\s*\}\s*\.accessibilityElement\(children: \.ignore\)\s*\.accessibilityLabel\("予測時刻"\)\s*\.accessibilityIdentifier\("map-time-slider"\)/);
@@ -472,8 +481,9 @@ test('shared light and dark capture verifies the selected map time and reference
   const firstStep = new Date(start).getUTCHours() + 1;
   assert.ok(mapFlow.includes(`for selectedHour in ${firstStep}...${target.getUTCHours()} {`),
     'Assert every hour from the start of the replay through +3h');
-  assert.match(mapFlow, /tap\(next, in: app\)\s*let selectedTime = String\(format: "%02d:00", selectedHour\)\s*let selected = NSPredicate\(format: "identifier == %@ AND label == %@",\s*"map-hour", "[^"\n]+"\)\s*let updated = app\.staticTexts\.matching\(selected\)\.firstMatch[\s\S]+?expectExists\(updated, in: app,[^\n]+\)\s*\}/,
-    'Wait for each +1h tap to reach its expected hour before sending the next tap');
+  assert.match(mapFlow, /if selectedHour == 12 \{[\s\S]+?slider\.coordinate[\s\S]+?\.tap\(\)\s*\} else \{\s*tap\(next, in: app\)\s*\}[\s\S]+?expectExists\(updated, in: app,[^\n]+\)\s*\}/);
+  assert.match(mapFlow, /XCTAssertEqual\(selectedCurrent\.label, reference\.label\)/);
+  assert.match(mapFlow, /"map-selected-current", "東京湾基準点 潮止まり・0 ノット"[\s\S]+?expectExists\(slackCurrent,[^\n]+/);
   assert.match(mapFlow, /XCTAssertTrue\(reference\.label\.contains\("基準点"\)/);
   assert.match(mapFlow, /XCTAssertTrue\(reference\.label\.contains\("ノット"\)/);
   assert.match(mapFlow, /expectExists\(element\("current-map-view", in: app\), in: app,/);
@@ -511,7 +521,7 @@ test('dark action and map caption text have at least 4.5:1 contrast on their ren
   assert.match(map, /colorScheme == \.dark \? Color\("DarkMapCaption"\) : \.secondary/);
   assert.match(map, /let captionBackground = Color\(uiColor: \.systemBackground\)/);
   assert.match(map, /\.background\(captionBackground\)\s*\.accessibilityIdentifier\("current-map-scroll"\)/);
-  assert.match(map, /windCredit\(for: batch, day: day, foreground: captionColor\)\s*\.padding\(\.horizontal, 8\)\s*\.padding\(\.vertical, 4\)\s*\.background\(captionBackground, in:/);
+  assert.match(map, /\.font\(\.caption2\)\s*\.foregroundStyle\(captionColor\)\s*\.accessibilityIdentifier\("map-wind-source"\)[\s\S]+?windCredit\(for: batch, day: day, foreground: captionColor\)/);
   assert.match(home, /func windCredit\([^\n]+foreground: Color[^\n]+\{[\s\S]+?\.font\(\.caption2\)\s*\.foregroundStyle\(foreground\)/);
   assert.match(map, /CurrentHourSlider\(hour: \$hour, marks: hourMarks, captionColor: captionColor\)/);
   assert.match(map, /private var tickLabels:[\s\S]+?\.font\(\.caption\.monospacedDigit\(\)\)\s*\.foregroundStyle\(captionColor\)/);

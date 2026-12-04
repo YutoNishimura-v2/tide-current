@@ -75,6 +75,7 @@ test('hourly map readings update outside the MapReader content closure', () => {
   // projection only. The SwiftUI sibling takes the current forecast on every update.
   assert.match(code, /MapReader \{ proxy in\s*map[\s\S]*?\n {16}\}\s*if let projection \{\s*mapSymbols\(using: projection\.proxy, size: geometry\.size\)/);
   assert.match(code, /GeometryReader \{ viewport in\s*let day[\s\S]*?let slot = [^\r\n]+, hour\)\s*let prediction = [^\r\n]+\.time == slot/);
-  assert.match(source, /liveMap\(points: prediction\.points, reference: point\)/);
+  assert.match(source, /mapReading\(prediction, reference: reference,[^\r\n]+\s+timeControls\(hourMarks: hourMarks, reference: reference\)/);
+  assert.match(source, /liveMap\(points: prediction\.points, reference: reference\)/);
   assert.match(source, /Text\(title\)[\s\S]*?\.accessibilityElement\(children: \.ignore\)\s*\.accessibilityLabel\(title\)\s*\.accessibilityIdentifier\("map-reference-reading"\)/);
 });

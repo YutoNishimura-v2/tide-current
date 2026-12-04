@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const map = readFileSync(new URL('../Sources/TideCurrent/CurrentMapScreen.swift', import.meta.url), 'utf8');
-const app = readFileSync(new URL('../Sources/TideCurrent/TideCurrentApp.swift', import.meta.url), 'utf8');
 const pins = readFileSync(new URL('../Sources/TideCurrent/DemoBayMap.swift', import.meta.url), 'utf8');
 
 function value(source, pattern) {
@@ -26,24 +25,22 @@ const inlineNavigation = 44;
 // Conservative default-size line boxes for the SwiftUI text that has no fixed frame.
 const headlineLine = 22;
 const captionLine = 16;
-const caption2Line = 14;
 const footnoteLine = 17;
 
 for (const device of devices) {
-  test(`${device.name} fits the map, selected tide, slider and wind credit`, (t) => {
+  test(`${device.name} fits the map and the full selected-time controls row`, (t) => {
     const viewport = device.height - device.topSafeArea - inlineNavigation - device.bottomSafeArea;
     const header = value(map, /private var forecastDatePicker:[\s\S]+?\.frame\(minHeight: (\d+)\)/);
     const track = value(map, /private var track:[\s\S]+?\.frame\(height: (\d+)\)/);
-    const tide = headlineLine + value(map, /let time = String\(format: "%02d:00", hour\)\s*return VStack\(alignment: \.leading, spacing: (\d+)\)/)
-      + 2 * captionLine;
+    const readingGap = value(map, /let time = String\(format: "%02d:00", hour\)\s*return VStack\(alignment: \.leading, spacing: (\d+)\)/);
+    // Allow three lines for spot tide and two for the reference name and current.
+    const readings = headlineLine + 3 * captionLine + 2 * captionLine + 2 * readingGap;
     const slider = track + captionLine;
     const gap = constant('mapSectionSpacing');
-    const wind = Math.max(3 * caption2Line,
-      value(app, /Link\(source, destination: batch\.sourceURL\)[\s\S]+?\.frame\(minHeight: (\d+)\)/))
-      + 2 * value(map, /windCredit\(for: batch, day: day, foreground: captionColor\)[\s\S]+?\.padding\(\.vertical, (\d+)\)/);
+    const wind = value(map, /Label\("\\\(batch\.sourceName\)の予報情報"[^\n]+\)\s*\.frame\(minHeight: (\d+)\)/);
     const mapTop = constant('topPadding') + header + constant('sectionSpacing');
     const row = /HStackLayout\(alignment: \.center, spacing: Self\.mapSectionSpacing\)/.test(map)
-      ? Math.max(tide, slider) : tide + gap + slider;
+      ? Math.max(readings, slider) : readings + gap + slider;
     const pin = value(pins, /static let size: CGFloat = (\d+)/);
     const clearance = pin + value(map, /let landmarkClearance = CurrentMapPin\.size \+ (\d+)/);
     const panelPadding = [...map.slice(map.indexOf('.overlay(alignment: .topLeading)'), map.indexOf('private var mapWindCredit'))
@@ -56,23 +53,23 @@ for (const device of devices) {
     const minimum = Math.max(constant('mapMinimumHeight'), landmarkMinimum);
     const credit = 3 * footnoteLine;
     const bottomPadding = constant('creditBottomPadding');
-    const available = viewport - mapTop - 3 * gap - row - wind - credit - bottomPadding;
+    const available = viewport - mapTop - 2 * gap - row - wind - credit - bottomPadding;
     const mapHeight = Math.max(minimum, available);
     const mapBottom = mapTop + mapHeight;
     const rowTop = mapBottom + gap;
     const sliderTop = rowTop + (row - slider) / 2;
-    const windBottom = rowTop + row + gap + wind;
-    const creditTop = windBottom + gap;
-    const contentBottom = creditTop + credit + bottomPadding;
+    const rowBottom = rowTop + row;
+    const footerTop = rowBottom + gap;
+    const contentBottom = footerTop + wind + credit + bottomPadding;
     const contentWidth = device.width - 2 * value(map, /\.padding\(\.horizontal, (\d+)\)\s*\.padding\(\.top, Self\.topPadding\)/);
     const sliderWidth = contentWidth - constant('tideColumnWidth') - gap;
     const trackInset = value(map, /private let inset: CGFloat = (\d+)/);
-    t.diagnostic(`viewport=${viewport}, map=${mapHeight}, map bottom=${mapBottom}, slider top=${sliderTop}, wind bottom=${windBottom}, MSIL scroll=${Math.max(0, contentBottom - viewport)} pt`);
+    t.diagnostic(`viewport=${viewport}, map=${mapHeight}, map bottom=${mapBottom}, slider top=${sliderTop}, controls bottom=${rowBottom}, footer scroll=${Math.max(0, contentBottom - viewport)} pt`);
     assert.ok(mapHeight >= 540);
     assert.ok(rowTop >= mapBottom && sliderTop >= mapBottom);
     // The narrowest gap is from 18h to 23h. Reserve 26 pt per default caption tick.
     assert.ok((sliderWidth - 2 * trackInset) * 5 / 23 >= 26, 'Time tick labels would collide');
-    assert.ok(windBottom <= viewport, 'Map controls and the wind credit must fit before scrolling');
+    assert.ok(rowBottom <= viewport, 'The complete map controls must fit before scrolling');
     // The existing screenshot flow scrolls once from the side gutter for the MSIL credit.
     assert.ok(contentBottom - viewport <= viewport * (0.94 - 0.72), 'MSIL credit is too far below the viewport');
     assert.ok(bottomPadding >= 12, 'MSIL credit needs the screenshot test’s bottom inset');
@@ -114,6 +111,7 @@ test('run 47203119323 legacy layout in window coordinates (calibrated to XCTest 
 test('the Swift layout gives the map the height remaining after measuring the other rows', () => {
   assert.match(map, /GeometryReader \{ viewport in[\s\S]+?ScrollView \{[\s\S]+?BayMapLayout\(\s*availableHeight: viewport\.size\.height - Self\.topPadding - Self\.creditBottomPadding,\s*minimumMapHeight: max\(Self\.mapMinimumHeight, landmarkMinimum\)/);
   assert.match(map, /private let mapIndex = 1/);
+  assert.match(map, /\{\s*header\s*mapReading\([^\n]+\)\s*timeControls\(hourMarks: hourMarks, reference: reference\)\s*mapFooter\s*\}/);
   assert.match(map, /index == mapIndex \? 0 : subviews\[index\]\.sizeThatFits\(intrinsic\)\.height/);
   assert.match(map, /let intrinsic = ProposedViewSize\(width: width, height: nil\)/);
   assert.match(map, /let remaining = availableHeight - heights\.reduce\(0, \+\) - gaps\s*heights\[mapIndex\] = max\(minimumMapHeight, remaining\)/);
@@ -128,16 +126,16 @@ test('the Swift layout gives the map the height remaining after measuring the ot
   const header = 60;
   const wind = 52;
   const credit = 51;
-  const normalControls = 60;
-  const exactFit = minimum + header + normalControls + wind + credit + 4 * gap;
+  const normalControls = 106;
+  const exactFit = minimum + header + normalControls + wind + credit + 3 * gap;
   for (const { viewport, controls, expectedMap, expectedScroll } of [
     { viewport: exactFit, controls: normalControls, expectedMap: minimum, expectedScroll: 0 },
     { viewport: exactFit + 100, controls: normalControls, expectedMap: minimum + 100, expectedScroll: 0 },
-    { viewport: exactFit + 100, controls: 130, expectedMap: minimum + 30, expectedScroll: 0 },
+    { viewport: exactFit + 100, controls: normalControls + 70, expectedMap: minimum + 30, expectedScroll: 0 },
     { viewport: exactFit - 1, controls: normalControls, expectedMap: minimum, expectedScroll: 1 },
-    { viewport: exactFit - 120, controls: 130, expectedMap: minimum, expectedScroll: 190 },
+    { viewport: exactFit - 120, controls: normalControls + 70, expectedMap: minimum, expectedScroll: 190 },
   ]) {
-    const reserved = header + controls + wind + credit + 4 * gap;
+    const reserved = header + controls + wind + credit + 3 * gap;
     const mapHeight = Math.max(minimum, viewport - reserved);
     const mapBottom = header + gap + mapHeight;
     const sliderTop = mapBottom + gap;
