@@ -323,15 +323,20 @@ test('normal home tide and time-of-day highlights use the emphasis color, with r
   assert.match(catchEntry, /if showsSizeMessage \{\s*Text\("サイズを入力してください"\)\s*\.font\(\.footnote\)\s*\.foregroundStyle\(\.red\)/);
 });
 
-test('home tide, slack, and selected hour text reach 4.5:1 in both appearances', t => {
+test('home tide and map time legend text reach 4.5:1 in both appearances', t => {
   const app = swiftSource('TideCurrent', 'TideCurrentApp');
-  const palette = app.match(/private enum TideCardColors \{[\s\S]+?\n\}/)?.[0];
+  const map = swiftSource('TideCurrent', 'CurrentMapScreen');
+  const palette = app.match(/enum TideCardColors \{[\s\S]+?\n\}/)?.[0];
   assert.ok(palette, 'Expected the rendered tide card palette');
   assert.match(app, /Text\(displayText\)[\s\S]+?\.foregroundStyle\(TideCardColors\.blueText\)/);
   assert.match(app, /Text\(slack\.replacingOccurrences[^\n]+\s*\.foregroundStyle\(TideCardColors\.grayText\)/);
   assert.match(app, /\.foregroundStyle\(isNow \? TideCardColors\.blueText : \.secondary\)/);
   assert.match(app, /\.background\(isNow \? TideCardColors\.selectedHour : Color\.clear,/);
   assert.match(app, /TideDayChart\([\s\S]+?\)\s*\.listRowBackground\(TideCardColors\.card\)/);
+  assert.match(app, /let kind = event\.kind == \.high \? "満潮" : "干潮"[\s\S]+?\.foregroundStyle\(event\.kind == \.high \? TideCardColors\.blueText : Color\.teal\)/);
+  assert.match(app, /struct MSILPredictionCredit[\s\S]+?Text\("航海には使用しないでください。"\)[\s\S]+?\.foregroundStyle\(TideCardColors\.grayText\)/);
+  assert.match(map, /let captionBackground = Color\(uiColor: \.systemBackground\)/);
+  assert.match(map, /private var timeBarLegend:[\s\S]+?Text\("潮止まり"\)[\s\S]+?Text\("転流"\)[\s\S]+?\.foregroundStyle\(TideCardColors\.grayText\)/);
   assert.match(app, /else if let currentLine \{\s*currentLine\s*\.listRowBackground\(TideCardColors\.card\)/);
   assert.match(app, /"hourly-wind-pro-offer"[\s\S]+?\.listRowBackground\(TideCardColors\.card\)/);
 
@@ -347,12 +352,18 @@ test('home tide, slack, and selected hour text reach 4.5:1 in both appearances',
     assert.ok(match, `Missing light and dark colors for ${name}`);
     return [name, { light: luminance(Number(match[1])), dark: luminance(Number(match[2])) }];
   }));
+  // The slider is in the scroll view below MapKit, on UIKit's system background.
+  tokens.mapBackground = { light: luminance(0xFFFFFF), dark: luminance(0x000000) };
+  tokens.elevatedMapBackground = { light: luminance(0xFFFFFF), dark: luminance(0x1C1C1E) };
   for (const appearance of ['light', 'dark']) {
     for (const [label, foreground, background] of [
       ['current tide', 'blueText', 'card'],
+      ['high tide', 'blueText', 'card'],
       ['slack', 'grayText', 'card'],
       ['selected hour on card', 'blueText', 'card'],
       ['selected hour on highlight', 'blueText', 'selectedHour'],
+      ['map time legend and disclaimer', 'grayText', 'mapBackground'],
+      ['map time legend and disclaimer (elevated)', 'grayText', 'elevatedMapBackground'],
     ]) {
       const text = tokens[foreground][appearance];
       const surface = tokens[background][appearance];
@@ -383,7 +394,7 @@ test('map time controls and the selected reference reading sit together beside e
   assert.match(map, /mapReading\(prediction, reference: reference, overlayMarks: showsHourControlsOnMap \? hourMarks : nil\)\s*timeControls\(hourMarks: hourMarks, reference: reference\)/);
   assert.match(map, /AnyLayout\(VStackLayout\(alignment: \.leading, spacing: Self\.mapSectionSpacing\)\)\s*: AnyLayout\(HStackLayout\(alignment: \.center, spacing: Self\.mapSectionSpacing\)\)/);
   assert.match(map, /controlsLayout \{\s*if plan == \.pro \{\s*selectedTimeReading\(spot: fishingSpot, reference: reference\)[\s\S]+?\}\s*if let hourMarks \{\s*CurrentHourSlider\(hour: \$hour, marks: hourMarks, captionColor: captionColor\)/);
-  assert.match(map, /if let spot \{ spotTideReading\(for: spot\) \}\s*if let reference \{\s*let current = reference\.speedKt == 0 \? "潮止まり・0 ノット" : currentArrowLabel\(reference\)[\s\S]+?\.accessibilityIdentifier\("map-selected-current"\)/);
+  assert.match(map, /if let spot \{ spotTideReading\(for: spot\) \}\s*if let reference \{\s*let current = currentArrowLabel\(reference\)[\s\S]+?\.accessibilityIdentifier\("map-selected-current"\)/);
   assert.match(map, /\.overlay\(alignment: \.topLeading\) \{\s*VStack\(alignment: \.leading, spacing: 2\) \{\s*if let overlayMarks \{\s*hourControls\(marks: overlayMarks\)/);
   assert.match(map, /DatePicker\("予測日", selection: \$date, displayedComponents: \.date\)[\s\S]+?\.accessibilityIdentifier\("map-date"\)/);
   assert.match(map, /Text\("\\\(time\) 日本時間"\)\s*\.font\(\.headline\.monospacedDigit\(\)\)\s*\.accessibilityIdentifier\("map-hour"\)/);
@@ -648,6 +659,25 @@ test('paywall purchase button is a high-contrast filled primary button pinned be
   for (const state of ['monthly', 'trial-ineligible', 'trial-checking']) {
     assert.ok(uiTest.includes(`"paywall-${state}"`));
     assert.ok(exporter.includes(`"paywall-${state}":`));
+  }
+});
+
+test('the new map and large-text scenes are captured and indexed in both appearances', () => {
+  const screenshots = readFileSync(new URL('../Tests/TideCurrentScreenshots/ScreenshotTests.swift', import.meta.url), 'utf8');
+  const exporter = readFileSync(new URL('../scripts/export-ci-shots.py', import.meta.url), 'utf8');
+  const standard = screenshots.slice(screenshots.indexOf('private func captureScreens'));
+  const large = screenshots.slice(screenshots.indexOf('func testAccessibilityXLScreens'),
+    screenshots.indexOf('func testCatchSizePresetsWrapAtDefaultAndLargerTextSizes'));
+  assert.match(large, /for appearance in \["light", "dark"\][\s\S]+?UICTContentSizeCategoryAccessibilityXL/);
+  assert.match(exporter, /APPEARANCES = \("light", "dark"\)/);
+  for (const [source, scenes] of [
+    [standard, ['map-scroll-end', 'map-flowing-current']],
+    [large, ['home-accessibility-xl', 'map-accessibility-xl']],
+  ]) {
+    for (const scene of scenes) {
+      assert.ok(source.includes(`capture("${scene}", appearance: appearance)`), scene);
+      assert.ok(exporter.includes(`"${scene}":`), scene);
+    }
   }
 });
 

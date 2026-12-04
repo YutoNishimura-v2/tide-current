@@ -248,7 +248,8 @@ test('live and preview map arrows expose an individual Japanese direction and sp
   assert.match(map, /TokyoBayCurrentMap\([\s\S]+?points: points,/);
   assert.match(map, /private func mapArrow[\s\S]+?\.accessibilityElement\(children: \.ignore\)\s*\.accessibilityLabel\(currentArrowLabel\(point\)\)/);
   assert.doesNotMatch(map, /func currentArrow\(/);
-  assert.match(app, /func currentArrowLabel[\s\S]+?"北"[\s\S]+?"西北西"[\s\S]+?if point\.speedKt == 0 \{ return "流れなし、0 ノット" \}[\s\S]+?return "\\\(directions\[index\]\)へ \\\(speed\) ノット"/);
+  assert.match(app, /func currentArrowLabel[\s\S]+?"北"[\s\S]+?"西北西"[\s\S]+?if point\.speedKt == 0 \{ return "潮止まり・0 ノット" \}[\s\S]+?return "\\\(directions\[index\]\)へ \\\(speed\) ノット"/);
+  assert.doesNotMatch(app + map, /流れなし/);
 });
 
 test('current and tide readings display the provider credit and disclaimer alongside the values', () => {

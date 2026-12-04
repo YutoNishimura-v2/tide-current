@@ -67,7 +67,7 @@ struct CurrentMapScreen: View {
     private static let sectionSpacing: CGFloat = 4
     private static let mapSectionSpacing: CGFloat = 4
     private static let topPadding: CGFloat = 4
-    private static let creditBottomPadding: CGFloat = 24
+    private static let creditBottomPadding: CGFloat = 40
     private static let mapMinimumHeight: CGFloat = 540
     private static let tideColumnWidth: CGFloat = 150
     fileprivate static let landmarkClearance = CurrentMapPin.size + 30
@@ -298,7 +298,7 @@ struct CurrentMapScreen: View {
                 .accessibilityIdentifier("map-hour")
             if let spot { spotTideReading(for: spot) }
             if let reference {
-                let current = reference.speedKt == 0 ? "潮止まり・0 ノット" : currentArrowLabel(reference)
+                let current = currentArrowLabel(reference)
                 let station = "\(area?.name ?? "潮流")基準点"
                 Text("\(station)\n\(current.replacingOccurrences(of: " ノット", with: "\u{00A0}ノット"))")
                     .font(.caption.monospacedDigit())
@@ -646,7 +646,7 @@ private struct CurrentHourSlider: View {
             Label { Text("転流") } icon: { MapTimeSymbol.turn.icon }
         }
         .font(.caption2)
-        .foregroundStyle(captionColor)
+        .foregroundStyle(TideCardColors.grayText)
     }
 
     private var slackRuns: [ClosedRange<Int>] {

@@ -121,9 +121,12 @@ struct CatchLogView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(record.species)
                     if isNew {
-                        Label("保存しました", systemImage: "checkmark")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(colorScheme == .dark ? Color("DarkControlLabel") : Color.accentColor)
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            Image(systemName: "checkmark").accessibilityHidden(true)
+                            Text("保存しました")
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(colorScheme == .dark ? Color("DarkControlLabel") : Color.accentColor)
                     }
                     Text("\(record.date.formatted(tripDateFormat)) ・ \(record.spotName)")
                         .font(.caption)

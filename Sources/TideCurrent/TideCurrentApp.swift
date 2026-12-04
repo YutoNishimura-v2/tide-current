@@ -863,7 +863,7 @@ private struct TideScreen: View {
     }
 }
 
-private enum TideCardColors {
+enum TideCardColors {
     static let card = adaptive(light: 0xFFFFFF, dark: 0x1C1C1E)
     static let blueText = adaptive(light: 0x005BB8, dark: 0x71B6FF)
     static let grayText = adaptive(light: 0x595959, dark: 0xB3B3B8)
@@ -893,7 +893,7 @@ private struct UnifiedTideCurrentSection: View {
     let onOpenPaywall: () -> Void
 
     @ScaledMetric(relativeTo: .caption2) private var slotWidth: CGFloat = 56
-    @ScaledMetric(relativeTo: .caption2) private var windSlotWidth: CGFloat = 48
+    @ScaledMetric(relativeTo: .caption2) private var windSlotWidth: CGFloat = 52
     @ScaledMetric(relativeTo: .caption2) private var textRowHeight: CGFloat = 16
     private let rowSpacing: CGFloat = 4
     private let columnPadding: CGFloat = 6
@@ -1049,7 +1049,7 @@ private struct UnifiedTideCurrentSection: View {
                     windDirection.map { "、風 \($0) \(String(format: "%.1f", wind.speedMs))メートル毎秒" }
                 } ?? ""
                 let turn = row?.isTurn == true ? "、転流" : ""
-                let slack = row?.isSlack == true ? "、潮止まり" : ""
+                let slack = row?.isSlack == true && row?.point.speedKt != 0 ? "、潮止まり" : ""
                 VStack(spacing: rowSpacing) {
                     Text(String(format: "%02d時", hour))
                         .font(.caption2.monospacedDigit())
@@ -1074,9 +1074,11 @@ private struct UnifiedTideCurrentSection: View {
                     Color.clear.frame(height: textRowHeight)
                         .overlay {
                             if let row, row.isTurn || row.isSlack {
-                                Text(row.isTurn ? "転流" : "潮止")
+                                Text(row.isSlack ? "潮止まり" : "転流")
                                     .font(.caption2)
-                                    .foregroundStyle(row.isTurn ? Color.orange : Color.blue)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                                    .foregroundStyle(row.isSlack ? TideCardColors.blueText : Color.orange)
                             }
                         }
                     Text(height.map { "\(Int($0.rounded())) \(tideTrend ?? "")" } ?? "—")
@@ -1183,7 +1185,7 @@ private struct WeatherSection: View {
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                 if let wave = day.wave {
-                                    Text("波：\(wave)")
+                                    Text("波：\(displayWave(wave))")
                                 }
                             }
                             .font(.footnote)
@@ -1233,11 +1235,11 @@ private struct WeatherSection: View {
                                     .accessibilityAddTraits(.isHeader)
                                     .padding(.top, spotWind == nil ? 0 : 4)
                                 if let wave = day.wave, !wave.isEmpty {
-                                    Text("波 \(wave)")
+                                    Text("波 \(displayWave(wave))")
                                         .font(forecastDay == tideDay ? .subheadline.weight(.semibold) : .subheadline)
                                 } else if let waveDay = forecast.days.first(where: { $0.wave?.isEmpty == false }),
                                           let wave = waveDay.wave {
-                                    Text("\(targetDate(waveDay.date)) 波 \(wave)")
+                                    Text("\(targetDate(waveDay.date)) 波 \(displayWave(wave))")
                                         .font(.subheadline)
                                 }
                                 if !day.weather.isEmpty {
@@ -1289,6 +1291,18 @@ private struct WeatherSection: View {
                 Text(area.areaName)
             }
         }
+    }
+
+    private func displayWave(_ wave: String) -> String {
+        let ascii = wave.unicodeScalars.map { scalar -> String in
+            switch scalar.value {
+            case 0xFF10...0xFF19: return String(scalar.value - 0xFF10)
+            case 0xFF0E: return "."
+            default: return String(scalar)
+            }
+        }.joined()
+        return ascii.replacingOccurrences(of: #"([0-9])\s*メートル"#, with: "$1\u{00A0}m",
+                                          options: .regularExpression)
     }
 
     private func targetDate(_ date: Date) -> String {
@@ -1558,7 +1572,7 @@ private struct TideDayChart: View {
             let kind = event.kind == .high ? "満潮" : "干潮"
             Text("\(kind) \(clock(event.minute)) \(Int(event.heightCm.rounded()))cm")
                 .font(.caption2.monospacedDigit())
-                .foregroundStyle(event.kind == .high ? Color.blue : Color.teal)
+                .foregroundStyle(event.kind == .high ? TideCardColors.blueText : Color.teal)
         }
     }
 
@@ -1630,6 +1644,7 @@ private struct CurrentSection: View {
                             currentReading(row.point)
                             if row.isSlack {
                                 Text("潮止まり").font(.caption).foregroundStyle(.secondary)
+                                    .accessibilityHidden(row.point.speedKt == 0)
                             }
                             if row.isTurn {
                                 Text("転流").font(.caption).foregroundStyle(.secondary)
@@ -2094,7 +2109,7 @@ struct MSILPredictionCredit: View {
             Text("航海には使用しないでください。")
         }
         .font(.footnote)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(TideCardColors.grayText)
     }
 }
 
@@ -2108,7 +2123,7 @@ func currentArrowLabel(_ point: MSILCurrent.Point) -> String {
     let directions = ["北", "北北東", "北東", "東北東", "東", "東南東", "南東", "南南東",
                       "南", "南南西", "南西", "西南西", "西", "西北西", "北西", "北北西"]
     let index = Int((point.direction / 22.5).rounded()) % directions.count
-    if point.speedKt == 0 { return "流れなし、0 ノット" }
+    if point.speedKt == 0 { return "潮止まり・0 ノット" }
     let speed = currentSpeedText(point.speedKt)
     return "\(directions[index])へ \(speed) ノット"
 }

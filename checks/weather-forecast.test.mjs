@@ -217,15 +217,33 @@ test('Home weather card labels JMA values and hourly wind with their own dates',
   assert.match(appSwift, /WeatherSection\([\s\S]*?tideDay: selectedDay/);
   const card = appSwift.match(/private struct WeatherSection: View \{[\s\S]+?\n\}/)[0];
   const summary = card.slice(card.indexOf('} label: {'), card.indexOf('"weather-card"'));
-  assert.match(summary, /if selectedWave == nil \{\s*Text\("選択日の波予報はありません"\)[\s\S]+?Text\("波 \\\(wave\)"\)/);
-  assert.match(summary, /else if let waveDay = forecast\.days\.first\(where: \{ \$0\.wave\?\.isEmpty == false \}\),\s*let wave = waveDay\.wave \{\s*Text\("\\\(targetDate\(waveDay\.date\)\) 波 \\\(wave\)"\)\s*\.font\(\.subheadline\)/);
+  assert.match(summary, /if selectedWave == nil \{\s*Text\("選択日の波予報はありません"\)[\s\S]+?Text\("波 \\\(displayWave\(wave\)\)"\)/);
+  assert.match(summary, /else if let waveDay = forecast\.days\.first\(where: \{ \$0\.wave\?\.isEmpty == false \}\),\s*let wave = waveDay\.wave \{\s*Text\("\\\(targetDate\(waveDay\.date\)\) 波 \\\(displayWave\(wave\)\)"\)\s*\.font\(\.subheadline\)/);
   assert.match(card, /windBatch\?\.wind\(for: tideDay, hour: hour\)[\s\S]*?Text\("\\\(targetDate\(now\)\) \\\(hour\)時の予報・\\\(windBatch\.sourceName\)"\)[\s\S]*?Text\("\\\(spotName\)の風：/);
-  assert.match(card, /let date = JMAWeatherForecast\.targetDateLabel\(day\.date, comparedToTideDay: tideDay\)\s*Text\("\\\(date\) \\\(area\.areaName\)・気象庁"\)[\s\S]*?Text\("波 \\\(wave\)"\)[\s\S]*?Text\(day\.weather\)[\s\S]*?Text\("降水確率 [\s\S]*?Text\(day\.wind\)/);
+  assert.match(card, /let date = JMAWeatherForecast\.targetDateLabel\(day\.date, comparedToTideDay: tideDay\)\s*Text\("\\\(date\) \\\(area\.areaName\)・気象庁"\)[\s\S]*?Text\("波 \\\(displayWave\(wave\)\)"\)[\s\S]*?Text\(day\.weather\)[\s\S]*?Text\("降水確率 [\s\S]*?Text\(day\.wind\)/);
   assert.match(card, /forecast\.pops\.first\(where: \{\s*PaidPredictions\.day\(\$0\.date\) == forecastDay/);
   assert.equal([...card.matchAll(/comparedToTideDay: tideDay/g)].length, 1);
   assert.match(jmaSwift, /let targetDay = PaidPredictions\.day\(date\)[\s\S]*?targetDay == tideDay \? "" : "（別の日の予報）"/);
-  // JMA text must not be rewritten or converted in WeatherSection.
+  // Raw JMA values remain available to consumers outside the display formatter.
   assert.doesNotMatch(appSwift, /forecast\.todayWave[^}]*replacingOccurrences|forecast\.todayWeather[^}]*replacingOccurrences/);
+});
+
+test('the wave display uses ASCII digits and a decimal dot with a nonbreaking space before m', () => {
+  const app = readRepoFile('Sources/TideCurrent/TideCurrentApp.swift');
+  const formatter = app.match(/private func displayWave[\s\S]+?\n    \}/)?.[0];
+  assert.ok(formatter);
+  const digits = formatter.match(/case (0x[\dA-F]+)\.\.\.(0x[\dA-F]+): return String\(scalar\.value - (0x[\dA-F]+)\)/);
+  const dot = formatter.match(/case (0x[\dA-F]+): return "(\.)"/);
+  const unit = formatter.match(/of: #"(.*?)"#, with: "(.*?)",/);
+  assert.ok(digits && dot && unit);
+  const unitReplacement = unit[2].replace(String.raw`\u{00A0}`, '\u00A0');
+  const display = wave => Array.from(wave, char => {
+    const scalar = char.codePointAt(0);
+    if (scalar >= Number(digits[1]) && scalar <= Number(digits[2])) return String(scalar - Number(digits[3]));
+    return scalar === Number(dot[1]) ? dot[2] : char;
+  }).join('').replace(new RegExp(unit[1], 'gu'), unitReplacement);
+  assert.equal(display('０．５メートル'), '0.5\u00A0m');
+  assert.equal(display('０．５メートル　後　１メートル'), '0.5\u00A0m　後　1\u00A0m');
 });
 
 test('ScreenshotDemo supports -screenshot-pro and ScreenshotTests captures hourly-wind in light and dark', () => {
@@ -240,7 +258,7 @@ test('ScreenshotDemo supports -screenshot-pro and ScreenshotTests captures hourl
   const screenshotTests = readRepoFile('Tests/TideCurrentScreenshots/ScreenshotTests.swift');
   assert.match(screenshotTests, /"-screenshot-pro"/);
   assert.match(screenshotTests, /capture\("hourly-wind", appearance: appearance\)/);
-  assert.match(screenshotTests, /weatherCard\.label\.contains\("波 ０．５メートル"\)/);
+  assert.match(screenshotTests, /weatherCard\.label[^\n]+\.contains\("波 0\.5 m"\)/);
 
   const exportScript = readRepoFile('scripts/export-ci-shots.py');
   assert.match(exportScript, /"hourly-wind":/);
@@ -285,7 +303,7 @@ test('Hourly and map layouts avoid clipping at 390pt', () => {
   assert.match(appSwift, /Label\("横にスクロール", systemImage: "arrow\.left\.and\.right"\)/);
   assert.match(appSwift, /private var hourlyStrip:[\s\S]*?\.scrollTargetLayout\(\)/);
   assert.match(appSwift, /String\(format: "%\.1fm\/s", windRow\.speedMs\)\)\s*\.font\(\.caption2\.monospacedDigit\(\)\)\s*\.foregroundStyle\(\.secondary\)\s*\.padding\(\.horizontal, 2\)/);
-  assert.match(appSwift, /@ScaledMetric\(relativeTo: \.caption2\) private var windSlotWidth: CGFloat = 48/);
+  assert.match(appSwift, /@ScaledMetric\(relativeTo: \.caption2\) private var windSlotWidth: CGFloat = 52/);
   assert.match(appSwift, /\.minimumScaleFactor\(0\.7\)\s*\.padding\(\.horizontal, 2\)\s*\.containerRelativeFrame\(\.horizontal\)[\s\S]*?let minimumWidth = showsWindRows \? windSlotWidth : slotWidth\s*let visibleCount = max\(1, floor\(width \/ minimumWidth\)\)\s*return width \/ visibleCount/);
 
   const mapSwift = readRepoFile('Sources/TideCurrent/CurrentMapScreen.swift');
@@ -338,7 +356,8 @@ test('hourly columns reserve the same event row for turns, slack water, and unma
   const strip = source.match(/private var hourlyStrip: some View \{[\s\S]+?\.scrollTargetLayout\(\)/)?.[0];
   assert.ok(strip);
   assert.match(source, /@ScaledMetric\(relativeTo: \.caption2\) private var textRowHeight: CGFloat = \d+/);
-  assert.match(strip, /Color\.clear\.frame\(height: textRowHeight\)\s*\.overlay \{\s*if let row, row\.isTurn \|\| row\.isSlack \{\s*Text\(row\.isTurn \? "転流" : "潮止"\)/);
+  assert.match(strip, /Color\.clear\.frame\(height: textRowHeight\)\s*\.overlay \{\s*if let row, row\.isTurn \|\| row\.isSlack \{\s*Text\(row\.isSlack \? "潮止まり" : "転流"\)\s*\.font\(\.caption2\)\s*\.lineLimit\(1\)\s*\.minimumScaleFactor\(0\.8\)/);
+  assert.doesNotMatch(strip, /"潮止"/);
   assert.match(strip, /Text\(height\.map[\s\S]+?\.frame\(height: textRowHeight\)/);
 });
 

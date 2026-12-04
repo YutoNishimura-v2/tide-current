@@ -112,7 +112,7 @@ test('run 47203119323 legacy layout in window coordinates (calibrated to XCTest 
 });
 
 test('map credits leave a scrollable gutter after the last line', () => {
-  assert.ok(constant('creditBottomPadding') >= 24);
+  assert.ok(constant('creditBottomPadding') >= 40);
   assert.match(map, /ScrollView \{[\s\S]+?\.padding\(\.bottom, Self\.creditBottomPadding\)\s*\}\s*\.background/);
   const footer = map.slice(map.indexOf('private var mapFooter'), map.indexOf('private var mapWindCredit'));
   assert.match(footer, /MSILPredictionCredit[\s\S]+?\.fixedSize\(horizontal: false, vertical: true\)/);

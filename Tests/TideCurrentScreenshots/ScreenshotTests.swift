@@ -14,6 +14,49 @@ final class ScreenshotTests: XCTestCase {
     }
 
     @MainActor
+    func testAccessibilityXLScreens() {
+        continueAfterFailure = false
+        for appearance in ["light", "dark"] {
+            let app = XCUIApplication()
+            app.launchArguments = [
+                "-screenshot-demo", "-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP",
+                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"
+            ]
+            if appearance == "dark" { app.launchArguments.append("-screenshot-dark") }
+            app.launch()
+            defer { app.terminate() }
+
+            expectExists(element("tide-chart", in: app), in: app, "Large-text tide chart missing", timeout: 40)
+            let homeCurrent = element("home-current-line", in: app)
+            reveal(homeCurrent, in: app) { app.swipeUp(velocity: .slow) }
+            XCTAssertTrue(homeCurrent.label.contains("次の潮止まり 12:00"), homeCurrent.label)
+            let window = app.windows.firstMatch.frame
+            XCTAssertTrue(window.contains(homeCurrent.frame), "Large-text home current reading is clipped")
+            capture("home-accessibility-xl", appearance: appearance)
+
+            tap(app.buttons["current-map"], in: app)
+            let scroll = app.scrollViews["current-map-scroll"]
+            let map = element("current-map-view", in: app)
+            let reading = app.staticTexts["map-selected-current"]
+            let slider = element("map-time-slider", in: app)
+            expectExists(scroll, in: app, "Large-text map viewport missing", timeout: 5)
+            expectExists(map, in: app, "Large-text map missing", timeout: 20)
+            expectExists(reading, in: app, "Large-text current reading missing", timeout: 5)
+            expectExists(slider, in: app, "Large-text time slider missing", timeout: 5)
+            let viewport = scroll.frame.intersection(window)
+            for _ in 0..<5 {
+                if viewport.contains(reading.frame) && viewport.contains(slider.frame) { break }
+                scrollMapDown(scroll)
+            }
+            XCTAssertTrue(viewport.contains(reading.frame) && viewport.contains(slider.frame),
+                          "Large-text map controls are clipped")
+            XCTAssertLessThanOrEqual(reading.frame.maxY, slider.frame.minY)
+            XCTAssertLessThanOrEqual(map.frame.maxY, reading.frame.minY)
+            capture("map-accessibility-xl", appearance: appearance)
+        }
+    }
+
+    @MainActor
     func testCatchSizePresetsWrapAtDefaultAndLargerTextSizes() {
         continueAfterFailure = false
         for (category, launchValue) in [
@@ -149,7 +192,7 @@ final class ScreenshotTests: XCTestCase {
 
         let weatherCard = element("weather-card", in: app)
         reveal(weatherCard) { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(weatherCard.label.contains("波 ０．５メートル"),
+        XCTAssertTrue(weatherCard.label.replacingOccurrences(of: "\u{00A0}", with: " ").contains("波 0.5 m"),
                       "Expected JMA wave text on weather card: \(weatherCard.label)")
         XCTAssertTrue(weatherCard.label.contains("晴れ"),
                       "Expected JMA weather text on weather card: \(weatherCard.label)")
@@ -189,7 +232,7 @@ final class ScreenshotTests: XCTestCase {
         expectExists(countdown, in: app, "Current countdown missing", timeout: 5)
         XCTAssertEqual(countdown.label, "次の潮止まりまで 3時間")
         capture("current-detail", appearance: appearance)
-        for (time, speed, slack) in [("11:00", "0.04 ノット", false), ("12:00", "流れなし、0 ノット", true)] {
+        for (time, speed, slack) in [("11:00", "0.04 ノット", false), ("12:00", "潮止まり・0 ノット", true)] {
             let row = labelledElement("current-reading", containing: time, in: app)
             reveal(row) { app.swipeUp(velocity: .slow) }
             XCTAssertTrue(row.label.contains(speed), row.label)
@@ -238,8 +281,14 @@ final class ScreenshotTests: XCTestCase {
                 XCTAssertTrue(map.frame.contains(reference.frame), "11:00 reference reading is outside the map")
                 expectExists(selectedCurrent, in: app, "11:00 current beside the slider missing", timeout: 5)
                 XCTAssertEqual(selectedCurrent.label, reference.label)
+                XCTAssertNotNil(selectedCurrent.label.range(
+                    of: #"[北東南西]{1,3}へ 0\.04 ノット"#, options: .regularExpression
+                ), selectedCurrent.label)
+                XCTAssertTrue(mapViewport.contains(selectedCurrent.frame))
+                XCTAssertLessThanOrEqual(selectedCurrent.frame.maxX, slider.frame.minX)
                 let arrow = labelledElement("map-current-arrow", containing: "南南東へ 0.58 ノット", in: app)
                 expectExists(arrow, in: app, "11:00 map arrows still show a different prediction", timeout: 5)
+                capture("map-flowing-current", appearance: appearance)
             }
             let previousLabel = hour.label
             if selectedHour == 12 {
@@ -274,7 +323,7 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(reference.label.contains("基準点"), "Expected reference reading: \(reference.label)")
         XCTAssertTrue(reference.label.contains("東京湾"), reference.label)
         XCTAssertTrue(reference.label.contains("ノット"), "Expected knot speed in reference reading: \(reference.label)")
-        XCTAssertTrue(reference.label.contains("流れなし、0 ノット"), reference.label)
+        XCTAssertTrue(reference.label.contains("潮止まり・0 ノット"), reference.label)
         let slackCurrent = app.staticTexts.matching(NSPredicate(
             format: "identifier == %@ AND label == %@", "map-selected-current", "東京湾基準点 潮止まり・0 ノット"
         )).firstMatch
@@ -343,6 +392,15 @@ final class ScreenshotTests: XCTestCase {
         tap(mapWindSource, in: app)
         assertReplayWindCredit(element("wind-source-time", in: app), in: app)
         app.buttons["閉じる"].tap()
+        for _ in 0..<2 { scrollMapDown(mapScroll) }
+        let disclaimerBottom = credit[2].frame.maxY
+        scrollMapDown(mapScroll)
+        XCTAssertEqual(credit[2].frame.maxY, disclaimerBottom, accuracy: 2,
+                       "Map content should stop moving at the scroll end")
+        XCTAssertTrue(credit.allSatisfy { !$0.frame.isEmpty && mapViewport.contains($0.frame) })
+        XCTAssertGreaterThanOrEqual(mapViewport.maxY - credit[2].frame.maxY, 32,
+                                    "The last disclaimer needs visible space below it at scroll end")
+        capture("map-scroll-end", appearance: appearance)
         app.navigationBars.buttons.firstMatch.tap()
 
         tap(element("catch-log", in: app), in: app)
@@ -538,7 +596,7 @@ final class ScreenshotTests: XCTestCase {
         expectExists(scrollCue, in: app, "Hourly strip scroll cue missing", timeout: 2)
         XCTAssertTrue(scrollCue.isHittable, "The scroll cue must be visible alongside the hourly strip")
         for (adjacentHour, expectedSpeed) in [
-            (11, "0.04 ノット"), (12, "流れなし、0 ノット"), (13, "0.03 ノット")
+            (11, "0.04 ノット"), (12, "潮止まり・0 ノット"), (13, "0.03 ノット")
         ] {
             let slot = element("hourly-slot-\(adjacentHour)", in: app)
             expectExists(slot, in: app, "Hourly strip slot \(adjacentHour) missing", timeout: 2)
@@ -565,7 +623,7 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(forecastViewport.contains(datedWeatherCard.frame), "Forecast dates must fit in the screenshot")
         XCTAssertTrue(currentSlot.isHittable, "Hourly wind must remain visible above the forecast")
         capture("hourly-wind", appearance: appearance)
-        let label = datedWeatherCard.label
+        let label = datedWeatherCard.label.replacingOccurrences(of: "\u{00A0}", with: " ")
         let otherDay = "12月1日（別の日の予報）"
         XCTAssertEqual(label.components(separatedBy: "別の日の予報").count, 2, label)
         guard let missingWave = label.range(of: "選択日の波予報はありません"),
@@ -577,7 +635,7 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertLessThan(missingWave.lowerBound, spotDate.lowerBound)
         XCTAssertLessThan(spotDate.lowerBound, spotWind.lowerBound)
         XCTAssertLessThan(spotWind.lowerBound, regionalDate.lowerBound)
-        for reading in ["波 ０．５メートル", "晴れ", "降水確率", "南の風　後　北の風", "東京地方"] {
+        for reading in ["波 0.5 m", "晴れ", "降水確率", "南の風　後　北の風", "東京地方"] {
             XCTAssertTrue(label[regionalDate.upperBound...].contains(reading), label)
         }
     }
@@ -705,6 +763,14 @@ final class ScreenshotTests: XCTestCase {
         add(shot)
         // xcodebuild shows only the failure message, so the tree travels inside it (bounded).
         XCTFail("\(message) on screen '\(screenTitle)'\napp.debugDescription:\n\(String(tree.prefix(30_000)))")
+    }
+
+    @MainActor
+    private func scrollMapDown(_ scroll: XCUIElement) {
+        // The gutter keeps the gesture away from MapKit and the time slider.
+        let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.94))
+        let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.48))
+        start.press(forDuration: 0.05, thenDragTo: end)
     }
 
     @MainActor
