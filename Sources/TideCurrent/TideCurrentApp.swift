@@ -242,8 +242,10 @@ private struct TideScreen: View {
                                 windBatch: activeWindBatch,
                                 isPro: subscriptions.plan == .pro
                             )
+                            .listRowBackground(TideCardColors.card)
                         } else if let currentLine {
                             currentLine
+                                .listRowBackground(TideCardColors.card)
                         }
                         forecastUpgradeButton
                     }
@@ -676,13 +678,13 @@ private struct TideScreen: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(countdown)
                     .font(.title2.weight(.bold).monospacedDigit())
-                    .accessibilityIdentifier("tide-countdown")
                 if !isToday {
                     Text("選択日の0時から（日本時間）").font(.caption).foregroundStyle(.secondary)
                 }
             }
             .padding(.vertical, 2)
             .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("tide-countdown")
         } else if tideStatus?.key != tideKey && !ScreenshotDemo.enabled {
             ProgressView("満潮・干潮を読み込み中")
         } else {
@@ -861,6 +863,22 @@ private struct TideScreen: View {
     }
 }
 
+private enum TideCardColors {
+    static let card = adaptive(light: 0xFFFFFF, dark: 0x1C1C1E)
+    static let blueText = adaptive(light: 0x005BB8, dark: 0x71B6FF)
+    static let grayText = adaptive(light: 0x595959, dark: 0xB3B3B8)
+    static let selectedHour = adaptive(light: 0xEBF3FB, dark: 0x233247)
+
+    private static func adaptive(light: UInt32, dark: UInt32) -> Color {
+        Color(uiColor: UIColor { traits in
+            let rgb = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: CGFloat((rgb >> 16) & 255) / 255,
+                           green: CGFloat((rgb >> 8) & 255) / 255,
+                           blue: CGFloat(rgb & 255) / 255, alpha: 1)
+        })
+    }
+}
+
 private struct UnifiedTideCurrentSection: View {
     let spot: MSILTide.Spot
     let day: String
@@ -973,6 +991,7 @@ private struct UnifiedTideCurrentSection: View {
                         .accessibilityIdentifier("hourly-wind-pro-offer")
                     }
                 }
+                .listRowBackground(TideCardColors.card)
             }
         }
     }
@@ -992,11 +1011,11 @@ private struct UnifiedTideCurrentSection: View {
                 .accessibilityHidden(true)
             Text("潮位（cm）").frame(height: textRowHeight)
             if showsWindRows {
-                Text("風向\n（吹いてくる方角）")
+                Text("風向（来る方角）\n矢印は進む先")
                     .multilineTextAlignment(.trailing)
                     .lineLimit(2)
                     .frame(height: windDirectionHeight)
-                    .accessibilityLabel("風向（吹いてくる方角）")
+                    .accessibilityLabel("風向（来る方角）、矢印は進む先")
                     .accessibilityIdentifier("hourly-wind-direction-label")
                 Text("風速（m/s）")
                     .frame(height: textRowHeight)
@@ -1035,7 +1054,7 @@ private struct UnifiedTideCurrentSection: View {
                     Text(String(format: "%02d時", hour))
                         .font(.caption2.monospacedDigit())
                         .fontWeight(isNow ? .bold : .regular)
-                        .foregroundStyle(isNow ? Color.accentColor : .secondary)
+                        .foregroundStyle(isNow ? TideCardColors.blueText : .secondary)
                         .frame(height: textRowHeight)
                     Group {
                         if let row {
@@ -1067,15 +1086,15 @@ private struct UnifiedTideCurrentSection: View {
                     if showsWindRows {
                         VStack(spacing: rowSpacing) {
                             if let windRow, let windDirection {
+                                Text(windDirection)
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                    .frame(height: textRowHeight)
                                 Image(systemName: "arrow.down")
                                     .rotationEffect(.degrees(windRow.directionDegrees))
                                     .font(.caption2)
                                     .foregroundStyle(.teal)
                                     .accessibilityHidden(true)
-                                    .frame(height: textRowHeight)
-                                Text(windDirection)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
                                     .frame(height: textRowHeight)
                                 Text(String(format: "%.1fm/s", windRow.speedMs))
                                     .font(.caption2.monospacedDigit())
@@ -1098,7 +1117,7 @@ private struct UnifiedTideCurrentSection: View {
                 }
                 .frame(height: columnHeight, alignment: .top)
                 .padding(.vertical, columnPadding)
-                .background(isNow ? Color.accentColor.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                .background(isNow ? TideCardColors.selectedHour : Color.clear, in: RoundedRectangle(cornerRadius: 6))
                 .contentShape(Rectangle())
                 .id(hour)
                 .accessibilityElement(children: .combine)
@@ -1140,6 +1159,8 @@ private struct WeatherSection: View {
             Section {
                 if let snapshot, !snapshot.forecast.isStale(at: now) {
                     let forecast = snapshot.forecast
+                    let selectedForecast = forecast.days.first { PaidPredictions.day($0.date) == tideDay }
+                    let selectedWave = selectedForecast?.wave.flatMap { $0.isEmpty ? nil : $0 }
                     DisclosureGroup {
                         if snapshot.warnings.isEmpty {
                             Text("発表中の警報・注意報はありません")
@@ -1190,6 +1211,10 @@ private struct WeatherSection: View {
                                         .background(Color.orange.opacity(0.18), in: Capsule())
                                 }
                             }
+                            if selectedWave == nil {
+                                Text("選択日の波予報はありません")
+                                    .font(.subheadline)
+                            }
                             let hour = PaidPredictions.calendar.component(.hour, from: now)
                             let spotWind = PaidPredictions.day(now) == tideDay
                                 ? windBatch?.wind(for: tideDay, hour: hour) : nil
@@ -1200,22 +1225,25 @@ private struct WeatherSection: View {
                                 Text("\(spotName)の風：\(HourlyWind.directionLabel(degrees: wind.directionDegrees)) \(String(format: "%.1f", wind.speedMs))m/s")
                                     .font(.subheadline)
                             }
-                            if let day = forecast.days.first {
+                            if let day = selectedForecast ?? forecast.days.first {
                                 let forecastDay = PaidPredictions.day(day.date)
                                 let date = JMAWeatherForecast.targetDateLabel(day.date, comparedToTideDay: tideDay)
                                 Text("\(date) \(area.areaName)・気象庁")
                                     .font(.caption.weight(.semibold))
                                     .accessibilityAddTraits(.isHeader)
                                     .padding(.top, spotWind == nil ? 0 : 4)
-                                if let wave = forecast.todayWave {
+                                if let wave = day.wave, !wave.isEmpty {
                                     Text("波 \(wave)")
-                                        .font(.title3.weight(.semibold))
+                                        .font(forecastDay == tideDay ? .subheadline.weight(.semibold) : .subheadline)
+                                } else if let waveDay = forecast.days.first(where: { $0.wave?.isEmpty == false }),
+                                          let wave = waveDay.wave {
+                                    Text("\(targetDate(waveDay.date)) 波 \(wave)")
+                                        .font(.subheadline)
                                 }
                                 if !day.weather.isEmpty {
-                                    let leads = forecast.todayWave == nil
                                     Text(day.weather)
-                                        .font(leads ? .title3.weight(.semibold) : .subheadline)
-                                        .foregroundStyle(leads ? Color.primary : Color.secondary)
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
                                 }
                                 if let pop = forecast.pops.first(where: {
                                     PaidPredictions.day($0.date) == forecastDay && !$0.percent.isEmpty
@@ -1323,7 +1351,7 @@ private struct BestFishingWindowLine: View {
     }
 }
 
-/// The selected day's tide curve: 0〜24時 axis, high and low times, slack-water marks, wind change, and the 現在 line for today.
+/// The selected day's tide curve with high and low times, today's 現在 line, and separate current and wind summaries.
 private struct TideDayChart: View {
     let table: TideTable
     let isToday: Bool
@@ -1338,22 +1366,6 @@ private struct TideDayChart: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private var nowHour: Double { Double(max(0, min(1439, referenceMinute))) / 60.0 }
 
-    private struct SlackTurn: Identifiable {
-        let hour: Int
-        let heightCm: Double
-        var id: Int { hour }
-    }
-
-    private var slackTurns: [SlackTurn] {
-        let dayPrefix = table.day.replacingOccurrences(of: "-", with: "")
-        return currentRows.compactMap { row in
-            guard row.isTurn, row.time.hasPrefix(dayPrefix),
-                  let hour = Int(row.time.dropFirst(8).prefix(2)),
-                  let height = table.heightCm(at: hour * 60) else { return nil }
-            return SlackTurn(hour: hour, heightCm: height)
-        }
-    }
-
     private var windSnapshots: [(hour: Int, wind: HourlyWind)] {
         guard isPro, let windBatch, !windBatch.isSample else { return [] }
         return [0, 6, 12, 18].compactMap { hour in
@@ -1363,7 +1375,8 @@ private struct TideDayChart: View {
 
     var body: some View {
         let events = table.dailyHighLow(on: table.day)
-        let turns = slackTurns
+        let nextTurn = isToday ? PaidPredictions.nextTurnToday(in: currentRows, day: table.day,
+                                                              after: referenceMinute) : nil
         let winds = windSnapshots
         VStack(alignment: .leading, spacing: 4) {
             if isToday, let currentHeight = table.heightCm(at: referenceMinute) {
@@ -1374,26 +1387,21 @@ private struct TideDayChart: View {
                     : "現在 \(Int(currentHeight.rounded()))cm \(trendLabel)"
                 Text(displayText)
                     .font(.subheadline.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(TideCardColors.blueText)
                     .accessibilityLabel(displayText)
                     .accessibilityIdentifier("current-tide-level")
             }
             if let currentLine {
                 currentLine
             }
-            chart(events: events, slackTurns: turns, winds: winds)
-            if !turns.isEmpty {
+            chart(events: events, winds: winds)
+            if let nextTurn {
                 HStack(spacing: 4) {
                     Image(systemName: "diamond.fill")
                         .foregroundStyle(Color.orange)
                         .accessibilityHidden(true)
-                    if isToday, let next = PaidPredictions.nextTurnToday(in: currentRows, day: table.day,
-                                                                       after: referenceMinute) {
-                        Text("次の転流 \(displayHourMinute(next.time))")
-                            .foregroundStyle(.primary)
-                    } else {
-                        Text("転流").foregroundStyle(.secondary)
-                    }
+                    Text("次の転流 \(displayHourMinute(nextTurn.time))")
+                        .foregroundStyle(.primary)
                 }
                 .font(.caption2)
                 .accessibilityElement(children: .combine)
@@ -1417,7 +1425,7 @@ private struct TideDayChart: View {
                     }
                 }
                 .font(.caption2.monospacedDigit())
-                .padding(.top, turns.isEmpty ? 0 : 4)
+                .padding(.top, nextTurn == nil ? 0 : 4)
             }
             if dynamicTypeSize.isAccessibilitySize {
                 ForEach(events, id: \.minute) { event in
@@ -1428,7 +1436,7 @@ private struct TideDayChart: View {
         }
     }
 
-    private func chart(events: [TideTable.Event], slackTurns: [SlackTurn], winds: [(hour: Int, wind: HourlyWind)]) -> some View {
+    private func chart(events: [TideTable.Event], winds: [(hour: Int, wind: HourlyWind)]) -> some View {
         let readings = table.hourly.map { (minute: $0.minute, height: $0.heightCm) }
             + events.map { (minute: $0.minute, height: $0.heightCm) }
         let heights = readings.map { $0.height }
@@ -1444,7 +1452,6 @@ private struct TideDayChart: View {
             lowest.map { "最低 \(spokenTide($0.minute, $0.height))" }
         ].compactMap { $0 }
         let turns = events.map { "\($0.kind == .high ? "満潮" : "干潮") \(spokenTide($0.minute, $0.heightCm))" }
-            + slackTurns.map { "転流 \($0.hour)時" }
             + winds.map { "風速 \($0.hour)時、秒速 \(String(format: "%.1f", $0.wind.speedMs))メートル" }
         let showsEventLabels = !dynamicTypeSize.isAccessibilitySize
         let highs = showsEventLabels ? events.filter { $0.kind == .high } : []
@@ -1467,7 +1474,7 @@ private struct TideDayChart: View {
                 }
                 .padding(.leading, plotLeadingInset)
             }
-            tidePlot(events: events, slackTurns: slackTurns, yMin: yMin, yMax: yMax)
+            tidePlot(events: events, yMin: yMin, yMax: yMax)
             if !lows.isEmpty {
                 TideChartLabelBand(minutes: lows.map(\.minute), nearestPlotAtBottom: false) {
                     eventLabels(lows)
@@ -1485,7 +1492,7 @@ private struct TideDayChart: View {
         }
     }
 
-    private func tidePlot(events: [TideTable.Event], slackTurns: [SlackTurn], yMin: Double, yMax: Double) -> some View {
+    private func tidePlot(events: [TideTable.Event], yMin: Double, yMax: Double) -> some View {
         Chart {
             ForEach(table.hourly, id: \.minute) { reading in
                 AreaMark(x: .value("時刻", Double(reading.minute) / 60),
@@ -1502,17 +1509,6 @@ private struct TideDayChart: View {
                 PointMark(x: .value("時刻", Double(event.minute) / 60),
                           y: .value("潮位", event.heightCm))
                     .foregroundStyle(event.kind == .high ? Color.blue : Color.teal)
-            }
-            ForEach(slackTurns) { turn in
-                PointMark(x: .value("時刻", Double(turn.hour)),
-                          y: .value("潮位", turn.heightCm))
-                    .symbol {
-                        // Leave the time aligned with the curve and move the diamond toward the plot interior.
-                        Image(systemName: "diamond.fill")
-                            .font(.system(size: 9))
-                            .foregroundStyle(Color.orange)
-                            .offset(y: turn.heightCm >= (yMin + yMax) / 2 ? 14 : -14)
-                    }
             }
             if isToday {
                 RuleMark(x: .value("現在", nowHour))
@@ -1736,24 +1732,22 @@ private struct HomeCurrentLine: View {
     let nextSlack: Date?
 
     var body: some View {
-        let reading = "潮流 \(currentArrowLabel(point))"
+        let reading = "東京湾基準点の潮流 \(currentArrowLabel(point))"
         let slack = nextSlack.map { date in
             let hour = PaidPredictions.calendar.component(.hour, from: date)
             let minute = PaidPredictions.calendar.component(.minute, from: date)
             return String(format: "次の潮止まり %02d:%02d", hour, minute)
         }
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-            if point.speedKt > 0 {
-                currentDirectionIcon(point)
-            }
-            Text(reading)
+        Group {
             if let slack {
-                Text(slack).foregroundStyle(.secondary)
+                let slackText = Text(slack).foregroundColor(TideCardColors.grayText)
+                Text("\(reading)・\(slackText)")
+            } else {
+                Text(reading)
             }
         }
         .font(.footnote.monospacedDigit())
-        .lineLimit(1)
-        .minimumScaleFactor(0.7)
+        .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
         .accessibilityLabel([reading, slack].compactMap { $0 }.joined(separator: "、"))
         .accessibilityIdentifier("home-current-line")

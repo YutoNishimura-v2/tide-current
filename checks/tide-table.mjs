@@ -56,7 +56,10 @@ export function nextTideCountdown(table, followingDay, nowMinute) {
   const hours = Math.floor(remaining / 60);
   const minutes = remaining % 60;
   const duration = hours > 0 ? hours + '時間' + minutes + '分' : minutes + '分';
-  return '次の' + (event.kind === 'high' ? '満潮' : '干潮') + 'まで ' + duration;
+  const hour = String(Math.floor(event.minute / 60)).padStart(2, '0');
+  const minute = String(event.minute % 60).padStart(2, '0');
+  const time = `${dayOffset ? '明日 ' : ''}${hour}:${minute}`;
+  return `次の${event.kind === 'high' ? '満潮' : '干潮'} ${time}（あと${duration}）`;
 }
 
 function validLocation(location) {

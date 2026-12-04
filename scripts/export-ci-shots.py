@@ -15,6 +15,7 @@ SCREENS = {
     "map-plus-3h": "潮流マップ（3時間後）",
     "catch-log": "釣果記録",
     "catch-entry": "釣果の入力",
+    "catch-log-saved": "24 cmの釣果を保存した一覧",
     "paywall": "有料プラン",
     "paywall-monthly": "有料プラン（月額選択）",
     "paywall-trial-ineligible": "有料プラン（無料体験の対象外）",

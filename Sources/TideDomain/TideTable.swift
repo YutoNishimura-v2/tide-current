@@ -142,7 +142,9 @@ public struct TideTable: Sendable {
         let hours = remaining / 60
         let minutes = remaining % 60
         let duration = hours > 0 ? "\(hours)時間\(minutes)分" : "\(minutes)分"
-        return "次の\(event.kind == .high ? "満潮" : "干潮")まで \(duration)"
+        let clock = String(format: "%02d:%02d", event.minute / 60, event.minute % 60)
+        let time = remaining + nowMinute >= 1440 ? "明日 \(clock)" : clock
+        return "次の\(event.kind == .high ? "満潮" : "干潮") \(time)（あと\(duration)）"
     }
 
     struct Input: Decodable {

@@ -156,9 +156,9 @@ test('tide countdown labels high and low tides and rolls over to the next calend
     events: [{ minute: 630, kind: 'high' }, { minute: 720, kind: 'low' }],
   };
   const followingDay = { day: '2026-12-01', events: [{ minute: 5, kind: 'high' }] };
-  assert.equal(nextTideCountdown(table, followingDay, 540), '次の満潮まで 1時間30分');
-  assert.equal(nextTideCountdown(table, followingDay, 710), '次の干潮まで 10分');
-  assert.equal(nextTideCountdown(table, followingDay, 1430), '次の満潮まで 15分');
+  assert.equal(nextTideCountdown(table, followingDay, 540), '次の満潮 10:30（あと1時間30分）');
+  assert.equal(nextTideCountdown(table, followingDay, 710), '次の干潮 12:00（あと10分）');
+  assert.equal(nextTideCountdown(table, followingDay, 1430), '次の満潮 明日 00:05（あと15分）');
   assert.equal(nextTideCountdown(table, { ...followingDay, day: '2026-12-02' }, 1430), null);
   assert.equal(nextTideCountdown(table, null, 720), null);
   assert.equal(nextTideCountdown(table, followingDay, -1), null);
@@ -287,10 +287,10 @@ test('screenshot capture finds the current disclosure after taking the unscrolle
 
 test('tide chart and hourly strip identify turn markers and both wind rows', () => {
   const app = swiftSource('TideCurrent', 'TideCurrentApp');
-  assert.match(app, /if !turns\.isEmpty \{\s*HStack\(spacing: 4\) \{\s*Image\(systemName: "diamond.fill"\)\s*\.foregroundStyle\(Color\.orange\)\s*\.accessibilityHidden\(true\)/);
-  assert.match(app, /"chart-slack-legend"\)[\s\S]+?if !winds\.isEmpty \{[\s\S]+?"chart-wind-change"\)[\s\S]+?\.padding\(\.top, turns\.isEmpty \? 0 : 4\)/);
+  assert.match(app, /if let nextTurn \{\s*HStack\(spacing: 4\) \{\s*Image\(systemName: "diamond.fill"\)\s*\.foregroundStyle\(Color\.orange\)\s*\.accessibilityHidden\(true\)/);
+  assert.match(app, /"chart-slack-legend"\)[\s\S]+?if !winds\.isEmpty \{[\s\S]+?"chart-wind-change"\)[\s\S]+?\.padding\(\.top, nextTurn == nil \? 0 : 4\)/);
   assert.match(app, /HStack\(alignment: \.top, spacing: 6\) \{\s*hourlyRowLabels\s*ScrollViewReader \{ proxy in\s*ScrollView\(\.horizontal\) \{\s*hourlyStrip/);
-  assert.match(app, /Text\("風向\\n（吹いてくる方角）"\)[\s\S]+?\.frame\(height: windDirectionHeight\)[\s\S]+?\.accessibilityIdentifier\("hourly-wind-direction-label"\)/);
+  assert.match(app, /Text\("風向（来る方角）\\n矢印は進む先"\)[\s\S]+?\.frame\(height: windDirectionHeight\)[\s\S]+?\.accessibilityIdentifier\("hourly-wind-direction-label"\)/);
   assert.match(app, /Text\("風速（m\/s）"\)\s*\.frame\(height: textRowHeight\)\s*\.accessibilityIdentifier\("hourly-wind-speed-label"\)/);
 });
 
@@ -303,12 +303,12 @@ test('home shows the current card’s prediction and the next turn in the initia
   const beforeHome = uiTest.slice(0, uiTest.indexOf('capture("home", appearance: appearance)'));
   assert.match(app, /func homeCurrentLine[\s\S]+?guard isToday, supportedCurrentArea != nil[\s\S]+?currentRows\(for: spot, batch: visibleNowCurrent\)[\s\S]+?rows\.first\(where: \{ \$0\.time == slot \}\)[\s\S]+?HomeCurrentLine\(point: current\.point, nextSlack: nextSlack\)/);
   const homeLine = app.match(/private struct HomeCurrentLine: View \{[\s\S]+?\n\}/)[0];
-  assert.match(homeLine, /潮流 \\\(currentArrowLabel\(point\)\)[\s\S]+?次の潮止まり [\s\S]+?Text\(reading\)[\s\S]+?Text\(slack\)[\s\S]+?\.lineLimit\(1\)/);
+  assert.match(homeLine, /東京湾基準点の潮流 \\\(currentArrowLabel\(point\)\)[\s\S]+?次の潮止まり [\s\S]+?Text\(slack\)[\s\S]+?Text\("\\\(reading\)・\\\(slackText\)"\)[\s\S]+?\.fixedSize\(horizontal: false, vertical: true\)/);
   assert.doesNotMatch(homeLine, /latitude|longitude|coordinates/);
   assert.match(app, /let nextSlack = events\.filter \{ \$0\.slack && \$0\.date > now \}\.map\(\\\.date\)\.min\(\)/);
   assert.match(app, /func currentArrowLabel[\s\S]+?return "\\\(directions\[index\]\)へ \\\(speed\) ノット"/);
   assert.match(app, /"current-tide-level"\)\s*\}\s*if let currentLine \{\s*currentLine\s*\}\s*chart\(/);
-  assert.match(app, /if isToday, let next = PaidPredictions\.nextTurnToday\(in: currentRows, day: table\.day,\s*after: referenceMinute\) \{\s*Text\("次の転流 \\\(displayHourMinute\(next\.time\)\)"\)/);
+  assert.match(app, /let nextTurn = isToday \? PaidPredictions\.nextTurnToday\(in: currentRows, day: table\.day,\s*after: referenceMinute\) : nil[\s\S]+?if let nextTurn \{[\s\S]+?Text\("次の転流 \\\(displayHourMinute\(nextTurn\.time\)\)"\)/);
   assert.match(predictions, /func nextTurnToday[\s\S]+?\.filter \{ \$0\.isTurn && \$0\.time\.hasPrefix\(prefix\) && \$0\.time > cutoff \}\s*\.min \{ \$0\.time < \$1\.time \}/);
   assert.match(beforeHome, /element\("home-current-line", in: app\)[\s\S]+?viewport\.contains\(homeCurrent\.frame\)/);
   assert.match(beforeHome, /turnLegend\.label\.range[\s\S]+?次の転流/);
@@ -317,17 +317,58 @@ test('home shows the current card’s prediction and the next turn in the initia
 test('normal home tide and time-of-day highlights use the emphasis color, with red reserved for warnings', () => {
   const app = swiftSource('TideCurrent', 'TideCurrentApp');
   const catchEntry = swiftSource('TideCurrent', 'CatchEntryView');
-  assert.match(app, /Text\(displayText\)\s*\.font\([^\n]+\)\s*\.foregroundStyle\(Color\.accentColor\)[\s\S]+?"current-tide-level"/);
+  assert.match(app, /Text\(displayText\)\s*\.font\([^\n]+\)\s*\.foregroundStyle\(TideCardColors\.blueText\)[\s\S]+?"current-tide-level"/);
   assert.doesNotMatch(app, /\.red\b/);
   assert.equal([...catchEntry.matchAll(/\.red\b/g)].length, 1);
   assert.match(catchEntry, /if showsSizeMessage \{\s*Text\("サイズを入力してください"\)\s*\.font\(\.footnote\)\s*\.foregroundStyle\(\.red\)/);
+});
+
+test('home tide, slack, and selected hour text reach 4.5:1 in both appearances', t => {
+  const app = swiftSource('TideCurrent', 'TideCurrentApp');
+  const palette = app.match(/private enum TideCardColors \{[\s\S]+?\n\}/)?.[0];
+  assert.ok(palette, 'Expected the rendered tide card palette');
+  assert.match(app, /Text\(displayText\)[\s\S]+?\.foregroundStyle\(TideCardColors\.blueText\)/);
+  assert.match(app, /Text\(slack\)\.foregroundColor\(TideCardColors\.grayText\)/);
+  assert.match(app, /\.foregroundStyle\(isNow \? TideCardColors\.blueText : \.secondary\)/);
+  assert.match(app, /\.background\(isNow \? TideCardColors\.selectedHour : Color\.clear,/);
+  assert.match(app, /TideDayChart\([\s\S]+?\)\s*\.listRowBackground\(TideCardColors\.card\)/);
+  assert.match(app, /else if let currentLine \{\s*currentLine\s*\.listRowBackground\(TideCardColors\.card\)/);
+  assert.match(app, /"hourly-wind-pro-offer"[\s\S]+?\.listRowBackground\(TideCardColors\.card\)/);
+
+  const luminance = rgb => {
+    const channels = [16, 8, 0].map(shift => ((rgb >> shift) & 255) / 255);
+    const [red, green, blue] = channels.map(channel =>
+      channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
+    );
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  };
+  const tokens = Object.fromEntries(['card', 'blueText', 'grayText', 'selectedHour'].map(name => {
+    const match = palette.match(new RegExp(`static let ${name} = adaptive\\(light: (0x[\\da-f]{6}), dark: (0x[\\da-f]{6})\\)`, 'i'));
+    assert.ok(match, `Missing light and dark colors for ${name}`);
+    return [name, { light: luminance(Number(match[1])), dark: luminance(Number(match[2])) }];
+  }));
+  for (const appearance of ['light', 'dark']) {
+    for (const [label, foreground, background] of [
+      ['current tide', 'blueText', 'card'],
+      ['slack', 'grayText', 'card'],
+      ['selected hour on card', 'blueText', 'card'],
+      ['selected hour on highlight', 'blueText', 'selectedHour'],
+    ]) {
+      const text = tokens[foreground][appearance];
+      const surface = tokens[background][appearance];
+      const ratio = (Math.max(text, surface) + 0.05) / (Math.min(text, surface) + 0.05);
+      const measurement = `${appearance} ${label}: ${ratio.toFixed(2)}:1`;
+      t.diagnostic(measurement);
+      assert.ok(ratio >= 4.5, `${measurement} must reach 4.5:1`);
+    }
+  }
 });
 
 test('hourly flow arrows describe the outgoing direction and tide trends use words', () => {
   const app = swiftSource('TideCurrent', 'TideCurrentApp');
   const hourly = app.match(/private struct UnifiedTideCurrentSection: View \{[\s\S]+?\n\}/)[0];
   assert.match(hourly, /潮流の向き\\n（流れる先）/);
-  assert.match(hourly, /風向\\n（吹いてくる方角）/);
+  assert.match(hourly, /風向（来る方角）\\n矢印は進む先/);
   assert.doesNotMatch(hourly, /矢印＝流れていく向き/);
   assert.doesNotMatch(hourly, /[↗↘]/);
   assert.match(hourly, /CatchConditions\.tideState\(in: \$0, day: day, minute: hour \* 60\)\s*\}\.map \{ \$0\.trend == \.rising \? "上げ" : "下げ" \}/);

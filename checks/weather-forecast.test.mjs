@@ -216,6 +216,9 @@ test('Home weather card labels JMA values and hourly wind with their own dates',
   const appSwift = readRepoFile('Sources/TideCurrent/TideCurrentApp.swift');
   assert.match(appSwift, /WeatherSection\([\s\S]*?tideDay: selectedDay/);
   const card = appSwift.match(/private struct WeatherSection: View \{[\s\S]+?\n\}/)[0];
+  const summary = card.slice(card.indexOf('} label: {'), card.indexOf('"weather-card"'));
+  assert.match(summary, /if selectedWave == nil \{\s*Text\("選択日の波予報はありません"\)[\s\S]+?Text\("波 \\\(wave\)"\)/);
+  assert.match(summary, /else if let waveDay = forecast\.days\.first\(where: \{ \$0\.wave\?\.isEmpty == false \}\),\s*let wave = waveDay\.wave \{\s*Text\("\\\(targetDate\(waveDay\.date\)\) 波 \\\(wave\)"\)\s*\.font\(\.subheadline\)/);
   assert.match(card, /windBatch\?\.wind\(for: tideDay, hour: hour\)[\s\S]*?Text\("\\\(targetDate\(now\)\) \\\(hour\)時の予報・\\\(windBatch\.sourceName\)"\)[\s\S]*?Text\("\\\(spotName\)の風：/);
   assert.match(card, /let date = JMAWeatherForecast\.targetDateLabel\(day\.date, comparedToTideDay: tideDay\)\s*Text\("\\\(date\) \\\(area\.areaName\)・気象庁"\)[\s\S]*?Text\("波 \\\(wave\)"\)[\s\S]*?Text\(day\.weather\)[\s\S]*?Text\("降水確率 [\s\S]*?Text\(day\.wind\)/);
   assert.match(card, /forecast\.pops\.first\(where: \{\s*PaidPredictions\.day\(\$0\.date\) == forecastDay/);
@@ -355,7 +358,7 @@ test('hourly accessibility frames use the same top and height as the visible col
   assert.equal([...baseRows.matchAll(/\.frame\(height: directionRowHeight\)/g)].length, 1);
   assert.equal(Number(tideRowCount[1]), countTextRows(baseRows));
   assert.equal(countTextRows(recordedWindRows), 3);
-  assert.match(recordedWindRows, /Image\(systemName: "arrow\.down"\)[\s\S]*?Text\(windDirection\)[\s\S]*?Text\(String\(format: "%\.1fm\/s", windRow\.speedMs\)\)/);
+  assert.match(recordedWindRows, /Text\(windDirection\)[\s\S]*?Image\(systemName: "arrow\.down"\)\s*\.rotationEffect\(\.degrees\(windRow\.directionDegrees\)\)[\s\S]*?Text\(String\(format: "%\.1fm\/s", windRow\.speedMs\)\)/);
   assert.match(strip, /let windDirection = windRow\.map \{ HourlyWind\.directionLabel[\s\S]*?windDirection\.map \{ "、風 \\\(\$0\)[\s\S]*?\.accessibilityLabel\("[^"]*\\\(windVoice\)/);
   assert.match(missingWindRows, /Color\.clear\.frame\(height: windDirectionHeight\)/);
   assert.equal(countTextRows(missingWindRows), 1);
@@ -365,7 +368,7 @@ test('hourly accessibility frames use the same top and height as the visible col
   assert.match(labels, /潮流の向き\\n（流れる先）"\)[\s\S]+?\.frame\(height: directionRowHeight\)[\s\S]+?Text\("流速（kt）"\)\.frame\(height: textRowHeight\)\s*Color\.clear\.frame\(width: 0, height: textRowHeight\)\s*\.accessibilityHidden\(true\)\s*Text\("潮位（cm）"\)\.frame\(height: textRowHeight\)/);
   const [baseLabels, windLabels] = labels.split('if showsWindRows {');
   assert.equal((baseLabels.match(/height: textRowHeight/g) ?? []).length, Number(tideRowCount[1]));
-  assert.match(windLabels, /Text\("風向\\n（吹いてくる方角）"\)[\s\S]+?\.frame\(height: windDirectionHeight\)/);
+  assert.match(windLabels, /Text\("風向（来る方角）\\n矢印は進む先"\)[\s\S]+?\.frame\(height: windDirectionHeight\)/);
   assert.equal(countTextRows(windLabels), 1);
   assert.match(labels, /\.padding\(\.top, columnPadding \+ stripPadding\)/);
   assert.match(source, /private let columnPadding: CGFloat = 6/);

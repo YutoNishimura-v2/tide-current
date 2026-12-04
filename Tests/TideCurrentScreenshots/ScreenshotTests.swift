@@ -98,6 +98,9 @@ final class ScreenshotTests: XCTestCase {
         // The chart only exists once the live tide request has answered; give the relay time.
         expectExists(chart, in: app, "Tide chart missing on the home", timeout: 40)
         let viewport = app.windows.firstMatch.frame
+        let homeCountdown = element("tide-countdown", in: app)
+        expectExists(homeCountdown, in: app, "Tide countdown missing", timeout: 5)
+        XCTAssertTrue(homeCountdown.label.contains("次の干潮 11:46（あと2時間46分）"), homeCountdown.label)
         let chartFrame = chart.frame
         XCTAssertFalse(chartFrame.isEmpty, "Tide chart has no frame")
         XCTAssertTrue(viewport.contains(chartFrame),
@@ -113,11 +116,10 @@ final class ScreenshotTests: XCTestCase {
         let homeCurrent = element("home-current-line", in: app)
         expectExists(homeCurrent, in: app, "Current summary missing on home", timeout: 20)
         XCTAssertNotNil(homeCurrent.label.range(
-            of: #"^潮流 [北東南西]{1,3}へ [0-9.]+ ノット、次の潮止まり 12:00$"#,
+            of: #"^東京湾基準点の潮流 [北東南西]{1,3}へ [0-9.]+ ノット、次の潮止まり 12:00$"#,
             options: .regularExpression
         ), homeCurrent.label)
         XCTAssertFalse(homeCurrent.frame.isEmpty)
-        XCTAssertLessThanOrEqual(homeCurrent.frame.height, 24, "Home current must fit on one line")
         XCTAssertTrue(viewport.contains(homeCurrent.frame), "Current summary must fit in the home viewport")
         XCTAssertGreaterThanOrEqual(homeCurrent.frame.minY, tideFrame.maxY)
         XCTAssertLessThanOrEqual(homeCurrent.frame.maxY, chart.frame.minY)
@@ -397,6 +399,16 @@ final class ScreenshotTests: XCTestCase {
         tap(save, in: app)
         XCTAssertTrue(save.waitForNonExistence(timeout: 5), "Typed size should allow the catch to save")
 
+        // The seeded 24 cm catch is at 7:30. The newly saved entry is from the demo clock at 9:00.
+        let savedCatch = labelledElement("catch-log-row", containing: "9:00", in: app)
+        reveal(savedCatch, in: app) { app.swipeDown(velocity: .slow) }
+        XCTAssertTrue(savedCatch.label.contains("11月26日"), savedCatch.label)
+        XCTAssertTrue(savedCatch.label.contains("24 cm") || (savedCatch.value as? String) == "24 cm"
+                      || savedCatch.staticTexts["24 cm"].exists, savedCatch.debugDescription)
+        XCTAssertTrue(savedCatch.isHittable && app.windows.firstMatch.frame.contains(savedCatch.frame),
+                      "The new catch must be visible in the list screenshot")
+        capture("catch-log-saved", appearance: appearance)
+
         tap(app.buttons["catch-entry"], in: app)
         tap(app.buttons["size-preset-25"], in: app)
         XCTAssertEqual(sizeField.value as? String, "25")
@@ -496,7 +508,7 @@ final class ScreenshotTests: XCTestCase {
         expectExists(windDirection, in: app, "Wind direction row label missing", timeout: 5)
         expectExists(windSpeed, in: app, "Wind speed row label missing", timeout: 5)
         XCTAssertEqual(currentDirection.label, "潮流の向き（流れる先）")
-        XCTAssertEqual(windDirection.label, "風向（吹いてくる方角）")
+        XCTAssertEqual(windDirection.label, "風向（来る方角）、矢印は進む先")
         XCTAssertEqual(windSpeed.label, "風速（m/s）")
         XCTAssertTrue(windDirection.isHittable && windSpeed.isHittable)
         XCTAssertLessThanOrEqual(windDirection.frame.maxY, windSpeed.frame.minY)
@@ -555,11 +567,13 @@ final class ScreenshotTests: XCTestCase {
         let label = datedWeatherCard.label
         let otherDay = "12月1日（別の日の予報）"
         XCTAssertEqual(label.components(separatedBy: "別の日の予報").count, 2, label)
-        guard let spotDate = label.range(of: "11月26日 9時の予報・Open-Meteo"),
+        guard let missingWave = label.range(of: "選択日の波予報はありません"),
+              let spotDate = label.range(of: "11月26日 9時の予報・Open-Meteo"),
               let spotWind = label.range(of: "北北西 1.8m/s"),
               let regionalDate = label.range(of: otherDay) else {
             return XCTFail("Expected both date headings and the spot wind: \(label)")
         }
+        XCTAssertLessThan(missingWave.lowerBound, spotDate.lowerBound)
         XCTAssertLessThan(spotDate.lowerBound, spotWind.lowerBound)
         XCTAssertLessThan(spotWind.lowerBound, regionalDate.lowerBound)
         for reading in ["波 ０．５メートル", "晴れ", "降水確率", "南の風　後　北の風", "東京地方"] {

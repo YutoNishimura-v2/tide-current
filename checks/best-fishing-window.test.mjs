@@ -229,9 +229,9 @@ test('home line, slack/wind chart marks, rule docs, and sample-wind exclusion ar
 
   const chart = app.match(/private struct TideDayChart: View \{[\s\S]+?\n\}/)?.[0];
   assert.ok(chart, 'TideDayChart must exist');
-  assert.match(chart, /ForEach\(slackTurns\) \{ turn in\s*PointMark\(x: \.value\("時刻", Double\(turn\.hour\)\),\s*y: \.value\("潮位", turn\.heightCm\)\)\s*\.symbol \{[\s\S]+?Image\(systemName: "diamond\.fill"\)\s*\.font\(\.system\(size: 9\)\)\s*\.foregroundStyle\(Color\.orange\)\s*\.offset\(y: turn\.heightCm >= \(yMin \+ yMax\) \/ 2 \? 14 : -14\)/);
-  assert.match(chart, /HStack\(spacing: 4\) \{\s*Image\(systemName: "diamond\.fill"\)\s*\.foregroundStyle\(Color\.orange\)\s*\.accessibilityHidden\(true\)[\s\S]+?\} else \{\s*Text\("転流"\)/);
-  assert.equal((chart.match(/Text\("転流"\)/g) ?? []).length, 1);
+  assert.match(chart, /chart\(events: events, winds: winds\)\s*if let nextTurn \{[\s\S]+?Image\(systemName: "diamond\.fill"\)[\s\S]+?Text\("次の転流/);
+  assert.equal((chart.match(/PointMark\(/g) ?? []).length, 1);
+  assert.equal((chart.match(/"diamond\.fill"/g) ?? []).length, 1);
   assert.doesNotMatch(chart, /\.annotation\(/);
   assert.match(chart, /guard isPro, let windBatch, !windBatch\.isSample else \{ return \[\] \}/);
   assert.match(chart, /\.accessibilityIdentifier\("chart-wind-change"\)/);
